@@ -21,26 +21,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Logo kata LEXIAA: tiga batang equalizer kecil + huruf kapital berjarak lebar. Minimalis. */
+/** Logo kata LEXIAA: tiga batang equalizer pink + huruf kapital tebal. Sengaja besar biar brand menonjol. */
 @Composable
 fun Brand(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.height(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+            Modifier.height(38.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             listOf(0.55f, 1f, 0.75f).forEach {
                 Box(
-                    Modifier.width(3.dp).fillMaxHeight(it).clip(CircleShape)
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFF9DB0), Color(0xFFFF5C7A))))
+                    Modifier.width(9.dp).fillMaxHeight(it).clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFFFF9DB0), Color(0xFFFF4D6D))))
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(14.dp))
         Text(
-            "LEXIAA", color = Color.White.copy(alpha = 0.92f), fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp
+            "LEXIAA", color = Color.White, fontSize = 34.sp,
+            fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp
         )
     }
 }

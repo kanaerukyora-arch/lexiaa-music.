@@ -7,6 +7,37 @@ plugins {
 // build output di luar folder repo, biar source "." gak ikut nyedot file hasil build
 layout.buildDirectory.set(file("../musikku-build"))
 
+// Ikon ditaruh flat di root repo (biar gampang upload dari HP). Task ini yang nyusun jadi folder res saat build.
+val iconRes: File = layout.buildDirectory.get().asFile.resolve("generated-res")
+val prepareIconRes = tasks.register("prepareIconRes") {
+    val root = projectDir
+    val out = iconRes
+    doLast {
+        fun put(from: String, dir: String, name: String) {
+            val d = File(out, dir); d.mkdirs()
+            File(root, from).copyTo(File(d, name), overwrite = true)
+        }
+        out.deleteRecursively()
+        put("ic_launcher_fg.png", "drawable-nodpi", "ic_launcher_fg.png")
+        put("ic_launcher_bg.png", "drawable-nodpi", "ic_launcher_bg.png")
+        put("ic_launcher_legacy.png", "mipmap-nodpi", "ic_launcher.png") // Android 7.x
+        val v26 = File(out, "mipmap-anydpi-v26"); v26.mkdirs()
+        File(v26, "ic_launcher.xml").writeText(
+            """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>
+"""
+        )
+    }
+}
+tasks.configureEach {
+    if (name == "preBuild" || (name.endsWith("Resources") && (name.startsWith("merge") || name.startsWith("generate") || name.startsWith("package")))) {
+        dependsOn(prepareIconRes)
+    }
+}
+
 android {
     namespace = "com.lexiaa.music"
     compileSdk = 35
@@ -15,8 +46,24 @@ android {
         applicationId = "com.lexiaa.music"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        // versionCode otomatis naik tiap build di GitHub Actions, jadi APK baru selalu bisa menimpa yang lama
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        versionName = "1.2"
+    }
+
+    // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub
+    // dapat kunci acak baru, dan HP menolak update ("aplikasi tidak terinstal / konflik").
+    signingConfigs {
+        create("lexiaa") {
+            storeFile = file("lexiaa.keystore")
+            storePassword = "lexiaa123"
+            keyAlias = "lexiaa"
+            keyPassword = "lexiaa123"
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("lexiaa") }
+        getByName("release") { signingConfig = signingConfigs.getByName("lexiaa") }
     }
 
     buildFeatures { compose = true }
@@ -39,7 +86,7 @@ android {
     sourceSets.getByName("main") {
         manifest.srcFile("AndroidManifest.xml")
         java.setSrcDirs(listOf("."))
-        res.setSrcDirs(emptyList<String>())
+        res.setSrcDirs(listOf(iconRes))
     }
 }
 

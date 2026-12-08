@@ -32,7 +32,7 @@ fun ProfileScreen(store: Store) {
                 .pressable(0.98f) { confirm = true }.padding(16.dp)
         )
         Spacer(Modifier.height(20.dp))
-        Text("LEXIAA MUSIC · untuk pemakaian pribadi", color = Color(0xFF9AA0B0), fontSize = 12.sp)
+        Text("Lexiaa Music · untuk pemakaian pribadi", color = Color(0xFF9AA0B0), fontSize = 12.sp)
     }
     if (confirm) ConfirmDialog("Hapus riwayat?", "Semua riwayat putar akan dihapus.", "Hapus",
         { store.clearHistory(); confirm = false }, { confirm = false })

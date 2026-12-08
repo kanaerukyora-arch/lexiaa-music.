@@ -67,7 +67,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
             sync(p)
             maybeRefill(p)
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                current?.let { if (it.id != lastStarted) { lastStarted = it.id; store.addHistory(it) } }
+                current?.let { if (it.id != lastStarted) { lastStarted = it.id; store.addHistory(it); store.onSongPlayed(it.id) } }
             }
         }
 

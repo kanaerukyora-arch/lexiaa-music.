@@ -26,14 +26,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 
 val Bg = Color(0xFF0B0E17)
 val Tile = Color(0xFF161B2B)
 private val Pad = Modifier.padding(horizontal = 20.dp)
 
 @Composable
-fun HomeScreen(loading: Boolean, data: HomeData, onMood: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
+fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
     var mood by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { while (true) { store.refreshStreak(); kotlinx.coroutines.delay(30_000) } }
 
     Box(
         Modifier.fillMaxSize().background(
@@ -44,7 +52,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, onMood: (String) -> Unit, onPla
             item {
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 20.dp)) {
                     Brand()
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(22.dp))
                     Text(greeting(), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -67,20 +75,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, onMood: (String) -> Unit, onPla
             item {
                 Spacer(Modifier.height(12.dp))
                 Section(loading, 1, { Skeleton(Pad.fillMaxWidth().height(72.dp), RoundedCornerShape(14.dp)) }) {
-                    Row(
-                        Pad.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tile).padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("🔥", fontSize = 38.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text("5", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                Text(" hari berturut-turut", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            Text("Menyala", color = Color(0xFF9AA0B0), fontSize = 13.sp)
-                        }
-                    }
+                    StreakCard(store)
                 }
             }
             // Chips mood
@@ -240,4 +235,117 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 private fun greeting(): String {
     val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     return when { h < 11 -> "Selamat pagi"; h < 15 -> "Selamat siang"; h < 18 -> "Selamat sore"; else -> "Selamat malam" }
+}
+
+@Composable
+private fun StreakCard(store: Store) {
+    val streak = store.streak
+    val lit = streak >= 3
+    val count = store.todayCount.coerceAtMost(3)
+    val canRecover = store.lostStreak > 0 && store.recoveriesLeft > 0
+    val sub = when {
+        store.lostStreak > 0 && store.recoveriesLeft > 0 ->
+            "Api padam. Streak ${store.lostStreak} hari bisa dipulihkan (sisa ${store.recoveriesLeft}/3 minggu ini)"
+        store.lostStreak > 0 -> "Api padam. Jatah pemulihan minggu ini habis"
+        lit -> "Api menyala · hari ini $count/3 lagu"
+        streak > 0 -> "Api nyala di hari ke-3 · hari ini $count/3 lagu"
+        else -> "Putar 3 lagu per hari · hari ini $count/3"
+    }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Pad.fillMaxWidth().clip(shape).background(Tile)
+            .then(if (lit) Modifier.border(BorderStroke(1.dp, Color(0x663D8BFF)), shape) else Modifier)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Flame(lit, Modifier.width(44.dp).height(56.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("$streak", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(" hari berturut-turut", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(sub, color = Color(0xFF9AA0B0), fontSize = 13.sp)
+        }
+        if (canRecover) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Pulihkan", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.pressable { store.recoverStreak() }
+                    .clip(CircleShape).background(Color(0xFF2F6BFF)).padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+/** Api: abu-abu diam kalau belum nyala; biru bergoyang + percikan kalau nyala. Digambar di Canvas. */
+@Composable
+private fun Flame(lit: Boolean, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "flame")
+    val sway by t.animateFloat(-1f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sway")
+    val flick by t.animateFloat(0f, 1f, infiniteRepeatable(tween(330, easing = LinearEasing), RepeatMode.Reverse), label = "flick")
+    val flick2 by t.animateFloat(0f, 1f, infiniteRepeatable(tween(470, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "flick2")
+    val glow by t.animateFloat(0.25f, 0.6f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
+    val sp1 by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "sp1")
+    val sp2 by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "sp2")
+    val sp3 by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1900, easing = LinearEasing)), label = "sp3")
+
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        // bentuk api dalam koordinat 0..1: lidah api dengan ujung yang goyang
+        fun flame(tipShift: Float, tipLift: Float): Path = Path().apply {
+            val tx = 0.5f + tipShift
+            val ty = 0.02f + tipLift
+            moveTo(0.5f * w, h)
+            cubicTo(0.10f * w, h, 0.02f * w, 0.62f * h, 0.28f * w, 0.40f * h)
+            cubicTo(0.36f * w, 0.30f * h, (0.40f + tipShift * 0.5f) * w, 0.16f * h, tx * w, ty * h)
+            cubicTo((0.60f + tipShift * 0.5f) * w, 0.20f * h, 0.64f * w, 0.32f * h, 0.74f * w, 0.42f * h)
+            cubicTo(0.99f * w, 0.66f * h, 0.90f * w, h, 0.5f * w, h)
+            close()
+        }
+        val base = Offset(w / 2f, h)
+
+        if (!lit) {
+            // api mati: abu-abu, diam
+            drawPath(flame(0f, 0f), Brush.verticalGradient(listOf(Color(0xFF8A8F9C), Color(0xFF4A4F5C))))
+            scale(0.62f, 0.62f, base) { drawPath(flame(0f, 0f), Brush.verticalGradient(listOf(Color(0xFFA4A9B5), Color(0xFF666B78)))) }
+            return@Canvas
+        }
+
+        // cahaya di belakang api
+        drawCircle(
+            Brush.radialGradient(listOf(Color(0xFF3D8BFF).copy(alpha = glow), Color.Transparent), center = Offset(w / 2f, h * 0.62f), radius = w * 0.95f),
+            radius = w * 0.95f, center = Offset(w / 2f, h * 0.62f)
+        )
+        val sh = sway * 0.10f
+        // lidah api kecil kiri & kanan (gerak beda ritme)
+        scale(0.55f, 0.55f + 0.12f * flick2, Offset(w * 0.12f, h)) {
+            drawPath(flame(-sh * 1.6f, 0f), Brush.verticalGradient(listOf(Color(0xFF2B7BFF), Color(0xFF123BB8))))
+        }
+        scale(0.5f, 0.5f + 0.14f * flick, Offset(w * 0.9f, h)) {
+            drawPath(flame(sh * 1.8f, 0f), Brush.verticalGradient(listOf(Color(0xFF2B7BFF), Color(0xFF123BB8))))
+        }
+        // api utama
+        val lift = 0.05f * flick
+        scale(1f, 1f - 0.05f * flick2, base) {
+            drawPath(flame(sh, lift), Brush.verticalGradient(listOf(Color(0xFF55B6FF), Color(0xFF1F5CFF), Color(0xFF0E2A9E))))
+        }
+        // lapisan tengah (lebih terang)
+        scale(0.66f, 0.66f - 0.06f * flick, base) {
+            drawPath(flame(sh * 0.7f, 0f), Brush.verticalGradient(listOf(Color(0xFFB8E6FF), Color(0xFF3FA2FF))))
+        }
+        // inti putih kebiruan
+        scale(0.34f, 0.34f + 0.08f * flick2, base) {
+            drawPath(flame(sh * 0.4f, 0f), Brush.verticalGradient(listOf(Color.White, Color(0xFFCFEFFF))))
+        }
+        // percikan naik
+        listOf(Triple(sp1, 0.38f, 2.2f), Triple(sp2, 0.62f, 1.8f), Triple(sp3, 0.5f, 1.5f)).forEach { (p, x, r) ->
+            drawCircle(
+                Color(0xFF9FD4FF).copy(alpha = (1f - p).coerceIn(0f, 1f) * 0.9f),
+                radius = r.dp.toPx(),
+                center = Offset(w * x + sway * 4.dp.toPx() * p, h * (0.5f - 0.5f * p))
+            )
+        }
+    }
 }

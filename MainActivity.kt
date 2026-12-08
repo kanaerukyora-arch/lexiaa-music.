@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         store = Store(applicationContext)
-        ctrl = PlayerController(applicationContext) { store.addHistory(it) }
+        ctrl = PlayerController(applicationContext, store)
         ctrl.connect()
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -70,7 +70,7 @@ fun App(ctrl: PlayerController, store: Store) {
     Box(Modifier.fillMaxSize().background(Bg)) {
         Crossfade(tab, label = "tab") { t ->
             when (t) {
-                0 -> HomeScreen(!home.loaded, home, onMood = { pendingQuery = it; tab = 1 }, onPlay = { list, i -> ctrl.playList(list, i) })
+                0 -> HomeScreen(!home.loaded, home, onMood = { pendingQuery = it; tab = 1 }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store)
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

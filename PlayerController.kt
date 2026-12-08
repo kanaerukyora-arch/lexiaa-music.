@@ -14,6 +14,11 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.common.util.concurrent.ListenableFuture
 
 fun Song.toItem(): MediaItem = MediaItem.Builder()
@@ -42,7 +47,7 @@ fun fmt(ms: Long): String {
 }
 
 /** Penghubung UI <-> PlaybackService. Semua state pemutar (judul, posisi, antrean, dll) hidup di sini. */
-class PlayerController(private val ctx: Context, private val onTrackStart: (Song) -> Unit) {
+class PlayerController(private val ctx: Context, private val store: Store) {
     var player by mutableStateOf<Player?>(null); private set
     var current by mutableStateOf<Song?>(null); private set
     var isPlaying by mutableStateOf(false); private set
@@ -60,14 +65,47 @@ class PlayerController(private val ctx: Context, private val onTrackStart: (Song
     private val listener = object : Player.Listener {
         override fun onEvents(p: Player, events: Player.Events) {
             sync(p)
+            maybeRefill(p)
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                current?.let { if (it.id != lastStarted) { lastStarted = it.id; onTrackStart(it) } }
+                current?.let { if (it.id != lastStarted) { lastStarted = it.id; store.addHistory(it) } }
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
             toast("Gagal memutar: ${describe(error)}", long = true)
             player?.let { if (it.hasNextMediaItem()) { it.seekToNextMediaItem(); it.prepare(); it.play() } }
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var fillSeed: String? = null
+    private var filling = false
+    private var lastAttempt = 0L
+
+    /** Antrean tinggal <=2 lagu: isi otomatis pakai Smart Queue (Balanced) berdasarkan lagu yang sedang diputar */
+    private fun maybeRefill(p: Player) {
+        val cur = current ?: return
+        if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0) return
+        val ahead = p.mediaItemCount - p.currentMediaItemIndex - 1
+        if (ahead > 2 || filling || fillSeed == cur.id) return
+        val now = System.currentTimeMillis()
+        if (now - lastAttempt < 15_000) return
+        filling = true; fillSeed = cur.id; lastAttempt = now
+        scope.launch {
+            try {
+                val exclude = queue.map { it.id }.toSet()
+                val recs = withContext(Dispatchers.IO) {
+                    runCatching { SmartQueue.build(cur, store, exclude) }.getOrDefault(emptyList())
+                }
+                val pl = player
+                if (pl != null) {
+                    if (recs.isEmpty()) fillSeed = null
+                    else if (queue.any { it.id == cur.id }) {
+                        val have = queue.map { it.id }.toSet()
+                        pl.addMediaItems(recs.filter { it.id !in have }.map { it.toItem() })
+                    }
+                }
+            } finally { filling = false }
         }
     }
 
@@ -126,13 +164,20 @@ class PlayerController(private val ctx: Context, private val onTrackStart: (Song
         val list = songs.filter { it.id.isNotEmpty() }
         if (list.isEmpty()) return
         val idx = songs.getOrNull(start)?.let { s -> list.indexOfFirst { it.id == s.id } }?.coerceAtLeast(0) ?: 0
+        fillSeed = null; lastAttempt = 0L
         p.setMediaItems(list.map { it.toItem() }, idx, 0L)
         p.prepare()
         p.play()
     }
 
+    /** Putar satu lagu; sisa antrean diisi otomatis (Smart Queue) */
+    fun play(song: Song) = playList(listOf(song), 0)
+
     fun toggle() { player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else it.play() } }
-    fun next() { player?.seekToNext() }
+    fun next() {
+        current?.let { if (positionMs < 30_000) store.addSkip(it) } // dilewati cepat = kurang disuka
+        player?.seekToNext()
+    }
     fun previous() { player?.seekToPrevious() } // >3 dtk: ulang lagu; <3 dtk: lagu sebelumnya
     fun seekTo(ms: Long) { player?.seekTo(ms); positionMs = ms }
     fun toggleShuffle() { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }

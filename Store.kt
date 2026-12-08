@@ -11,7 +11,11 @@ class Store(ctx: Context) {
     val favs = mutableStateListOf<Song>()
     val history = mutableStateListOf<Song>()
 
+    private val skips = HashMap<String, Int>()
+    private val artistSkips = HashMap<String, Int>()
+
     init {
+        loadMap("skips", skips); loadMap("askips", artistSkips)
         favs.addAll(load("favs"))
         history.addAll(load("history"))
     }
@@ -31,6 +35,27 @@ class Store(ctx: Context) {
         history.add(0, s)
         while (history.size > 200) history.removeAt(history.lastIndex)
         save("history", history)
+    }
+
+    /** Dipanggil saat lagu dilewati sebelum 30 detik: dipakai Smart Queue buat nurunin prioritas */
+    fun addSkip(s: Song) {
+        skips[s.id] = (skips[s.id] ?: 0) + 1
+        val a = normArtist(s.artist)
+        artistSkips[a] = (artistSkips[a] ?: 0) + 1
+        saveMap("skips", skips); saveMap("askips", artistSkips)
+    }
+    fun skipCount(id: String) = skips[id] ?: 0
+    fun artistSkips(artist: String) = artistSkips[artist] ?: 0
+
+    private fun saveMap(key: String, m: Map<String, Int>) {
+        val o = JSONObject(); m.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString(key, o.toString()).apply()
+    }
+    private fun loadMap(key: String, into: MutableMap<String, Int>) {
+        try {
+            val o = JSONObject(sp.getString(key, "{}"))
+            o.keys().forEach { into[it] = o.getInt(it) }
+        } catch (e: Exception) { }
     }
 
     fun clearHistory() { history.clear(); save("history", history) }

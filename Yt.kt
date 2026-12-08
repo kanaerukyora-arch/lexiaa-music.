@@ -10,6 +10,7 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -70,12 +71,19 @@ object Yt {
         return ex.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toSong() }
     }
 
+    /** "Radio" YouTube untuk satu lagu: daftar lagu mirip (genre/era/suasana) */
+    fun mix(id: String): List<Song> {
+        ensureInit()
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id&list=RD$id")
+        return info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toSong() }
+    }
+
     private fun StreamInfoItem.toSong(): Song? {
         val id = Uri.parse(url).getQueryParameter("v") ?: return null
         val art = thumbnails.lastOrNull()?.url?.let { Regex("=w\\d+-h\\d+.*$").replace(it, "=w544-h544") }
         return Song(
             title = name,
-            artist = uploaderName ?: "",
+            artist = (uploaderName ?: "").removeSuffix(" - Topic"),
             id = id,
             artUrl = art,
             durationSec = duration.toInt().coerceAtLeast(0)

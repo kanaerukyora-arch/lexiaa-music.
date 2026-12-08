@@ -103,7 +103,7 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp) }
         err?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 16.dp)) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp)) {
-            itemsIndexed(results) { i, s -> SongRow(s, ctrl, store) { ctrl.playList(results, i) } }
+            itemsIndexed(results) { i, s -> SongRow(s, ctrl, store) { ctrl.play(s) } }
         }
     }
 }

@@ -1,4 +1,4 @@
-package com.example.musikku
+package com.lexiaa.music
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

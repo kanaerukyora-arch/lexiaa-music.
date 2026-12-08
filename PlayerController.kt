@@ -1,0 +1,150 @@
+package com.lexiaa.music
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+
+fun Song.toItem(): MediaItem = MediaItem.Builder()
+    .setMediaId(id)
+    .setUri("https://music.youtube.com/watch?v=$id")
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setArtworkUri(artUrl?.let { Uri.parse(it) })
+            .setExtras(Bundle().apply { putInt("dur", durationSec) })
+            .build()
+    ).build()
+
+fun MediaItem.toSong() = Song(
+    title = mediaMetadata.title?.toString() ?: "",
+    artist = mediaMetadata.artist?.toString() ?: "",
+    id = mediaId,
+    artUrl = mediaMetadata.artworkUri?.toString(),
+    durationSec = mediaMetadata.extras?.getInt("dur") ?: 0
+)
+
+fun fmt(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Penghubung UI <-> PlaybackService. Semua state pemutar (judul, posisi, antrean, dll) hidup di sini. */
+class PlayerController(private val ctx: Context, private val onTrackStart: (Song) -> Unit) {
+    var player by mutableStateOf<Player?>(null); private set
+    var current by mutableStateOf<Song?>(null); private set
+    var isPlaying by mutableStateOf(false); private set
+    var buffering by mutableStateOf(false); private set
+    var positionMs by mutableLongStateOf(0L); private set
+    var durationMs by mutableLongStateOf(0L); private set
+    var shuffle by mutableStateOf(false); private set
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF); private set
+    var queue by mutableStateOf<List<Song>>(emptyList()); private set
+    var queueIndex by mutableIntStateOf(0); private set
+
+    private var future: ListenableFuture<MediaController>? = null
+    private var lastStarted: String? = null
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(p: Player, events: Player.Events) {
+            sync(p)
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                current?.let { if (it.id != lastStarted) { lastStarted = it.id; onTrackStart(it) } }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            toast("Gagal memutar (${error.errorCodeName}), lanjut ke lagu berikutnya")
+            player?.let { if (it.hasNextMediaItem()) { it.seekToNextMediaItem(); it.prepare(); it.play() } }
+        }
+    }
+
+    fun connect() {
+        val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
+        val f = MediaController.Builder(ctx, token).buildAsync()
+        future = f
+        f.addListener({
+            try {
+                val p = f.get()
+                player = p
+                p.addListener(listener)
+                sync(p)
+            } catch (e: Exception) { toast("Player gagal tersambung") }
+        }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    fun release() {
+        future?.let { MediaController.releaseFuture(it) }
+        future = null
+        player = null
+    }
+
+    private fun sync(p: Player) {
+        isPlaying = p.playWhenReady && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
+        buffering = p.playbackState == Player.STATE_BUFFERING
+        shuffle = p.shuffleModeEnabled
+        repeat = p.repeatMode
+        current = p.currentMediaItem?.toSong()
+        queue = List(p.mediaItemCount) { p.getMediaItemAt(it).toSong() }
+        queueIndex = p.currentMediaItemIndex
+        durationMs = if (p.duration > 0) p.duration else (current?.durationSec ?: 0) * 1000L
+    }
+
+    fun tick() { player?.let { positionMs = it.currentPosition; if (it.duration > 0) durationMs = it.duration } }
+
+    private fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+    // ---- kontrol ----
+    fun playList(songs: List<Song>, start: Int) {
+        val p = player ?: return toast("Player belum siap, coba lagi")
+        val list = songs.filter { it.id.isNotEmpty() }
+        if (list.isEmpty()) return
+        val idx = songs.getOrNull(start)?.let { s -> list.indexOfFirst { it.id == s.id } }?.coerceAtLeast(0) ?: 0
+        p.setMediaItems(list.map { it.toItem() }, idx, 0L)
+        p.prepare()
+        p.play()
+    }
+
+    fun toggle() { player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else it.play() } }
+    fun next() { player?.seekToNext() }
+    fun previous() { player?.seekToPrevious() } // >3 dtk: ulang lagu; <3 dtk: lagu sebelumnya
+    fun seekTo(ms: Long) { player?.seekTo(ms); positionMs = ms }
+    fun toggleShuffle() { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+    fun cycleRepeat() {
+        player?.let {
+            it.repeatMode = when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+        }
+    }
+
+    // ---- antrean ----
+    fun skipTo(index: Int) { player?.let { it.seekTo(index, 0L); it.play() } }
+    fun removeFromQueue(index: Int) { player?.removeMediaItem(index) }
+    fun addToQueue(song: Song) {
+        val p = player ?: return
+        if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
+        p.addMediaItem(song.toItem())
+        toast("Ditambahkan ke antrean")
+    }
+    fun playNext(song: Song) {
+        val p = player ?: return
+        if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
+        p.addMediaItem(p.currentMediaItemIndex + 1, song.toItem())
+        toast("Diputar berikutnya")
+    }
+    fun showMessage(msg: String) = toast(msg)
+}

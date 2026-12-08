@@ -1,8 +1,16 @@
-package com.example.musikku
+package com.lexiaa.music
 
 import androidx.compose.ui.graphics.Color
 
-data class Song(val title: String, val artist: String, val c1: Color, val c2: Color)
+data class Song(
+    val title: String,
+    val artist: String,
+    val c1: Color = Color(0xFF3A3F55),
+    val c2: Color = Color(0xFF14172A),
+    val id: String = "",          // videoId YouTube; kosong = lagu dummy
+    val artUrl: String? = null,
+    val durationSec: Int = 0
+)
 
 private fun s(t: String, a: String, c1: Long, c2: Long) = Song(t, a, Color(c1), Color(c2))
 

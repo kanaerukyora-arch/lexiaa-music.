@@ -1,4 +1,4 @@
-package com.example.musikku
+package com.lexiaa.music
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
 /** 1) BUTTON ANIMATION: mengecil dikit pas ditekan, mantul pas dilepas */
@@ -87,6 +89,9 @@ fun Art(song: Song, modifier: Modifier = Modifier, shape: Shape = RoundedCornerS
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(iconSize))
+        if (song.artUrl != null) {
+            AsyncImage(model = song.artUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
     }
 }
 

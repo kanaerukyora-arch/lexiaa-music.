@@ -1,4 +1,4 @@
-package com.example.musikku
+package com.lexiaa.music
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable

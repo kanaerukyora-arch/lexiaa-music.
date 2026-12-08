@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +32,7 @@ val Tile = Color(0xFF161B2B)
 private val Pad = Modifier.padding(horizontal = 20.dp)
 
 @Composable
-fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
+fun HomeScreen(loading: Boolean, data: HomeData, onMood: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
     var mood by remember { mutableIntStateOf(-1) }
 
     Box(
@@ -40,17 +43,20 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 170.dp)) {
             item {
                 Text(
-                    "Selamat malam", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                    greeting(), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 20.dp)
                 )
+            }
+            if (data.failed) item {
+                Text("Gagal memuat lagu. Periksa koneksi internet lu.", color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))
             }
             // Grid 2 kolom
             item {
                 Section(loading, 0, { SkeletonGrid() }) {
                     Column(Pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Dummy.quick.chunked(2).forEach { row ->
+                        data.quick.chunked(2).forEachIndexed { r, row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { QuickTile(it, Modifier.weight(1f)) { onPlay(it) } }
+                                row.forEachIndexed { c, s -> QuickTile(s, Modifier.weight(1f)) { onPlay(data.quick, r * 2 + c) } }
                             }
                         }
                     }
@@ -85,13 +91,13 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
                     }
                 }) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(Dummy.moods.size) { i ->
+                        items(HomeData.moods.size) { i ->
                             val sel = mood == i
                             Text(
-                                Dummy.moods[i],
+                                HomeData.moods[i],
                                 color = Color.White, fontSize = 14.sp,
                                 modifier = Modifier
-                                    .pressable { mood = if (sel) -1 else i }
+                                    .pressable { mood = i; onMood(HomeData.moodQueries[i]) }
                                     .clip(CircleShape)
                                     .background(if (sel) Color(0xFF3A4260) else Color(0xFF1B2133))
                                     .padding(horizontal = 18.dp, vertical = 9.dp)
@@ -109,7 +115,7 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
                     }
                 }) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(Dummy.resume) { ResumeCard(it) { onPlay(it) } }
+                        itemsIndexed(data.resume) { i, s -> ResumeCard(s) { onPlay(data.resume, i) } }
                     }
                 }
             }
@@ -121,7 +127,7 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Pilihan untuk kamu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { onPlay(Dummy.picks.first()) }
+                    PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { if (data.picks.isNotEmpty()) onPlay(data.picks, 0) }
                 }
             }
             item {
@@ -131,9 +137,9 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
                     }
                 }) {
                     Column {
-                        Dummy.picks.forEachIndexed { i, s ->
-                            SongRow(s) { onPlay(s) }
-                            if (i < Dummy.picks.lastIndex) HorizontalDivider(Pad.padding(start = 64.dp), color = Color.White.copy(alpha = 0.07f))
+                        data.picks.forEachIndexed { i, s ->
+                            SongRow(s) { onPlay(data.picks, i) }
+                            if (i < data.picks.lastIndex) HorizontalDivider(Pad.padding(start = 64.dp), color = Color.White.copy(alpha = 0.07f))
                         }
                     }
                 }
@@ -147,8 +153,8 @@ fun HomeScreen(loading: Boolean, onPlay: (Song) -> Unit) {
                     }
                 }) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(Dummy.favs) { s ->
-                            Column(Modifier.width(140.dp).pressable { onPlay(s) }) {
+                        itemsIndexed(data.favs) { i, s ->
+                            Column(Modifier.width(140.dp).pressable { onPlay(data.favs, i) }) {
                                 Art(s, Modifier.size(140.dp), RoundedCornerShape(12.dp), 40.dp)
                                 Text(s.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                                 Text(s.artist, color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1)
@@ -198,6 +204,9 @@ private fun ResumeCard(song: Song, onClick: () -> Unit) {
             .background(Brush.verticalGradient(listOf(song.c1, song.c2)))
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.size(64.dp).align(Alignment.Center))
+        if (song.artUrl != null) {
+            AsyncImage(model = song.artUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(80.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
@@ -225,4 +234,9 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
         }
         Icon(Icons.Rounded.MoreVert, null, tint = Color(0xFF9AA0B0))
     }
+}
+
+private fun greeting(): String {
+    val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when { h < 11 -> "Selamat pagi"; h < 15 -> "Selamat siang"; h < 18 -> "Selamat sore"; else -> "Selamat malam" }
 }

@@ -35,7 +35,7 @@ class Store(ctx: Context) {
 
     fun clearHistory() { history.clear(); save("history", history) }
 
-    private fun save(key: String, list: List<Song>) {
+    fun save(key: String, list: List<Song>) {
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().put("id", it.id).put("t", it.title).put("a", it.artist)
@@ -44,7 +44,7 @@ class Store(ctx: Context) {
         sp.edit().putString(key, arr.toString()).apply()
     }
 
-    private fun load(key: String): List<Song> = try {
+    fun load(key: String): List<Song> = try {
         val arr = JSONArray(sp.getString(key, "[]"))
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)

@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -14,7 +15,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import java.io.IOException
 
 /**
  * Service pemutar. Jalan di latar belakang, ngasih notifikasi media + kontrol layar kunci otomatis
@@ -22,13 +22,16 @@ import java.io.IOException
  * antrean dibuat, jadi antrean panjang tetap ringan dan link nggak kedaluwarsa.
  */
 @OptIn(UnstableApi::class)
+private const val IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+private const val VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(UA)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(20_000)
@@ -36,8 +39,7 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec ->
             val id = spec.uri.getQueryParameter("v")
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
-                val real = try { Yt.streamUrl(id) } catch (e: IOException) { throw e }
-                spec.withUri(Uri.parse(real))
+                prepare(spec, Uri.parse(Yt.streamUrl(id)))
             } else spec
         })
 
@@ -54,6 +56,29 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         session = MediaSession.Builder(this, player).setCallback(Callback()).build()
+    }
+
+    /**
+     * Klien YouTube beda-beda syaratnya. Link dari klien iOS/Android harus pakai User-Agent klien itu
+     * dan minta rentang byte lewat parameter URL (bukan header Range), kalau tidak ditolak (HTTP 403).
+     */
+    private fun prepare(spec: DataSpec, u: Uri): DataSpec {
+        val c = u.getQueryParameter("c") ?: ""
+        val ua = when {
+            c.startsWith("IOS") -> IOS_UA
+            c == "ANDROID_VR" -> VR_UA
+            c.startsWith("ANDROID") -> ANDROID_UA
+            else -> UA
+        }
+        val headers = mapOf("User-Agent" to ua)
+        val clen = u.getQueryParameter("clen")?.toLongOrNull()
+        val mobile = c.startsWith("IOS") || c.startsWith("ANDROID")
+        if (mobile && clen != null && u.getQueryParameter("range") == null) {
+            val ranged = u.buildUpon().appendQueryParameter("range", "${spec.position}-${clen - 1}").build()
+            return spec.buildUpon().setUri(ranged).setPosition(0).setLength(C.LENGTH_UNSET.toLong())
+                .setHttpRequestHeaders(headers).build()
+        }
+        return spec.withUri(u).withAdditionalHeaders(headers)
     }
 
     // Item dari UI datang tanpa URI; kita bangun ulang dari mediaId (= videoId)

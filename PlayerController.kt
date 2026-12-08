@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -65,7 +66,7 @@ class PlayerController(private val ctx: Context, private val onTrackStart: (Song
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            toast("Gagal memutar (${error.errorCodeName}), lanjut ke lagu berikutnya")
+            toast("Gagal memutar: ${describe(error)}", long = true)
             player?.let { if (it.hasNextMediaItem()) { it.seekToNextMediaItem(); it.prepare(); it.play() } }
         }
     }
@@ -103,7 +104,21 @@ class PlayerController(private val ctx: Context, private val onTrackStart: (Song
 
     fun tick() { player?.let { positionMs = it.currentPosition; if (it.duration > 0) durationMs = it.duration } }
 
-    private fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String, long: Boolean = false) =
+        Toast.makeText(ctx, msg, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+
+    /** Cari penyebab asli error (kode HTTP atau pesan dari extractor) biar gampang dilacak */
+    private fun describe(e: PlaybackException): String {
+        var c: Throwable? = e
+        var last: String? = null
+        var depth = 0
+        while (c != null && depth++ < 10) {
+            if (c is HttpDataSource.InvalidResponseCodeException) return "HTTP ${c.responseCode}"
+            c.message?.let { last = it }
+            c = c.cause
+        }
+        return (last ?: e.errorCodeName).take(140)
+    }
 
     // ---- kontrol ----
     fun playList(songs: List<Song>, start: Int) {

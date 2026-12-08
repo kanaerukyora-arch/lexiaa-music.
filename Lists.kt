@@ -57,12 +57,14 @@ fun SongRow(song: Song, ctrl: PlayerController, store: Store, onPlay: () -> Unit
 }
 
 @Composable
-fun SearchScreen(ctrl: PlayerController, store: Store) {
+fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsumed: () -> Unit) {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var submit by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(pending) { if (pending != null) { q = pending; onConsumed() } }
 
     // cari otomatis 0,7 dtk setelah berhenti ngetik, atau langsung pas tekan tombol cari
     LaunchedEffect(q, submit) {

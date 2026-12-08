@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -133,6 +134,11 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
                 Text(song.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Icon(
+                Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = Color.White,
+                modifier = Modifier.size(30.dp).pressable(0.8f) { store.addTarget = song }
+            )
+            Spacer(Modifier.width(16.dp))
             Icon(
                 if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null,
                 tint = if (liked) Pink else Color.White,

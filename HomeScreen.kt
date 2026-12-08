@@ -40,12 +40,13 @@ fun HomeScreen(loading: Boolean, data: HomeData, onMood: (String) -> Unit, onPla
             Brush.verticalGradient(0f to Color(0xFF3B3114), 0.4f to Bg, 1f to Bg)
         )
     ) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 270.dp)) {
             item {
-                Text(
-                    greeting(), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 20.dp)
-                )
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 20.dp)) {
+                    Brand()
+                    Spacer(Modifier.height(18.dp))
+                    Text(greeting(), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (data.failed) item {
                 Text("Gagal memuat lagu. Periksa koneksi internet lu.", color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))

@@ -1,8 +1,11 @@
 package com.lexiaa.music
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -17,8 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,7 +33,25 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     private lateinit var ctrl: PlayerController
     private lateinit var store: Store
+    private var voiceText by mutableStateOf<String?>(null)
+
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == RESULT_OK && !text.isNullOrBlank()) voiceText = text
+    }
+
+    private fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebut judul, artis, atau lirik")
+        }
+        try { voice.launch(i) } catch (e: Exception) {
+            Toast.makeText(this, "Pengenal suara tidak tersedia di HP ini", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +65,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { App(ctrl, store) }
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                App(ctrl, store, onMic = { startVoice() }, voiceText = voiceText, onVoiceConsumed = { voiceText = null })
+            }
         }
     }
 
@@ -54,18 +77,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TabNames = listOf("Beranda", "Cari", "Koleksi", "Profil")
-
 @Composable
-fun App(ctrl: PlayerController, store: Store) {
+fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: String?, onVoiceConsumed: () -> Unit) {
     val home = remember { HomeData(store) }
     LaunchedEffect(Unit) { home.load() }
     var pendingQuery by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi/Playlist, 3 Profil
     var showPlayer by remember { mutableStateOf(false) }
 
     // update posisi lagu tiap 0,5 dtk
     LaunchedEffect(ctrl.player) { while (true) { ctrl.tick(); delay(500) } }
+
+    // hasil suara -> buka Cari dengan kata itu
+    LaunchedEffect(voiceText) {
+        voiceText?.let { pendingQuery = it; tab = 1; onVoiceConsumed() }
+    }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Crossfade(tab, label = "tab") { t ->
@@ -73,9 +99,7 @@ fun App(ctrl: PlayerController, store: Store) {
                 0 -> HomeScreen(!home.loaded, home, onMood = { pendingQuery = it; tab = 1 }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store)
-                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("${TabNames[t]} — segera hadir", color = Color.White)
-                }
+                else -> ProfileScreen(store)
             }
         }
 
@@ -84,8 +108,12 @@ fun App(ctrl: PlayerController, store: Store) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Mic) { tab = 1 }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Search) { tab = 1 }
+                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Mic) { onMic() }
+            }
             MiniPlayer(ctrl, store, onOpen = { showPlayer = true })
+            BottomBar(tab) { tab = it }
         }
 
         SideRail(tab) { tab = it }
@@ -94,5 +122,10 @@ fun App(ctrl: PlayerController, store: Store) {
             NowPlaying(ctrl, store) { showPlayer = false }
         }
     }
+
+    AddToPlaylistDialog(store, ctrl)
+
+    // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
+    BackHandler(tab != 0) { tab = 0 }
     BackHandler(showPlayer) { showPlayer = false }
 }

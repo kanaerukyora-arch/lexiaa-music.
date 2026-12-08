@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -31,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 private val Pink = Color(0xFFFF5C7A)
 private val Muted = Color(0xFFB0B5C4)
-private val ListPad = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 180.dp)
+private val ListPad = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 260.dp)
 
 @Composable
 fun SongRow(song: Song, ctrl: PlayerController, store: Store, onPlay: () -> Unit) {
@@ -52,7 +53,7 @@ fun SongRow(song: Song, ctrl: PlayerController, store: Store, onPlay: () -> Unit
             tint = if (liked) Pink else Muted, modifier = Modifier.size(24.dp).pressable(0.8f) { store.toggleFav(song) }
         )
         Spacer(Modifier.width(14.dp))
-        Icon(Icons.Rounded.Add, null, tint = Muted, modifier = Modifier.size(24.dp).pressable(0.8f) { ctrl.addToQueue(song) })
+        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = Muted, modifier = Modifier.size(26.dp).pressable(0.8f) { store.addTarget = song })
     }
 }
 
@@ -102,44 +103,8 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
         )
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp) }
         err?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 16.dp)) }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 260.dp)) {
             itemsIndexed(results) { i, s -> SongRow(s, ctrl, store) { ctrl.play(s) } }
-        }
-    }
-}
-
-@Composable
-fun LibraryScreen(ctrl: PlayerController, store: Store) {
-    var tab by remember { mutableIntStateOf(0) }
-    val list = if (tab == 0) store.favs.toList() else store.history.toList()
-
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
-        Text("Koleksi", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Favorit", "Riwayat").forEachIndexed { i, name ->
-                Text(
-                    name, color = if (tab == i) Color.Black else Color.White, fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                        .background(if (tab == i) Color.White else Color(0xFF1A1F2E))
-                        .pressable(0.93f) { tab = i }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (list.isNotEmpty()) Icon(
-                Icons.Rounded.PlayCircleFilled, null, tint = Color.White,
-                modifier = Modifier.size(40.dp).pressable(0.88f) { ctrl.playList(list, 0) }
-            )
-        }
-        if (list.isEmpty()) {
-            Text(
-                if (tab == 0) "Belum ada favorit. Ketuk ♡ di lagu mana pun." else "Belum ada riwayat putar.",
-                color = Muted, modifier = Modifier.padding(top = 24.dp)
-            )
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp)) {
-            itemsIndexed(list) { i, s -> SongRow(s, ctrl, store) { ctrl.playList(list, i) } }
         }
     }
 }

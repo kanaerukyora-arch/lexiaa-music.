@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write   # biar bisa upload APK ke Releases
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,8 +23,16 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
       - name: Copy APK
-        run: cp ../musikku-build/outputs/apk/debug/*.apk musikku-debug.apk
+        run: cp ../musikku-build/outputs/apk/debug/*.apk lexiaa-music.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: musikku-debug
-          path: musikku-debug.apk
+          name: lexiaa-music
+          path: lexiaa-music.apk
+      # Rilis tetap bernama "latest": link .../releases/latest/download/lexiaa-music.apk selalu dapat APK terbaru (file .apk langsung, bukan zip)
+      - name: Update rilis "latest"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Lexiaa Music (terbaru)
+          files: lexiaa-music.apk
+          overwrite_files: true

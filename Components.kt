@@ -1,6 +1,13 @@
 package com.lexiaa.music
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -108,5 +115,53 @@ fun PlayCircle(
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** Saklar minimalis: trek abu gelap -> biru, bulatan putih geser halus */
+@Composable
+fun LexSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val track by animateColorAsState(if (checked) Color(0xFF2F6BFF) else Color(0xFF2A3042), tween(180), label = "track")
+    val x by animateDpAsState(if (checked) 21.dp else 3.dp, tween(180), label = "thumb")
+    Box(
+        Modifier.width(44.dp).height(26.dp).pressable(0.95f) { onChange(!checked) }
+            .clip(CircleShape).background(track)
+    ) {
+        Box(Modifier.offset(x = x, y = 3.dp).size(20.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/** Ceklis status "aktif": lingkaran hijau tipis + tanda centang digambar sendiri (bukan teks ✓) */
+@Composable
+fun CheckBadge(badge: Dp = 22.dp, color: Color = Color(0xFF3DD68C)) {
+    Canvas(Modifier.size(badge)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(color.copy(alpha = 0.16f))
+        val p = Path().apply {
+            moveTo(w * 0.28f, h * 0.52f); lineTo(w * 0.44f, h * 0.67f); lineTo(w * 0.73f, h * 0.35f)
+        }
+        drawPath(p, color, style = Stroke(width = w * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** Kotak pilihan bulat minimalis (buat daftar game) */
+@Composable
+fun LexCheck(checked: Boolean) {
+    val blue = Color(0xFF2F6BFF)
+    val bg by animateColorAsState(if (checked) blue else Color.Transparent, tween(150), label = "cb")
+    Box(
+        Modifier.size(22.dp).clip(CircleShape).background(bg)
+            .border(1.5.dp, if (checked) blue else Color(0xFF3A4260), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (checked) Canvas(Modifier.size(12.dp)) {
+            val w = size.width
+            val h = size.height
+            val p = Path().apply {
+                moveTo(w * 0.12f, h * 0.52f); lineTo(w * 0.40f, h * 0.80f); lineTo(w * 0.90f, h * 0.22f)
+            }
+            drawPath(p, Color.White, style = Stroke(width = w * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }

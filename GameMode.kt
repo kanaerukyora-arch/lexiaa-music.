@@ -36,7 +36,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
 data class GameApp(val name: String, val pkgs: List<String>)
-class ModeInfo(val emoji: String, val label: String, val color: String, val queries: List<String>)
+class ModeInfo(val emoji: String, val label: String, val color: String, val desc: String, val queries: List<String>, val seeds: List<String> = emptyList())
 
 /** Daftar game, mode musik, dan helper izin untuk Mode Game. */
 object GameMode {
@@ -55,14 +55,24 @@ object GameMode {
     )
 
     val modes = listOf(
-        ModeInfo("🔥", "Kompe", "#E5484D", listOf(
+        ModeInfo("🔥", "Kompe", "#E5484D", "DJ & remix viral", listOf(
             "dj remix viral tiktok", "dj indo remix terbaru viral", "dj remix full bass tiktok", "dj tiktok viral jedag jedug"
         )),
-        ModeInfo("💔", "Sad", "#6E56CF", listOf(
-            "lagu galau indo viral tiktok", "lagu sedih indonesia terbaru", "lagu romantis indonesia viral", "lagu baper indo terpopuler"
+        // Sad: judul pilihan dicari satu-satu (ambil hasil teratas), dicampur sedikit hasil pencarian umum
+        ModeInfo("💔", "Sad", "#6E56CF", "Galau lagi tren", listOf(
+            "lagu galau indo viral tiktok 2026", "lagu sedih indonesia viral tiktok", "lagu patah hati indo terpopuler"
+        ), listOf(
+            "Ku Tetap Menanti", "Duka Last Child", "Cinta Ini Membunuhku D'Masiv", "Dunia Yang Nanti",
+            "Untungnya Hidup Harus Tetap Berjalan Bernadya", "Satu Bulan Bernadya", "Mangu Fourtwnty Charita Utami",
+            "Monolog Pamungkas", "Sedih Tak Berujung Glenn Fredly", "Usai Tiara Andini"
         )),
-        ModeInfo("😎", "Cool", "#0090FF", listOf(
-            "english songs viral tiktok", "top english hits trending", "popular english pop songs", "english songs most played"
+        // Cool: lagu Inggris viral/tren TikTok
+        ModeInfo("😎", "Cool", "#0090FF", "Barat viral", listOf(
+            "english songs viral tiktok 2026", "trending english songs tiktok 2026", "tiktok viral english pop hits"
+        ), listOf(
+            "Die On This Hill Sienna Spiro", "Birds of a Feather Billie Eilish", "Espresso Sabrina Carpenter",
+            "Die With A Smile Lady Gaga Bruno Mars", "APT. ROSE Bruno Mars", "Beautiful Things Benson Boone",
+            "Golden HUNTR/X", "Ordinary Alex Warren", "Sailor Song Gigi Perez", "Manchild Sabrina Carpenter"
         )),
     )
 
@@ -106,11 +116,20 @@ object GameMode {
 
     /** Ambil lagu sesuai mode dari pencarian YouTube Music. BLOCKING, panggil dari thread background. */
     fun songsFor(m: ModeInfo): List<Song> {
-        val out = ArrayList<Song>()
-        for (q in m.queries.shuffled().take(3)) {
-            try { out.addAll(Yt.search(q)) } catch (e: Exception) { }
+        val out = java.util.Collections.synchronizedList(ArrayList<Song>())
+        val jobs = ArrayList<Thread>()
+        fun job(block: () -> Unit) { jobs.add(Thread { try { block() } catch (e: Exception) { } }.also { it.start() }) }
+        // judul pilihan: ambil 1 hasil teratas per judul (paralel biar cepat)
+        m.seeds.shuffled().take(10).forEach { q ->
+            job { out.addAll(Yt.search(q).filter { it.durationSec in 60..420 }.take(1)) }
         }
-        return out.filter { it.durationSec in 60..420 }.distinctBy { it.id }.shuffled().take(30)
+        // pelengkap: hasil pencarian umum
+        m.queries.shuffled().take(if (m.seeds.isEmpty()) 3 else 2).forEach { q ->
+            job { out.addAll(Yt.search(q).take(if (m.seeds.isEmpty()) 12 else 5)) }
+        }
+        jobs.forEach { it.join(25_000L) }
+        return synchronized(out) { out.toList() }
+            .filter { it.durationSec in 60..420 }.distinctBy { it.id }.shuffled().take(30)
     }
 }
 
@@ -267,41 +286,69 @@ class GameModeService : Service() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
+        fun round(fill: String, r: Int, stroke: String? = null) = GradientDrawable().apply {
+            setColor(Color.parseColor(fill)); cornerRadius = dp(r).toFloat()
+            if (stroke != null) setStroke(dp(1), Color.parseColor(stroke))
+        }
+        // efek tekan: mengecil dikit, balik pas dilepas (sama kayak tombol di aplikasi)
+        fun View.pressFx() {
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }
+                false
+            }
+        }
+
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(8))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#1B2160"), Color.parseColor("#0E1236"))
-            ).apply { cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.parseColor("#55FFFFFF")) }
+            setPadding(dp(20), dp(20), dp(20), dp(12))
+            background = round("#161B2B", 24, "#26FFFFFF")
+            alpha = 0f; scaleX = 0.94f; scaleY = 0.94f
         }
         card.addView(TextView(ctx).apply {
-            text = "Mau Mode Apa Kali Ini Bree?"
-            setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = "Mau mode apa kali ini, Bree?"
+            setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
         })
         card.addView(TextView(ctx).apply {
-            text = "$game · Lexiaa Music"
-            setTextColor(Color.parseColor("#9AA0B0")); textSize = 12f; gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, dp(10))
+            text = game
+            setTextColor(Color.parseColor("#9AA0B0")); textSize = 12f
+            setPadding(0, dp(3), 0, dp(16))
         })
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         GameMode.modes.forEach { m ->
-            val b = TextView(ctx).apply {
-                text = "${m.emoji}\nMode ${m.label}"
-                setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-                setPadding(dp(6), dp(12), dp(6), dp(12))
-                background = GradientDrawable().apply { setColor(Color.parseColor(m.color)); cornerRadius = dp(14).toFloat() }
+            val tile = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                background = round("#1B2133", 16, "#33" + m.color.removePrefix("#"))
+                isClickable = true
                 setOnClickListener { startMode(game, m) }
+                pressFx()
             }
-            row.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            tile.addView(View(ctx).apply { background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(Color.parseColor(m.color))
+            } }, LinearLayout.LayoutParams(dp(8), dp(8)))
+            tile.addView(TextView(ctx).apply {
+                text = m.label
+                setTextColor(Color.WHITE); textSize = 15f; typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(10), 0, 0)
+            })
+            tile.addView(TextView(ctx).apply {
+                text = m.desc
+                setTextColor(Color.parseColor("#9AA0B0")); textSize = 11f
+                setPadding(0, dp(2), 0, 0)
+            })
+            row.addView(tile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(dp(4), 0, dp(4), 0)
             })
         }
         card.addView(row)
         card.addView(TextView(ctx).apply {
-            text = "Lewati (tanpa musik)"
+            text = "Lewati"
             setTextColor(Color.parseColor("#9AA0B0")); textSize = 13f; gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(16), 0, dp(8))
             setOnClickListener { removeOverlay() }
         })
 
@@ -316,6 +363,7 @@ class GameModeService : Service() {
         try {
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(card, lp)
             overlay = card
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
             main.postDelayed(dismiss, 15_000L) // nggak dipilih 15 dtk = sama kayak Lewati
         } catch (e: Exception) { }
     }

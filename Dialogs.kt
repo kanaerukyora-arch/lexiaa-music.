@@ -2,6 +2,9 @@ package com.lexiaa.music
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +35,7 @@ private fun NameField(value: String, onChange: (String) -> Unit) {
     TextField(
         value = value, onValueChange = onChange, singleLine = true,
         placeholder = { Text("Nama playlist", color = Muted) },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color(0xFF0B0E17), unfocusedContainerColor = Color(0xFF0B0E17),
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -44,7 +47,20 @@ private fun NameField(value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun PinkButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) { Text(text) }
+    // tombol utama: pil biru (sama kayak tombol "Izinkan"/"Pulihkan" di aplikasi)
+    Text(
+        text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.pressable(0.95f, onClick).clip(CircleShape).background(Color(0xFF2F6BFF))
+            .padding(horizontal = 18.dp, vertical = 9.dp)
+    )
+}
+
+@Composable
+private fun GhostButton(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.pressable(0.95f, onClick).padding(horizontal = 14.dp, vertical = 9.dp)
+    )
 }
 
 /** Dialog nama (buat playlist baru / ganti nama) */
@@ -52,22 +68,22 @@ private fun PinkButton(text: String, onClick: () -> Unit) {
 fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile,
+        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { NameField(name) { name = it } },
         confirmButton = { PinkButton(confirm) { onConfirm(name) } },
-        dismissButton = { PinkButton("Batal", onDismiss) }
+        dismissButton = { GhostButton("Batal", onDismiss) }
     )
 }
 
 @Composable
 fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile,
+        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { Text(message, color = Muted) },
         confirmButton = { PinkButton(confirm, onConfirm) },
-        dismissButton = { PinkButton("Batal", onDismiss) }
+        dismissButton = { GhostButton("Batal", onDismiss) }
     )
 }
 
@@ -81,7 +97,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
     fun close() { store.addTarget = null }
 
     AlertDialog(
-        onDismissRequest = { close() }, containerColor = Tile,
+        onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
         title = { Text(if (creating) "Playlist baru" else "Tambah ke playlist", color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             if (creating) {
@@ -95,8 +111,8 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                         Modifier.fillMaxWidth().pressable(0.98f) { creating = true }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, null, tint = Pink, modifier = Modifier.size(22.dp))
-                        Text("Buat playlist baru", color = Pink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+                        Icon(Icons.Rounded.Add, null, tint = Color(0xFF6C9BFF), modifier = Modifier.size(22.dp))
+                        Text("Buat playlist baru", color = Color(0xFF6C9BFF), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
                     }
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(store.playlists.toList(), key = { it.id }) { p ->
@@ -117,8 +133,8 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                         }
                     }
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PinkButton("Putar berikutnya") { ctrl.playNext(song); close() }
-                        PinkButton("Ke antrean") { ctrl.addToQueue(song); close() }
+                        GhostButton("Putar berikutnya") { ctrl.playNext(song); close() }
+                        GhostButton("Ke antrean") { ctrl.addToQueue(song); close() }
                     }
                 }
             }
@@ -131,7 +147,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
             }
         },
         dismissButton = {
-            PinkButton(if (creating && store.playlists.isNotEmpty()) "Kembali" else "Batal") {
+            GhostButton(if (creating && store.playlists.isNotEmpty()) "Kembali" else "Batal") {
                 if (creating && store.playlists.isNotEmpty()) creating = false else close()
             }
         }

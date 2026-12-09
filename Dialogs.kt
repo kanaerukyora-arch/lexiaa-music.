@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -92,70 +93,106 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
     )
 }
 
-/** Pilih playlist tujuan untuk lagu (store.addTarget). Kalau belum punya playlist, langsung buat baru. */
+private const val FAV_KEY = "__fav"
+
+@Composable
+private fun PickRow(song: Song?, title: String, sub: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.98f, onToggle).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (song == null) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1F2538)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Favorite, null, tint = Pink, modifier = Modifier.size(22.dp))
+            }
+        } else Art(song, Modifier.size(42.dp), RoundedCornerShape(8.dp), 18.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        LexCheck(checked)
+    }
+}
+
+/**
+ * Tambah lagu (store.addTarget) ke Favorit dan/atau playlist, boleh lebih dari satu, tanpa batas.
+ * Pencet "Selesai" = terapkan pilihan. Kalau ditutup tanpa "Selesai", lagu otomatis masuk Favorit
+ * (plus apa pun yang udah dicentang).
+ */
 @Composable
 fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
     val song = store.addTarget ?: return
     val ctx = LocalContext.current
-    var creating by remember(song) { mutableStateOf(store.playlists.isEmpty()) }
+    var creating by remember(song) { mutableStateOf(false) }
     var name by remember(song) { mutableStateOf("") }
+    val sel = remember(song) {
+        mutableStateListOf<String>().apply {
+            if (store.isFav(song.id)) add(FAV_KEY)
+            store.playlists.forEach { p -> if (p.songs.any { it.id == song.id }) add(p.id) }
+        }
+    }
+    val had = remember(song) { sel.toList() }
     fun close() { store.addTarget = null }
+    fun toggle(key: String) { if (key in sel) sel.remove(key) else sel.add(key) }
+
+    fun commit(auto: Boolean) {
+        val added = ArrayList<String>()
+        if ((FAV_KEY in sel || auto) && !store.isFav(song.id)) { store.toggleFav(song); added.add("Favorit") }
+        if (!auto && FAV_KEY !in sel && FAV_KEY in had && store.isFav(song.id)) store.toggleFav(song)
+        store.playlists.toList().forEach { p ->
+            val want = p.id in sel
+            val was = p.id in had
+            if (want && !was) { if (store.addToPlaylist(p.id, song)) added.add(p.name) }
+            else if (!want && was && !auto) {
+                val i = p.songs.indexOfFirst { it.id == song.id }
+                if (i >= 0) store.removeFromPlaylist(p.id, i)
+            }
+        }
+        if (added.isNotEmpty()) Toast.makeText(ctx, "Masuk ke " + added.joinToString(", "), Toast.LENGTH_SHORT).show()
+    }
 
     AlertDialog(
-        onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
-        title = { Text(if (creating) "Playlist baru" else "Masukin ke playlist", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        onDismissRequest = { commit(auto = true); close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        title = { Text("Tambahin ke…", color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
-            if (creating) {
-                Column {
-                    Text(song.title, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-                    NameField(name) { name = it }
-                }
-            } else {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().pressable(0.98f) { creating = true }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Add, null, tint = Color(0xFF6C9BFF), modifier = Modifier.size(22.dp))
-                        Text("Buat playlist baru", color = Color(0xFF6C9BFF), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+            Column {
+                Text(song.title, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    item { PickRow(null, "Favorit", "Lagu yang lu sukain", FAV_KEY in sel) { toggle(FAV_KEY) } }
+                    items(store.playlists.toList(), key = { it.id }) { p ->
+                        PickRow(p.songs.firstOrNull() ?: Song("", ""), p.name, "${p.songs.size} lagu", p.id in sel) { toggle(p.id) }
                     }
-                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                        items(store.playlists.toList(), key = { it.id }) { p ->
+                    item {
+                        if (creating) {
+                            Column(Modifier.padding(top = 8.dp)) {
+                                NameField(name) { name = it }
+                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    GhostButton("Batal") { creating = false }
+                                    PinkButton("Buat") {
+                                        val p = store.createPlaylist(name)
+                                        sel.add(p.id)
+                                        name = ""; creating = false
+                                    }
+                                }
+                            }
+                        } else {
                             Row(
-                                Modifier.fillMaxWidth().pressable(0.98f) {
-                                    val ok = store.addToPlaylist(p.id, song)
-                                    Toast.makeText(ctx, if (ok) "Udah masuk ke ${p.name}" else "Udah ada di ${p.name}", Toast.LENGTH_SHORT).show()
-                                    close()
-                                }.padding(vertical = 10.dp),
+                                Modifier.fillMaxWidth().pressable(0.98f) { creating = true }.padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Art(p.songs.firstOrNull() ?: Song("", ""), Modifier.size(42.dp), RoundedCornerShape(8.dp), 18.dp)
-                                Column(Modifier.padding(start = 12.dp)) {
-                                    Text(p.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${p.songs.size} lagu", color = Muted, fontSize = 12.sp)
-                                }
+                                Icon(Icons.Rounded.Add, null, tint = Color(0xFF6C9BFF), modifier = Modifier.size(22.dp))
+                                Text("Buat playlist baru", color = Color(0xFF6C9BFF), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
                             }
                         }
                     }
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton("Putar abis ini") { ctrl.playNext(song); close() }
-                        GhostButton("Ke antrean") { ctrl.addToQueue(song); close() }
-                    }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton("Putar abis ini") { ctrl.playNext(song); close() }
+                    GhostButton("Ke antrean") { ctrl.addToQueue(song); close() }
                 }
             }
         },
-        confirmButton = {
-            if (creating) PinkButton("Buat") {
-                val p = store.createPlaylist(name, song)
-                Toast.makeText(ctx, "Udah masuk ke ${p.name}", Toast.LENGTH_SHORT).show()
-                close()
-            }
-        },
-        dismissButton = {
-            GhostButton(if (creating && store.playlists.isNotEmpty()) "Kembali" else "Batal") {
-                if (creating && store.playlists.isNotEmpty()) creating = false else close()
-            }
-        }
+        confirmButton = { PinkButton("Selesai") { commit(auto = false); close() } }
     )
 }
 

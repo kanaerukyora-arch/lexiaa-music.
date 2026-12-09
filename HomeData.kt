@@ -23,6 +23,16 @@ private fun railFromCache(l: List<Song>): ArtistRail? {
 
 private const val MAX_RAILS = 4
 
+/** Artis andalan: yang di-follow dulu, lalu yang paling sering diputar. Reaktif (baca state Store). */
+fun topArtistCards(store: Store): List<ArtistCard> {
+    val hist = store.history.toList()
+    val counted = hist.filter { it.artist.isNotBlank() }.groupBy { it.artist }.entries.sortedByDescending { it.value.size }
+    val arts = LinkedHashMap<String, String?>()
+    store.followed.toList().forEach { n -> arts[n] = hist.firstOrNull { it.artist == n }?.artUrl }
+    counted.forEach { e -> if (!arts.containsKey(e.key)) arts[e.key] = e.value.firstOrNull()?.artUrl }
+    return arts.entries.take(10).map { ArtistCard(it.key, it.value) }
+}
+
 /**
  * Isi Beranda, dari lagu asli YouTube Music (lengkap dengan cover).
  * Dibentuk dari riwayat + favorit lu, dilengkapi hasil pencarian. Disimpan sebagai cache
@@ -51,15 +61,7 @@ class HomeData(private val store: Store) {
 
     private fun safe(q: String): List<Song> = runCatching { Yt.search(q) }.getOrDefault(emptyList())
 
-    /** Artis andalan: yang di-follow dulu, lalu yang paling sering diputar. Reaktif (baca state Store). */
-    fun topArtists(): List<ArtistCard> {
-        val hist = store.history.toList()
-        val counted = hist.filter { it.artist.isNotBlank() }.groupBy { it.artist }.entries.sortedByDescending { it.value.size }
-        val arts = LinkedHashMap<String, String?>()
-        store.followed.toList().forEach { n -> arts[n] = hist.firstOrNull { it.artist == n }?.artUrl }
-        counted.forEach { e -> if (!arts.containsKey(e.key)) arts[e.key] = e.value.firstOrNull()?.artUrl }
-        return arts.entries.take(10).map { ArtistCard(it.key, it.value) }
-    }
+    fun topArtists(): List<ArtistCard> = topArtistCards(store)
 
     /**
      * Rail rekomendasi. Bahan: artis yang di-follow + artis yang paling sering lu putar.

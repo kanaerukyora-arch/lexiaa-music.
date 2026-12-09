@@ -83,6 +83,7 @@ class Store private constructor(ctx: Context) {
 
     private val skips = HashMap<String, Int>()
     private val artistSkips = HashMap<String, Int>()
+    private val plays = HashMap<String, Int>() // id lagu -> berapa kali diputar (buat "Paling sering diputar")
 
     // ---- streak api ----
     // Aturan: >=3 lagu BERBEDA dalam sehari = hari itu "lolos". Api baru NYALA (biru) di hari ke-3 berturut-turut.
@@ -100,10 +101,11 @@ class Store private constructor(ctx: Context) {
     private val todayIds = HashSet<String>()
 
     init {
-        loadMap("skips", skips); loadMap("askips", artistSkips)
+        loadMap("skips", skips); loadMap("askips", artistSkips); loadMap("plays", plays)
         loadStreak()
         favs.addAll(load("favs"))
         history.addAll(load("history"))
+        if (plays.isEmpty()) history.forEach { plays[it.id] = 1 } // user lama: riwayat dihitung sekali
         downloads.addAll(load("downloads").filter { Downloads.file(appCtx, it.id).exists() })
         playlists.addAll(loadPlaylists())
         searchPicks.addAll(load("search_picks"))
@@ -196,11 +198,19 @@ class Store private constructor(ctx: Context) {
 
     fun addHistory(s: Song) {
         if (s.id.isEmpty()) return
+        plays[s.id] = (plays[s.id] ?: 0) + 1
+        saveMap("plays", plays)
         history.removeAll { it.id == s.id }
         history.add(0, s)
         while (history.size > 200) history.removeAt(history.lastIndex)
         save("history", history)
     }
+
+    fun playCount(id: String) = plays[id] ?: 0
+
+    /** Lagu yang paling sering diputar (urutan seri = yang paling baru dulu) */
+    fun mostPlayed(n: Int): List<Song> =
+        history.toList().filter { playCount(it.id) > 0 }.sortedByDescending { playCount(it.id) }.take(n)
 
     fun clearHistory() { history.clear(); save("history", history) }
 

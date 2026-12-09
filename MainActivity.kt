@@ -93,6 +93,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var pendingQuery by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi/Playlist, 3 Profil, 4 About Lexiaa
     var showPlayer by remember { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var splash by rememberSaveable { mutableStateOf(true) } // animasi buka aplikasi, sekali per buka
     val appCtx = LocalContext.current
     // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
@@ -116,7 +117,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         Crossfade(tab, label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
-                1 -> SearchScreen(ctrl, store, pendingQuery) { pendingQuery = null }
+                1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store)
                 3 -> ProfileScreen(store)
                 else -> AboutScreen(onBack = { go(0) })
@@ -163,7 +164,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     AddToPlaylistDialog(store, ctrl)
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive)) { tab = 0 }
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
 }

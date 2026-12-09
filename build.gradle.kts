@@ -21,6 +21,12 @@ val prepareIconRes = tasks.register("prepareIconRes") {
         put("ic_launcher_fg.png", "drawable-nodpi", "ic_launcher_fg.png")
         put("ic_launcher_bg.png", "drawable-nodpi", "ic_launcher_bg.png")
         put("ic_launcher_legacy.png", "mipmap-nodpi", "ic_launcher.png") // Android 7.x
+        // aset Splash + About Lexiaa (flat di root repo, disusun jadi res saat build)
+        put("lexiaa_symbol.png", "drawable-nodpi", "lexiaa_symbol.png")
+        put("lexiaa_wordmark.png", "drawable-nodpi", "lexiaa_wordmark.png")
+        put("dev_photo.jpg", "drawable-nodpi", "dev_photo.jpg")
+        put("about_poster.jpg", "drawable-nodpi", "about_poster.jpg")
+        put("about_header.mp4", "raw", "about_header.mp4")
         val v26 = File(out, "mipmap-anydpi-v26"); v26.mkdirs()
         File(v26, "ic_launcher.xml").writeText(
             """<?xml version="1.0" encoding="utf-8"?>
@@ -67,6 +73,9 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // video About harus tersimpan tanpa kompresi supaya bisa dibuka lewat file descriptor
+    androidResources { noCompress += listOf("mp4") }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

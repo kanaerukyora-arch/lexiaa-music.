@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -46,7 +47,7 @@ fun Brand(modifier: Modifier = Modifier) {
     }
 }
 
-/** Bar navigasi bawah: Beranda | Cari | Playlist (Koleksi) | Profil */
+/** Bar navigasi bawah: Beranda | Cari | Playlist (Koleksi) | Profil | About */
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
@@ -58,6 +59,7 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
         BarItem(Icons.Rounded.Search, "Cari", selected == 1, Modifier.weight(1f)) { onSelect(1) }
         BarItem(Icons.Rounded.LibraryMusic, "Playlist", selected == 2, Modifier.weight(1f)) { onSelect(2) }
         BarItem(Icons.Rounded.Person, "Profil", selected == 3, Modifier.weight(1f)) { onSelect(3) }
+        BarItem(Icons.Rounded.Info, "About", selected == 4, Modifier.weight(1f)) { onSelect(4) }
     }
 }
 
@@ -72,7 +74,7 @@ private fun BarItem(icon: ImageVector, label: String, active: Boolean, modifier:
         Box(
             Modifier.clip(RoundedCornerShape(16.dp))
                 .background(if (active) Color(0xFF2E3448) else Color.Transparent)
-                .padding(horizontal = 16.dp, vertical = 3.dp)
+                .padding(horizontal = 14.dp, vertical = 3.dp)
         ) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
         Text(label, color = tint, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
     }

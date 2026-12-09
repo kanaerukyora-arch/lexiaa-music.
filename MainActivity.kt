@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -83,8 +85,12 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     val home = remember { HomeData(store) }
     LaunchedEffect(Unit) { home.load() }
     var pendingQuery by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi/Playlist, 3 Profil
+    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi/Playlist, 3 Profil, 4 About Lexiaa
     var showPlayer by remember { mutableStateOf(false) }
+    var splash by rememberSaveable { mutableStateOf(true) } // animasi buka aplikasi, sekali per buka
+    val appCtx = LocalContext.current
+    // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
+    LaunchedEffect(Unit) { delay(4000); runCatching { UpdateCheck.notifyIfNewer(appCtx) } }
 
     // update posisi lagu tiap 0,5 dtk
     LaunchedEffect(ctrl.player) { while (true) { ctrl.tick(); delay(500) } }
@@ -100,7 +106,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; tab = 1 }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store)
-                else -> ProfileScreen(store)
+                3 -> ProfileScreen(store)
+                else -> AboutScreen(onBack = { tab = 0 })
             }
         }
 
@@ -122,6 +129,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store) { showPlayer = false }
         }
+
+        if (splash) SplashOverlay { splash = false }
     }
 
     AddToPlaylistDialog(store, ctrl)

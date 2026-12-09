@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
@@ -23,7 +24,14 @@ private fun JSONObject.toSong() = Song(
 )
 
 /** Penyimpanan lokal (SharedPreferences, JSON): Favorit, Riwayat, Playlist, dan data skip. Tersimpan permanen. */
-class Store(ctx: Context) {
+class Store private constructor(ctx: Context) {
+    companion object {
+        @Volatile private var inst: Store? = null
+        /** Satu instance dipakai bareng oleh layar aplikasi dan PlaybackService (tombol love di notifikasi) */
+        fun get(ctx: Context): Store = inst ?: synchronized(this) { inst ?: Store(ctx.applicationContext).also { inst = it } }
+    }
+
+    private val appCtx = ctx.applicationContext
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     /** Kualitas audio (manual): 0 hemat, 1 standar (bawaan), 2 tinggi */
     var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)); private set
@@ -43,6 +51,27 @@ class Store(ctx: Context) {
     val favs = mutableStateListOf<Song>()
     val history = mutableStateListOf<Song>()
     val playlists = mutableStateListOf<Playlist>()
+
+    /** Lagu yang sudah diunduh (file tersimpan privat di dalam aplikasi, bisa diputar offline) */
+    val downloads = mutableStateListOf<Song>()
+    /** Progres unduhan yang sedang jalan: id lagu -> 0f..1f (negatif = belum diketahui) */
+    val dlProgress = mutableStateMapOf<String, Float>()
+    fun isDownloaded(id: String) = id.isNotEmpty() && downloads.any { it.id == id }
+
+    fun addDownload(s: Song) {
+        downloads.removeAll { it.id == s.id }
+        downloads.add(0, s)
+        save("downloads", downloads)
+    }
+
+    fun removeDownload(id: String) {
+        Downloads.file(appCtx, id).delete()
+        downloads.removeAll { it.id == id }
+        save("downloads", downloads)
+    }
+
+    /** Dipanggil tiap Favorit berubah (dipakai PlaybackService buat ngubah ikon love di notifikasi) */
+    val favListeners = mutableListOf<() -> Unit>()
 
     /** Lagu yang sedang mau ditambahkan ke playlist (memunculkan dialog pilih playlist) */
     var addTarget by mutableStateOf<Song?>(null)
@@ -70,6 +99,7 @@ class Store(ctx: Context) {
         loadStreak()
         favs.addAll(load("favs"))
         history.addAll(load("history"))
+        downloads.addAll(load("downloads").filter { Downloads.file(appCtx, it.id).exists() })
         playlists.addAll(loadPlaylists())
     }
 
@@ -151,6 +181,7 @@ class Store(ctx: Context) {
         val i = favs.indexOfFirst { it.id == s.id }
         if (i >= 0) favs.removeAt(i) else favs.add(0, s)
         save("favs", favs)
+        favListeners.toList().forEach { it() }
     }
 
     fun addHistory(s: Song) {

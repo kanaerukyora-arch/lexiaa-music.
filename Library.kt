@@ -1,6 +1,8 @@
 package com.lexiaa.music
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +34,7 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
     var openId by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Song?>(null) }
 
     val open = openId?.let { store.playlist(it) }
     if (open != null) {
@@ -39,24 +42,29 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
         return
     }
 
-    val list = when (tab) { 1 -> store.favs.toList(); 2 -> store.history.toList(); else -> emptyList() }
+    val list = when (tab) { 1 -> store.favs.toList(); 2 -> store.history.toList(); 3 -> store.downloads.toList(); else -> emptyList() }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
         Text("Koleksi", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("Playlist", "Favorit", "Riwayat").forEachIndexed { i, name ->
-                Text(
-                    name, color = Color.White, fontSize = 14.sp,
-                    fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.pressable(0.93f) { tab = i }
-                        .clip(CircleShape)
-                        .background(if (tab == i) Color(0xFF3A4260) else Color(0xFF1B2133))
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("Playlist", "Favorit", "Riwayat", "Unduhan").forEachIndexed { i, name ->
+                    Text(
+                        name, color = Color.White, fontSize = 14.sp,
+                        fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.pressable(0.93f) { tab = i }
+                            .clip(CircleShape)
+                            .background(if (tab == i) Color(0xFF3A4260) else Color(0xFF1B2133))
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             if (tab == 0) PlayCircle(40.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Add) { creating = true }
             else if (list.isNotEmpty()) PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { ctrl.playList(list, 0) }
         }
@@ -100,12 +108,27 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
         } else {
             if (list.isEmpty()) {
                 Text(
-                    if (tab == 1) "Belum ada favorit. Pencet ♡ di lagu mana aja." else "Belum ada riwayat muter.",
+                    when (tab) {
+                        1 -> "Belum ada favorit. Pencet ♡ di lagu mana aja."
+                        3 -> "Belum ada lagu yang diunduh. Buka pemutar, lalu pencet ikon unduh buat dengerin tanpa internet."
+                        else -> "Belum ada riwayat muter."
+                    },
                     color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp)
                 )
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 260.dp)) {
-                itemsIndexed(list) { i, s -> SongRow(s, ctrl, store) { ctrl.playList(list, i) } }
+                itemsIndexed(list) { i, s ->
+                    if (tab == 3) {
+                        // daftar unduhan: baris lagu + tombol hapus unduhan
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { SongRow(s, ctrl, store) { ctrl.playList(list, i) } }
+                            Icon(
+                                Icons.Rounded.DeleteOutline, null, tint = Muted,
+                                modifier = Modifier.padding(start = 6.dp).size(24.dp).pressable(0.8f) { removing = s }
+                            )
+                        }
+                    } else SongRow(s, ctrl, store) { ctrl.playList(list, i) }
+                }
             }
         }
     }
@@ -113,6 +136,10 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
 
     if (creating) NameDialog("Playlist baru", "", "Buat", { store.createPlaylist(it); creating = false }, { creating = false })
     if (importing) SpotifyImportDialog(store) { importing = false }
+    removing?.let { song ->
+        ConfirmDialog("Hapus unduhan?", "\"${song.title}\" dihapus dari unduhan. Lagunya masih bisa diputar lewat internet.", "Hapus",
+            { store.removeDownload(song.id); removing = null }, { removing = null })
+    }
 }
 
 @Composable

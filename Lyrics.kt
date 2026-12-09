@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -29,7 +30,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-data class LyricLine(val ms: Long, val text: String)
+data class LyricLine(val ms: Long, val text: String, val tr: String = "")
 /** synced = true: tiap baris punya waktu (jalan otomatis). false: teks biasa. lines kosong = nggak ketemu. */
 data class LyricsResult(val lines: List<LyricLine>, val synced: Boolean)
 
@@ -107,6 +108,76 @@ object Lyrics {
         return o.str("syncedLyrics") to o.str("plainLyrics")
     }
 
+    // ---- terjemahan ke Bahasa Indonesia (lagu bukan Indonesia) ----
+    private const val TR_CHUNK = 3000
+
+    /** Hasil terjemah + bahasa asli yang terdeteksi. null = gagal (jaringan dll). */
+    private fun gtx(text: String): Pair<String, String>? {
+        val body = FormBody.Builder()
+            .add("client", "gtx").add("sl", "auto").add("tl", "id").add("dt", "t").add("q", text).build()
+        val req = Request.Builder().url("https://translate.googleapis.com/translate_a/single")
+            .header("User-Agent", AGENT).post(body).build()
+        val raw = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null } ?: return null
+        val root = JSONArray(raw)
+        val segs = root.getJSONArray(0)
+        val sb = StringBuilder()
+        for (i in 0 until segs.length()) {
+            val seg = segs.optJSONArray(i) ?: continue
+            if (!seg.isNull(0)) sb.append(seg.getString(0))
+        }
+        return sb.toString() to root.optString(2, "")
+    }
+
+    /**
+     * Tambah terjemahan Indonesia ke tiap baris. Lagu yang sudah berbahasa Indonesia dibiarkan apa adanya.
+     * BLOCKING: panggil dari thread IO. Hasil disimpan di cache supaya lagu yang sama nggak diterjemahin ulang.
+     */
+    fun translate(ctx: Context, song: Song, res: LyricsResult): LyricsResult {
+        if (res.lines.isEmpty() || res.lines.any { it.tr.isNotBlank() }) return res
+        val dir = File(ctx.cacheDir, "lyrics_tr").apply { mkdirs() }
+        val file = File(dir, "${song.id}.txt")
+        if (file.exists()) {
+            runCatching {
+                val t = file.readLines()
+                if (t.firstOrNull() == "ID") return res
+                if (t.firstOrNull() == "TR" && t.size - 1 == res.lines.size)
+                    return res.copy(lines = res.lines.mapIndexed { i, l -> l.copy(tr = t[i + 1]) })
+            }
+        }
+        val idx = res.lines.indices.filter { res.lines[it].text.isNotBlank() }
+        if (idx.isEmpty()) return res
+
+        // kirim per potongan (baris digabung "\n"), balasannya dipecah lagi per baris
+        val out = ArrayList<String>()
+        var lang = ""
+        var chunk = ArrayList<Int>()
+        var size = 0
+        fun flush(): Boolean {
+            if (chunk.isEmpty()) return true
+            val (t, l) = gtx(chunk.joinToString("\n") { res.lines[it].text }) ?: return false
+            if (lang.isEmpty()) lang = l
+            val parts = t.trimEnd('\n').split("\n")
+            if (parts.size == chunk.size) out.addAll(parts.map { it.trim() })
+            else chunk.forEach { i -> out.add(gtx(res.lines[i].text)?.first?.trim() ?: "") } // balasan nggak sejajar: terjemah satu-satu
+            chunk = ArrayList(); size = 0
+            return true
+        }
+        for (i in idx) {
+            if (lang == "id") break
+            val len = res.lines[i].text.length + 1
+            if (size + len > TR_CHUNK && !flush()) return res
+            chunk.add(i); size += len
+            if (lang.isEmpty() && out.isEmpty() && chunk.size >= 8 && !flush()) return res // cek bahasa dari 8 baris pertama
+        }
+        if (lang != "id" && !flush()) return res
+
+        if (lang == "id") { runCatching { file.writeText("ID") }; return res }
+        val tr = Array(res.lines.size) { "" }
+        idx.forEachIndexed { k, i -> tr[i] = out.getOrNull(k)?.takeIf { !it.equals(res.lines[i].text, ignoreCase = true) } ?: "" }
+        runCatching { file.writeText("TR\n" + tr.joinToString("\n")) }
+        return res.copy(lines = res.lines.mapIndexed { i, l -> l.copy(tr = tr[i]) })
+    }
+
     private val stamp = Regex("""\[(\d+):(\d+(?:\.\d+)?)]""")
 
     private fun parseLrc(raw: String): LyricsResult {
@@ -137,7 +208,12 @@ fun LyricsPanel(ctrl: PlayerController, song: Song, modifier: Modifier = Modifie
     var state by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     LaunchedEffect(song.id) {
         state = null
-        state = withContext(Dispatchers.IO) { runCatching { Lyrics.fetch(ctx, song) }.getOrDefault(LyricsResult(emptyList(), false)) }
+        val base = withContext(Dispatchers.IO) { runCatching { Lyrics.fetch(ctx, song) }.getOrDefault(LyricsResult(emptyList(), false)) }
+        state = base
+        // lagu bukan Indonesia: terjemahan nyusul di bawah tiap baris
+        if (base.lines.isNotEmpty()) {
+            state = withContext(Dispatchers.IO) { runCatching { Lyrics.translate(ctx, song, base) }.getOrDefault(base) }
+        }
     }
     val res = state
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -162,12 +238,18 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
         itemsIndexed(res.lines) { i, l ->
             val active = !res.synced || i == cur
             val color by animateColorAsState(if (active) Color.White else Color(0x66FFFFFF), tween(220), label = "lyric")
+            val trColor by animateColorAsState(if (active) Color(0xFFB0B5C4) else Color(0x44B0B5C4), tween(220), label = "lyricTr")
             val base = Modifier.fillMaxWidth().padding(vertical = 7.dp)
-            Text(
-                if (l.text.isBlank()) "♪" else l.text, color = color, fontSize = 22.sp, lineHeight = 29.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base
-            )
+            Column(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base) {
+                Text(
+                    if (l.text.isBlank()) "♪" else l.text, color = color, fontSize = 22.sp, lineHeight = 29.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (l.tr.isNotBlank()) Text(
+                    l.tr, color = trColor, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp)
+                )
+            }
         }
     }
 }

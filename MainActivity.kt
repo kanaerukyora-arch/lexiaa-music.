@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        store = Store(applicationContext)
+        store = Store.get(applicationContext)
         GameMode.sync(applicationContext)
         ctrl = PlayerController(applicationContext, store)
         ctrl.connect()

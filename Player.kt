@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,8 +136,15 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
 
         Spacer(Modifier.height(16.dp))
         val liked = store.isFav(song.id)
+        val appCtx = LocalContext.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                // merek: logo Lexiaa (simbol saja) + tulisan, kecil & halus di atas judul lagu
+                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(13.dp).aspectRatio(810f / 646f))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Lexiaa Music", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                }
                 Text(song.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -142,6 +152,8 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
                 Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = Color.White,
                 modifier = Modifier.size(30.dp).pressable(0.8f) { store.addTarget = song }
             )
+            Spacer(Modifier.width(16.dp))
+            DownloadButton(song, store, appCtx, 28.dp)
             Spacer(Modifier.width(16.dp))
             Icon(
                 if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null,

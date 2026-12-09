@@ -133,8 +133,8 @@ fun DownloadButton(song: Song, store: Store, ctx: Context, size: Dp = 28.dp, idl
     Box(
         Modifier.size(size).pressable(0.8f) {
             when {
-                done -> Toast.makeText(ctx, "Sudah diunduh. Hapus lewat Koleksi › Unduhan.", Toast.LENGTH_SHORT).show()
-                progress != null -> { Downloads.cancel(store, song.id); Toast.makeText(ctx, "Unduhan dibatalkan", Toast.LENGTH_SHORT).show() }
+                done -> Toast.makeText(ctx, tx("Sudah diunduh. Hapus lewat Koleksi › Diunduh."), Toast.LENGTH_SHORT).show()
+                progress != null -> { Downloads.cancel(store, song.id); Toast.makeText(ctx, tx("Unduhan dibatalkan"), Toast.LENGTH_SHORT).show() }
                 song.id.isEmpty() -> Unit
                 else -> Downloads.start(ctx, store, song)
             }

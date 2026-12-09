@@ -146,7 +146,7 @@ fun SearchScreen(
             }
             results = songs
             artists = arts.take(8)
-            if (songs.isEmpty() && arts.isEmpty()) err = "Nggak ada hasil"
+            if (songs.isEmpty() && arts.isEmpty()) err = tx("Nggak ada hasil")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -162,7 +162,7 @@ fun SearchScreen(
         val barShape = RoundedCornerShape(28.dp)
         TextField(
             value = q, onValueChange = { q = it },
-            placeholder = { Text("Cari lagu, album, artis…", color = Muted) },
+            placeholder = { Text(tx("Cari lagu, album, artis…"), color = Muted) },
             leadingIcon = {
                 if (active) Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.pressable(0.85f) { leave() })
                 else Icon(Icons.Rounded.Search, null, tint = Muted)
@@ -188,7 +188,7 @@ fun SearchScreen(
             if (!active) {
                 // ---- landing: kayak foto 1 ----
                 if (recent.isNotEmpty()) {
-                    item { SearchHeading("Terakhir diputar") }
+                    item { SearchHeading(tx("Terakhir diputar")) }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(recent) { i, s ->
@@ -202,7 +202,7 @@ fun SearchScreen(
                     }
                 }
                 if (most.isNotEmpty()) {
-                    item { SearchHeading("Paling sering diputar") }
+                    item { SearchHeading(tx("Paling sering diputar")) }
                     itemsIndexed(most) { i, s ->
                         Row(
                             Modifier.fillMaxWidth().pressable(0.98f) { ctrl.playList(most, i) }.padding(vertical = 7.dp),
@@ -218,10 +218,10 @@ fun SearchScreen(
                     }
                 }
                 if (topArtists.isNotEmpty()) {
-                    item { SearchHeading("Artis favorit") }
+                    item { SearchHeading(tx("Artis favorit")) }
                     item { ArtistRow(topArtists, edge = 0.dp) }
                 }
-                item { SearchHeading("Jelajahi") }
+                item { SearchHeading(tx("Jelajahi")) }
                 items(Shortcuts.chunked(2)) { row ->
                     Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { (label, query) ->
@@ -229,12 +229,12 @@ fun SearchScreen(
                                 Modifier.weight(1f).height(76.dp).pressable(0.97f) { q = query }
                                     .clip(RoundedCornerShape(16.dp)).background(Tile).padding(horizontal = 18.dp),
                                 contentAlignment = Alignment.CenterStart
-                            ) { Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+                            ) { Text(tx(label), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                item { SearchHeading("Jelajahi semua") }
+                item { SearchHeading(tx("Jelajahi semua")) }
                 items(Genres.chunked(2)) { row ->
                     Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { (label, color) ->
@@ -244,7 +244,7 @@ fun SearchScreen(
                                     .background(Brush.linearGradient(listOf(Color(color), Color(color).copy(alpha = 0.55f))))
                                     .padding(horizontal = 18.dp),
                                 contentAlignment = Alignment.CenterStart
-                            ) { Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                            ) { Text(tx(label), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
@@ -254,16 +254,16 @@ fun SearchScreen(
                 if (store.searchPicks.isEmpty()) {
                     item {
                         Text(
-                            "Ketik judul lagu atau nama artis, terus pilih. Lagu yang lu pilih bakal nongol di sini.",
+                            tx("Ketik judul lagu atau nama artis, terus pilih. Lagu yang lu pilih bakal nongol di sini."),
                             color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp)
                         )
                     }
                 } else {
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Baru dicari", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(tx("Baru dicari"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text(
-                                "Hapus semua", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                tx("Hapus semua"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.pressable(0.93f) { store.clearSearchPicks() }.padding(4.dp)
                             )
                         }
@@ -273,10 +273,10 @@ fun SearchScreen(
             } else {
                 // ---- hasil pencarian ----
                 if (artists.isNotEmpty()) {
-                    item { SearchHeading("Artis") }
+                    item { SearchHeading(tx("Artis")) }
                     item { ArtistRow(artists.map { ArtistCard(it.name, it.thumb) }, edge = 0.dp) }
                 }
-                if (results.isNotEmpty()) item { SearchHeading("Lagu") }
+                if (results.isNotEmpty()) item { SearchHeading(tx("Lagu")) }
                 itemsIndexed(results) { _, s ->
                     SongRow(s, ctrl, store) { store.addSearchPick(s); ctrl.play(s) }
                 }

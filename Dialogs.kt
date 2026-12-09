@@ -40,7 +40,7 @@ private val Muted = Color(0xFFB0B5C4)
 private fun NameField(value: String, onChange: (String) -> Unit) {
     TextField(
         value = value, onValueChange = onChange, singleLine = true,
-        placeholder = { Text("Nama playlist", color = Muted) },
+        placeholder = { Text(tx("Nama playlist"), color = Muted) },
         shape = RoundedCornerShape(16.dp),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color(0xFF0B0E17), unfocusedContainerColor = Color(0xFF0B0E17),
@@ -78,7 +78,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (Stri
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { NameField(name) { name = it } },
         confirmButton = { PinkButton(confirm) { onConfirm(name) } },
-        dismissButton = { GhostButton("Batal", onDismiss) }
+        dismissButton = { GhostButton(tx("Batal"), onDismiss) }
     )
 }
 
@@ -89,7 +89,7 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { Text(message, color = Muted) },
         confirmButton = { PinkButton(confirm, onConfirm) },
-        dismissButton = { GhostButton("Batal", onDismiss) }
+        dismissButton = { GhostButton(tx("Batal"), onDismiss) }
     )
 }
 
@@ -137,7 +137,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
 
     fun commit(auto: Boolean) {
         val added = ArrayList<String>()
-        if ((FAV_KEY in sel || auto) && !store.isFav(song.id)) { store.toggleFav(song); added.add("Favorit") }
+        if ((FAV_KEY in sel || auto) && !store.isFav(song.id)) { store.toggleFav(song); added.add(tx("Favorit")) }
         if (!auto && FAV_KEY !in sel && FAV_KEY in had && store.isFav(song.id)) store.toggleFav(song)
         store.playlists.toList().forEach { p ->
             val want = p.id in sel
@@ -148,27 +148,27 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                 if (i >= 0) store.removeFromPlaylist(p.id, i)
             }
         }
-        if (added.isNotEmpty()) Toast.makeText(ctx, "Masuk ke " + added.joinToString(", "), Toast.LENGTH_SHORT).show()
+        if (added.isNotEmpty()) Toast.makeText(ctx, tx("Masuk ke ") + added.joinToString(", "), Toast.LENGTH_SHORT).show()
     }
 
     AlertDialog(
         onDismissRequest = { commit(auto = true); close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
-        title = { Text("Tambahin ke…", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text(tx("Tambahin ke…"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 Text(song.title, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    item { PickRow(null, "Favorit", "Lagu yang lu sukain", FAV_KEY in sel) { toggle(FAV_KEY) } }
+                    item { PickRow(null, tx("Favorit"), tx("Lagu yang lu sukain"), FAV_KEY in sel) { toggle(FAV_KEY) } }
                     items(store.playlists.toList(), key = { it.id }) { p ->
-                        PickRow(p.songs.firstOrNull() ?: Song("", ""), p.name, "${p.songs.size} lagu", p.id in sel) { toggle(p.id) }
+                        PickRow(p.songs.firstOrNull() ?: Song("", ""), p.name, txf("{n} lagu", "n" to p.songs.size), p.id in sel) { toggle(p.id) }
                     }
                     item {
                         if (creating) {
                             Column(Modifier.padding(top = 8.dp)) {
                                 NameField(name) { name = it }
                                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    GhostButton("Batal") { creating = false }
-                                    PinkButton("Buat") {
+                                    GhostButton(tx("Batal")) { creating = false }
+                                    PinkButton(tx("Buat")) {
                                         val p = store.createPlaylist(name)
                                         sel.add(p.id)
                                         name = ""; creating = false
@@ -181,18 +181,18 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Rounded.Add, null, tint = Color(0xFF6C9BFF), modifier = Modifier.size(22.dp))
-                                Text("Buat playlist baru", color = Color(0xFF6C9BFF), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+                                Text(tx("Buat playlist baru"), color = Color(0xFF6C9BFF), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
                             }
                         }
                     }
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton("Putar abis ini") { ctrl.playNext(song); close() }
-                    GhostButton("Ke antrean") { ctrl.addToQueue(song); close() }
+                    GhostButton(tx("Putar abis ini")) { ctrl.playNext(song); close() }
+                    GhostButton(tx("Ke antrean")) { ctrl.addToQueue(song); close() }
                 }
             }
         },
-        confirmButton = { PinkButton("Selesai") { commit(auto = false); close() } }
+        confirmButton = { PinkButton(tx("Selesai")) { commit(auto = false); close() } }
     )
 }
 
@@ -203,7 +203,7 @@ private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
-        title = { Text("Kecepatan putar", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text(tx("Kecepatan putar"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpeedOptions.chunked(3).forEach { rowItems ->
@@ -222,11 +222,11 @@ fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) 
                         }
                     }
                 }
-                Text("Suara tetap normal, nggak jadi cempreng.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(tx("Suara tetap normal, nggak jadi cempreng."), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
         },
-        confirmButton = { PinkButton("Beres", onDismiss) },
-        dismissButton = { if (current != 1f) GhostButton("Balikin ke 1x") { onPick(1f) } }
+        confirmButton = { PinkButton(tx("Beres"), onDismiss) },
+        dismissButton = { if (current != 1f) GhostButton(tx("Balikin ke 1x")) { onPick(1f) } }
     )
 }
 
@@ -268,12 +268,12 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
-        title = { Text("Import dari Spotify", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text(tx("Import dari Spotify"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 when (phase) {
                     0 -> {
-                        Text("Tempel link playlist atau album Spotify (harus publik).", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                        Text(tx("Tempel link playlist atau album Spotify (harus publik)."), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
                         TextField(
                             value = link, onValueChange = { link = it; msg = "" }, singleLine = true,
                             placeholder = { Text("open.spotify.com/playlist/…", color = Muted) },
@@ -286,10 +286,10 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(Modifier.padding(top = 6.dp)) {
-                            GhostButton("Tempel dari clipboard") { clip.getText()?.text?.let { link = it; msg = "" } }
+                            GhostButton(tx("Tempel dari clipboard")) { clip.getText()?.text?.let { link = it; msg = "" } }
                         }
                         if (msg.isNotEmpty()) Text(msg, color = Color(0xFFFFB454), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                        Text("Maksimal sekitar 100 lagu per link.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text(tx("Maksimal sekitar 100 lagu per link."), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                     1 -> {
                         Text(
@@ -301,7 +301,7 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
                             progress = { done.toFloat() / total }, color = Color(0xFF2F6BFF),
                             trackColor = Color(0xFF2A3042), modifier = Modifier.fillMaxWidth()
                         )
-                        Text("Jangan ditutup dulu ya, bentar lagi kelar.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                        Text(tx("Jangan ditutup dulu ya, bentar lagi kelar."), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                     }
                     else -> Text(msg, color = if (phase == 2) Color.White else Color(0xFFFFB454), fontSize = 14.sp, lineHeight = 20.sp)
                 }
@@ -309,12 +309,12 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
         },
         confirmButton = {
             when (phase) {
-                0 -> PinkButton("Import") { start() }
-                2 -> PinkButton("Beres") { onDismiss() }
-                3 -> PinkButton("Coba lagi") { phase = 0; msg = "" }
+                0 -> PinkButton(tx("Import")) { start() }
+                2 -> PinkButton(tx("Beres")) { onDismiss() }
+                3 -> PinkButton(tx("Coba lagi")) { phase = 0; msg = "" }
                 else -> {}
             }
         },
-        dismissButton = { if (phase == 0 || phase == 1) GhostButton(if (phase == 1) "Batalin" else "Batal") { close() } }
+        dismissButton = { if (phase == 0 || phase == 1) GhostButton(if (phase == 1) tx("Batalin") else tx("Batal")) { close() } }
     )
 }

@@ -91,21 +91,27 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     val home = remember { HomeData(store) }
     LaunchedEffect(Unit) { home.load() }
     var pendingQuery by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi/Playlist, 3 Profil, 4 About Lexiaa
+    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi, 3 Profil (About ada di dalam Profil)
+    val libNav = remember { LibNav() }
+    val profNav = remember { ProfNav() }
     var showPlayer by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
-    var splash by rememberSaveable { mutableStateOf(true) } // animasi buka aplikasi, sekali per buka
+    var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
     val appCtx = LocalContext.current
     // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
     LaunchedEffect(Unit) { delay(4000); runCatching { UpdateCheck.notifyIfNewer(appCtx) } }
 
     // update posisi lagu tiap 0,5 dtk
-    LaunchedEffect(ctrl.player) { while (true) { ctrl.tick(); delay(500) } }
+    LaunchedEffect(ctrl.player) { while (true) { ctrl.tick(); delay(if (Perf.low) 1000L else if (Perf.high) 250L else 500L) } }
 
     // tumpukan layar detail (artis / album) di atas tab
     val stack = remember { mutableStateListOf<Dest>() }
     val nav = remember { NavActions(artist = { stack.add(Dest.ArtistD(it)) }, album = { stack.add(Dest.AlbumD(it)) }) }
-    fun go(i: Int) { stack.clear(); tab = i }
+    fun go(i: Int) {
+        stack.clear()
+        if (i == tab) { libNav.reset(); profNav.back() } // ketuk tab yang sama = balik ke halaman utamanya
+        tab = i
+    }
 
     // hasil suara -> buka Cari dengan kata itu
     LaunchedEffect(voiceText) {
@@ -114,13 +120,12 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
     CompositionLocalProvider(LocalNav provides nav) {
     Box(Modifier.fillMaxSize().background(Bg)) {
-        Crossfade(tab, label = "tab") { t ->
+        Crossfade(tab, animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
-                2 -> LibraryScreen(ctrl, store)
-                3 -> ProfileScreen(store)
-                else -> AboutScreen(onBack = { go(0) })
+                2 -> LibraryScreen(ctrl, store, libNav)
+                else -> ProfileScreen(store, ctrl, profNav, onMic = onMic)
             }
         }
 
@@ -165,6 +170,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
     BackHandler(tab != 0 && !(tab == 1 && searchActive)) { tab = 0 }
+    BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
+    BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan/Tentang
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
 }

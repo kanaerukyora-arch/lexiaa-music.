@@ -60,7 +60,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             if (data.failed) item {
-                Text("Gagal loading lagu. Cek internet lu dulu ya.", color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))
+                Text(tx("Gagal loading lagu. Cek internet lu dulu ya."), color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))
             }
             // Grid 2 kolom
             item {
@@ -106,7 +106,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             // Lanjutkan
-            item { SectionTitle("Lanjutin", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+            item { SectionTitle(tx("Lanjutin"), Modifier.padding(top = 32.dp, bottom = 14.dp)) }
             item {
                 Section(loading, 3, {
                     Row(Pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -125,7 +125,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pilihan buat lu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(tx("Pilihan buat lu"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { if (data.picks.isNotEmpty()) onPlay(data.picks, 0) }
                 }
             }
@@ -144,7 +144,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             // Andalan kamu
-            item { SectionTitle("Andalan lu", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+            item { SectionTitle(tx("Andalan lu"), Modifier.padding(top = 32.dp, bottom = 14.dp)) }
             item {
                 Section(loading, 5, {
                     Row(Pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -164,7 +164,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
             }
             // ---- rekomendasi ala YT Music ----
             if (top.isNotEmpty()) {
-                item { SectionTitle("Artis andalan lu", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+                item { SectionTitle(tx("Artis andalan lu"), Modifier.padding(top = 32.dp, bottom = 14.dp)) }
                 item { Entrance(0) { ArtistRow(top) } }
             }
             if (data.rails.isEmpty() && data.railsLoading && data.loaded) item { RailSkeleton() }
@@ -172,12 +172,12 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 item { RailHeader(rail) }
                 item { Entrance(0) { ArtistRow(rail.items) } }
                 if (idx == 0) mixBlock(data.mix, onPlay)
-                if (idx == 1) songSquares("Rilis baru", data.fresh, onPlay)
-                if (idx == 2) songSquares("Lagi trending \uD83D\uDD25", data.trending, onPlay)
+                if (idx == 1) songSquares(tx("Rilis baru"), data.fresh, onPlay)
+                if (idx == 2) songSquares(tx("Lagi trending \uD83D\uDD25"), data.trending, onPlay)
             }
             if (data.rails.size < 1) mixBlock(data.mix, onPlay)
-            if (data.rails.size < 2) songSquares("Rilis baru", data.fresh, onPlay)
-            if (data.rails.size < 3) songSquares("Lagi trending \uD83D\uDD25", data.trending, onPlay)
+            if (data.rails.size < 2) songSquares(tx("Rilis baru"), data.fresh, onPlay)
+            if (data.rails.size < 3) songSquares(tx("Lagi trending \uD83D\uDD25"), data.trending, onPlay)
         }
     }
 }
@@ -194,7 +194,7 @@ private fun RailHeader(rail: ArtistRail) {
         ArtistAvatar(rail.seed, rail.art, 42.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Mirip dengan", color = Color(0xFF9AA0B0), fontSize = 12.sp)
+            Text(tx("Mirip dengan"), color = Color(0xFF9AA0B0), fontSize = 12.sp)
             Text(rail.seed, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF9AA0B0), modifier = Modifier.size(26.dp))
@@ -223,7 +223,7 @@ private fun LazyListScope.mixBlock(list: List<Song>, onPlay: (List<Song>, Int) -
             Pad.fillMaxWidth().padding(top = 32.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Mix lagu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(tx("Mix lagu"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { onPlay(list, 0) }
         }
     }
@@ -328,7 +328,7 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 
 private fun greeting(): String {
     val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    return when { h < 11 -> "Pagi, bre"; h < 15 -> "Siang, bre"; h < 18 -> "Sore, bre"; else -> "Malem, bre" }
+    return when { h < 11 -> tx("Pagi, bre"); h < 15 -> tx("Siang, bre"); h < 18 -> tx("Sore, bre"); else -> tx("Malem, bre") }
 }
 
 @Composable
@@ -339,11 +339,11 @@ private fun StreakCard(store: Store) {
     val canRecover = store.lostStreak > 0 && store.recoveriesLeft > 0
     val sub = when {
         store.lostStreak > 0 && store.recoveriesLeft > 0 ->
-            "Api mati. Streak ${store.lostStreak} hari masih bisa diselamatin (sisa ${store.recoveriesLeft}/3 minggu ini)"
-        store.lostStreak > 0 -> "Api mati. Jatah pemulihan minggu ini abis"
-        lit -> "Api nyala · hari ini $count/3 lagu"
-        streak > 0 -> "Api nyala di hari ke-3 · hari ini $count/3 lagu"
-        else -> "Muter 3 lagu sehari · hari ini $count/3"
+            txf("Api mati. Streak {n} hari masih bisa diselamatin (sisa {r}/3 minggu ini)", "n" to store.lostStreak, "r" to store.recoveriesLeft)
+        store.lostStreak > 0 -> tx("Api mati. Jatah pemulihan minggu ini abis")
+        lit -> txf("Api nyala · hari ini {c}/3 lagu", "c" to count)
+        streak > 0 -> txf("Api nyala di hari ke-3 · hari ini {c}/3 lagu", "c" to count)
+        else -> txf("Muter 3 lagu sehari · hari ini {c}/3", "c" to count)
     }
     val shape = RoundedCornerShape(14.dp)
     Row(
@@ -357,14 +357,14 @@ private fun StreakCard(store: Store) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("$streak", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(" hari beruntun", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(tx(" hari beruntun"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(sub, color = Color(0xFF9AA0B0), fontSize = 13.sp)
         }
         if (canRecover) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "Pulihin", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                tx("Pulihin"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.pressable { store.recoverStreak() }
                     .clip(CircleShape).background(Color(0xFF2F6BFF)).padding(horizontal = 14.dp, vertical = 8.dp)
             )

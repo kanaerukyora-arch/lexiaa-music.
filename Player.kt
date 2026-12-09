@@ -92,7 +92,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(32.dp).pressable(0.85f) { onClose() })
             Text(
-                if (showQueue) "Antrean" else if (showLyrics) "Lirik" else "Lagi muter", color = Color.White,
+                if (showQueue) tx("Antrean") else if (showLyrics) tx("Lirik") else tx("Lagi muter"), color = Color.White,
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
             )
@@ -104,7 +104,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
 
         if (song == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Belum ada lagu yang muter nih", color = Muted)
+                Text(tx("Belum ada lagu yang muter nih"), color = Muted)
             }
             return@Column
         }
@@ -203,7 +203,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
             Modifier.fillMaxWidth().padding(bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
         ) {
-            PlayerChip("Lirik", showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
+            PlayerChip(tx("Lirik"), showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
             PlayerChip(speedLabel(ctrl.speed), ctrl.speed != 1f) { showSpeed = true }
         }
     }

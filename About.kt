@@ -124,7 +124,7 @@ object UpdateCheck {
         if (!notifyEnabled(ctx)) return
         val res = withContext(Dispatchers.IO) { check(versionName(ctx)) }
         if (res is Result.Newer) {
-            Toast.makeText(ctx, "Ada versi baru ${res.tag}. Buka About Lexiaa buat download.", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "Ada versi baru ${res.tag}. Buka Profil › Tentang buat download.", Toast.LENGTH_LONG).show()
         }
     }
 }
@@ -140,7 +140,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
     fun open(url: String) {
         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (e: Exception) { Toast.makeText(ctx, "Nggak bisa buka link-nya", Toast.LENGTH_SHORT).show() }
+        catch (e: Exception) { Toast.makeText(ctx, tx("Nggak bisa buka link-nya"), Toast.LENGTH_SHORT).show() }
     }
 
     Box(
@@ -159,7 +159,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         Modifier.size(40.dp).pressable(0.88f) { onBack() }.clip(CircleShape).background(Color(0xFF262B3A)),
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                    Text("About Lexiaa", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
+                    Text(tx("Tentang") + " Lexiaa Music", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
                 }
             }
 
@@ -189,7 +189,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 Column {
                     Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
                         AboutRow(
-                            title = "Cek update",
+                            title = tx("Cek update"),
                             leading = { Icon(Icons.Rounded.CloudDownload, null, tint = Muted, modifier = Modifier.size(22.dp)) },
                             onClick = {
                                 if (!checking) {
@@ -207,7 +207,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Color.White.copy(alpha = 0.07f))
                         AboutRow(
-                            title = "Kabarin kalau ada update", sub = "Dicek tiap lu buka app",
+                            title = tx("Kabarin kalau ada update"), sub = tx("Dicek tiap lu buka app"),
                             leading = { Icon(Icons.Rounded.NotificationsNone, null, tint = Muted, modifier = Modifier.size(22.dp)) },
                             onClick = null
                         ) {
@@ -223,20 +223,20 @@ fun AboutScreen(onBack: () -> Unit) {
                             when (st) {
                                 is UpdateCheck.Result.Latest -> {
                                     CheckBadge(18.dp)
-                                    Text("Lu udah pake versi terbaru", color = Color(0xFF3DD68C), fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                                    Text(tx("Lu udah pake versi terbaru"), color = Color(0xFF3DD68C), fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
                                 }
                                 is UpdateCheck.Result.Newer -> {
-                                    Text("Ada versi baru: ${st.tag}", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text(tx("Ada versi baru: ") + st.tag, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
                                     Text(
-                                        "Download", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                        tx("Download"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.pressable { open(st.url) }.clip(CircleShape)
                                             .background(Color(0xFF2F6BFF)).padding(horizontal = 16.dp, vertical = 7.dp)
                                     )
                                 }
                                 is UpdateCheck.Result.NoRelease ->
-                                    Text("Belum ada update", color = Muted, fontSize = 13.sp)
+                                    Text(tx("Belum ada update"), color = Muted, fontSize = 13.sp)
                                 is UpdateCheck.Result.Failed ->
-                                    Text("Gagal ngecek update, cek koneksi lu dulu", color = Color(0xFFFFB454), fontSize = 13.sp)
+                                    Text(tx("Gagal ngecek update, cek koneksi lu dulu"), color = Color(0xFFFFB454), fontSize = 13.sp)
                             }
                         }
                     }
@@ -260,7 +260,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     )
                     Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 20.dp)) {
                         Text(DEV_NAME, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text("Developer", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text(tx("Developer"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                     }
                     Image(
                         painterResource(R.drawable.dev_photo), null,
@@ -275,7 +275,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(22.dp))
             Entrance(4) {
                 Column {
-                    Text("Medsos", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tx("Medsos"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
                     Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
                         AboutRow(
@@ -295,7 +295,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(26.dp))
             Text(
-                "Lexiaa Music · buat dipake pribadi", color = Muted, fontSize = 12.sp,
+                "Lexiaa Music" + tx(" · buat dipake pribadi"), color = Muted, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Spacer(Modifier.height(200.dp)) // biar bisa di-scroll di atas mini player & bar bawah

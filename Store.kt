@@ -35,7 +35,8 @@ class Store private constructor(ctx: Context) {
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     /** Kualitas audio (manual): 0 hemat, 1 standar (bawaan), 2 tinggi */
     var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)); private set
-    fun chooseAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
+    fun chooseAudioMode(m: Int) { audioMode = m; Perf.mode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
+    init { Perf.mode = audioMode; Lang.load(sp) }
 
     /** Mode Game: saklar + game yang dipantau */
     var gameMode by mutableStateOf(sp.getBoolean(GameMode.KEY_ON, false)); private set
@@ -51,6 +52,21 @@ class Store private constructor(ctx: Context) {
     val favs = mutableStateListOf<Song>()
     val history = mutableStateListOf<Song>()
     val playlists = mutableStateListOf<Playlist>()
+    /** Album yang disimpan lewat tombol simpan di halaman album (muncul di Koleksi > Album) */
+    val savedAlbums = mutableStateListOf<AlbumInfo>()
+    fun isAlbumSaved(url: String) = url.isNotEmpty() && savedAlbums.any { it.url == url }
+    fun toggleAlbum(a: AlbumInfo) {
+        val i = savedAlbums.indexOfFirst { it.url == a.url }
+        if (i >= 0) savedAlbums.removeAt(i) else savedAlbums.add(0, a)
+        val arr = JSONArray()
+        savedAlbums.forEach { arr.put(JSONObject().put("t", it.title).put("a", it.artist).put("u", it.thumb ?: "").put("l", it.url)) }
+        sp.edit().putString("saved_albums", arr.toString()).apply()
+    }
+
+    /** Semua lagu yang tersimpan: disukai + diunduh + isi playlist (tanpa duplikat, urut judul) */
+    fun allSavedSongs(): List<Song> =
+        (favs.toList() + downloads.toList() + playlists.flatMap { it.songs }).filter { it.id.isNotEmpty() }
+            .distinctBy { it.id }.sortedBy { it.title.lowercase() }
 
     /** Lagu yang dipilih dari hasil pencarian (nongol di halaman Cari pas kolom masih kosong) */
     val searchPicks = mutableStateListOf<Song>()
@@ -109,6 +125,13 @@ class Store private constructor(ctx: Context) {
         downloads.addAll(load("downloads").filter { Downloads.file(appCtx, it.id).exists() })
         playlists.addAll(loadPlaylists())
         searchPicks.addAll(load("search_picks"))
+        try {
+            val a = JSONArray(sp.getString("saved_albums", "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                savedAlbums.add(AlbumInfo(o.getString("t"), o.optString("a"), o.optString("u").ifBlank { null }, o.getString("l")))
+            }
+        } catch (e: Exception) { }
         try {
             val a = JSONArray(sp.getString("followed", "[]"))
             for (i in 0 until a.length()) followed.add(a.getString(i))

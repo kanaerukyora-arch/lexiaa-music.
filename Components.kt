@@ -41,9 +41,14 @@ import kotlinx.coroutines.delay
 fun Modifier.pressable(scaleDown: Float = 0.93f, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val spec: AnimationSpec<Float> = when (Perf.mode) {
+        0 -> tween(80)                                                       // hemat: tanpa mantul
+        2 -> spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow) // tinggi: mantul lebih lembut
+        else -> spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) scaleDown else 1f,
-        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+        animationSpec = spec,
         label = "press"
     )
     this
@@ -56,6 +61,7 @@ private val ShimBase = Color(0xFF1A1F2E)
 private val ShimHi = Color(0xFF343B52)
 
 fun Modifier.shimmer(): Modifier = composed {
+    if (Perf.low) return@composed drawBehind { drawRect(ShimBase) } // hemat: tanpa kilau jalan terus
     val t = rememberInfiniteTransition(label = "shimmer")
     val p by t.animateFloat(
         initialValue = -0.6f,
@@ -77,10 +83,11 @@ fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(10
 /** 3) CARD ENTRANCE: muncul naik + fade, gantian per index */
 @Composable
 fun Entrance(index: Int, content: @Composable () -> Unit) {
-    val a = remember { Animatable(0f) }
+    val a = remember { Animatable(if (Perf.low) 1f else 0f) } // hemat: langsung tampil, tanpa animasi
     LaunchedEffect(Unit) {
-        delay(index * 70L)
-        a.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+        if (Perf.low) return@LaunchedEffect
+        delay(index * (if (Perf.high) 85L else 70L))
+        a.animateTo(1f, tween(if (Perf.high) 540 else 450, easing = FastOutSlowInEasing))
     }
     Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 60f }) { content() }
 }

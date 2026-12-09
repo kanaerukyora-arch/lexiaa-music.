@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -240,7 +242,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
                                 .border(1.dp, if (following) Color(0xFF2F6BFF) else Color.White.copy(alpha = 0.5f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(if (following) "Diikuti" else "Ikuti", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (following) tx("Diikuti") else tx("Ikuti"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         PlayCircle(44.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Shuffle) {
                             if (!songs.isNullOrEmpty()) ctrl.playList(songs.shuffled(), 0)
@@ -252,7 +254,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
                 }
             }
             // Lagu teratas
-            item { ScreenTitle("Lagu teratas") }
+            item { ScreenTitle(tx("Lagu teratas")) }
             item {
                 Section(songs == null, 0, {
                     Column(PadH, verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(4) { Skeleton(Modifier.fillMaxWidth().height(52.dp)) } }
@@ -260,14 +262,14 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
                     val list = songs.orEmpty()
                     Column(PadH) {
                         if (list.isEmpty()) {
-                            Text("Lagunya nggak ketemu. Cek internet lu ya.", color = Muted, fontSize = 14.sp)
+                            Text(tx("Lagunya nggak ketemu. Cek internet lu ya."), color = Muted, fontSize = 14.sp)
                         }
                         (if (showAll) list else list.take(5)).forEachIndexed { i, s ->
                             SongRow(s, ctrl, store) { ctrl.playList(list, i) }
                         }
                         if (list.size > 5) {
                             Text(
-                                if (showAll) "Tampilkan lebih sedikit" else "Tampilkan semua",
+                                if (showAll) tx("Tampilkan lebih sedikit") else tx("Tampilkan semua"),
                                 color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(top = 10.dp).pressable(0.95f) { showAll = !showAll }
                                     .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
@@ -280,7 +282,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
             // Album
             val albums = d.albums
             if (albums == null || albums.isNotEmpty()) {
-                item { ScreenTitle("Album") }
+                item { ScreenTitle(tx("Album")) }
                 item {
                     Section(albums == null, 1, { RowSkeleton() }) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -298,7 +300,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
             // Video
             val videos = d.videos
             if (videos == null || videos.isNotEmpty()) {
-                item { ScreenTitle("Video") }
+                item { ScreenTitle(tx("Video")) }
                 item {
                     Section(videos == null, 2, {
                         Row(PadH, horizontalArrangement = Arrangement.spacedBy(12.dp)) { repeat(2) { Skeleton(Modifier.width(200.dp).height(112.dp), RoundedCornerShape(10.dp)) } }
@@ -319,7 +321,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
             // Penggemar mungkin juga suka
             val similar = d.similar
             if (similar == null || similar.isNotEmpty()) {
-                item { ScreenTitle("Penggemar mungkin juga suka") }
+                item { ScreenTitle(tx("Penggemar mungkin juga suka")) }
                 item {
                     Section(similar == null, 3, { RowSkeleton(circle = true) }) { ArtistRow(similar.orEmpty()) }
                 }
@@ -362,6 +364,9 @@ fun AlbumScreen(album: AlbumInfo, ctrl: PlayerController, store: Store, onBack: 
                         Modifier.padding(top = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val saved = store.isAlbumSaved(album.url)
+                        PlayCircle(44.dp, if (saved) Color(0xFF2F6BFF) else Color(0xFF262B3A), Color.White,
+                            if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder) { store.toggleAlbum(album) }
                         PlayCircle(44.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Shuffle) {
                             tracks?.takeIf { it.isNotEmpty() }?.let { ctrl.playList(it.shuffled(), 0) }
                         }
@@ -379,7 +384,7 @@ fun AlbumScreen(album: AlbumInfo, ctrl: PlayerController, store: Store, onBack: 
                 }) {
                     val l = list.orEmpty()
                     Column(PadH) {
-                        if (l.isEmpty()) Text("Lagu album-nya nggak kebuka. Cek internet lu ya.", color = Muted, fontSize = 14.sp)
+                        if (l.isEmpty()) Text(tx("Lagu album-nya nggak kebuka. Cek internet lu ya."), color = Muted, fontSize = 14.sp)
                         l.forEachIndexed { i, s -> SongRow(s, ctrl, store) { ctrl.playList(l, i) } }
                     }
                 }

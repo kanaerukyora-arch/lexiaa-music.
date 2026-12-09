@@ -222,13 +222,13 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
         p.addMediaItem(song.toItem())
-        toast("Udah masuk antrean")
+        toast(tx("Udah masuk antrean"))
     }
     fun playNext(song: Song) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
         p.addMediaItem(p.currentMediaItemIndex + 1, song.toItem())
-        toast("Bakal muter abis ini")
+        toast(tx("Bakal muter abis ini"))
     }
     fun showMessage(msg: String) = toast(msg)
 }

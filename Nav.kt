@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -41,7 +40,7 @@ fun Brand(modifier: Modifier = Modifier) {
     }
 }
 
-/** Bar navigasi bawah: Beranda | Cari | Playlist (Koleksi) | Profil | About */
+/** Bar navigasi bawah: Beranda | Cari | Koleksi | Profil (About sekarang ada di dalam Profil) */
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
@@ -49,11 +48,10 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .background(Color(0xF01A1F2E)).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BarItem(Icons.Rounded.Home, "Beranda", selected == 0, Modifier.weight(1f)) { onSelect(0) }
-        BarItem(Icons.Rounded.Search, "Cari", selected == 1, Modifier.weight(1f)) { onSelect(1) }
-        BarItem(Icons.Rounded.LibraryMusic, "Playlist", selected == 2, Modifier.weight(1f)) { onSelect(2) }
-        BarItem(Icons.Rounded.Person, "Profil", selected == 3, Modifier.weight(1f)) { onSelect(3) }
-        BarItem(Icons.Rounded.Info, "About", selected == 4, Modifier.weight(1f)) { onSelect(4) }
+        BarItem(Icons.Rounded.Home, tx("Beranda"), selected == 0, Modifier.weight(1f)) { onSelect(0) }
+        BarItem(Icons.Rounded.Search, tx("Cari"), selected == 1, Modifier.weight(1f)) { onSelect(1) }
+        BarItem(Icons.Rounded.LibraryMusic, tx("Koleksi"), selected == 2, Modifier.weight(1f)) { onSelect(2) }
+        BarItem(Icons.Rounded.Person, tx("Profil"), selected == 3, Modifier.weight(1f)) { onSelect(3) }
     }
 }
 

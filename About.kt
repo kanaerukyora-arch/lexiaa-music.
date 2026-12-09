@@ -174,7 +174,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF0E1220)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.width(50.dp).aspectRatio(504f / 432f))
+                        Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.width(50.dp).aspectRatio(810f / 646f))
                     }
                     Column(Modifier.padding(start = 18.dp)) {
                         Text("Lexiaa Music", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)

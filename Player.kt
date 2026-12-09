@@ -192,7 +192,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
             PlayerChip(speedLabel(ctrl.speed), ctrl.speed != 1f) { showSpeed = true }
         }
     }
-    if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.setSpeed(it) }, { showSpeed = false })
+    if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
 }
 
 fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"

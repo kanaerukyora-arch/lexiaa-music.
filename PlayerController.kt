@@ -209,7 +209,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     }
 
     /** Kecepatan putar (0.5x - 2x), pitch tetap normal. Disimpan biar kebawa terus. */
-    fun setSpeed(s: Float) {
+    fun changeSpeed(s: Float) {
         player?.setPlaybackSpeed(s)
         speed = s
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putFloat(KEY_SPEED, s).apply()

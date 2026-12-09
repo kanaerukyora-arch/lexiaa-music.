@@ -1,5 +1,6 @@
 package com.lexiaa.music
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -19,30 +20,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Logo kata LEXIAA: tiga batang equalizer pink + huruf kapital tebal. Sengaja besar biar brand menonjol. */
+/** Header brand: simbol logo Lexiaa (tanpa tulisan di gambarnya) + teks "Lexiaa Music" */
 @Composable
 fun Brand(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.height(38.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            listOf(0.55f, 1f, 0.75f).forEach {
-                Box(
-                    Modifier.width(9.dp).fillMaxHeight(it).clip(CircleShape)
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFF9DB0), Color(0xFFFF4D6D))))
-                )
-            }
-        }
+        Image(
+            painterResource(R.drawable.lexiaa_symbol), null,
+            Modifier.height(40.dp).aspectRatio(810f / 646f)
+        )
         Spacer(Modifier.width(14.dp))
         Text(
-            "LEXIAA", color = Color.White, fontSize = 34.sp,
-            fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp
+            "Lexiaa Music", color = Color.White, fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp
         )
     }
 }

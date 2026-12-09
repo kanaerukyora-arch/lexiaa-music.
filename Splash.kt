@@ -71,7 +71,7 @@ fun SplashOverlay(onDone: () -> Unit) {
                 // simbol Lexiaa: kebuka kiri -> kanan
                 Image(
                     painterResource(R.drawable.lexiaa_symbol), null,
-                    Modifier.width(150.dp).aspectRatio(504f / 432f)
+                    Modifier.width(150.dp).aspectRatio(810f / 646f)
                         .graphicsLayer {
                             alpha = (reveal.value * 3f).coerceAtMost(1f)
                             val sc = 0.9f + 0.1f * reveal.value
@@ -85,7 +85,7 @@ fun SplashOverlay(onDone: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Image(
                 painterResource(R.drawable.lexiaa_wordmark), null,
-                Modifier.width(128.dp).aspectRatio(519f / 219f)
+                Modifier.width(150.dp).aspectRatio(902f / 297f)
                     .graphicsLayer { alpha = textA.value; translationY = (1f - textA.value) * 18.dp.toPx() }
             )
         }

@@ -8,9 +8,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -18,19 +21,36 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,33 +58,40 @@ import androidx.compose.ui.unit.sp
 
 private val Muted = Color(0xFFB0B5C4)
 private val Pink = Color(0xFFFF5C7A)
+private val Faint = Color(0xFF7A8196)
+
+/** Tampilan daftar di Koleksi: urutan, cari, dan grid/daftar. Dipegang LibNav biar nggak reset pas pindah tab. */
+class LibView {
+    var sort by mutableIntStateOf(0)            // 0 tanggal ditambahkan, 1 judul
+    var reversed by mutableStateOf(false)       // false = terbaru dulu / A-Z
+    var query by mutableStateOf("")
+    var searching by mutableStateOf(false)
+    var grid by mutableStateOf(false)
+
+    fun <T> arrange(list: List<T>, title: (T) -> String, sub: (T) -> String = { "" }): List<T> {
+        val q = query.trim()
+        var l = if (q.isEmpty()) list else list.filter { title(it).contains(q, true) || sub(it).contains(q, true) }
+        if (sort == 1) l = l.sortedBy { title(it).lowercase() }
+        return if (reversed) l.reversed() else l
+    }
+}
 
 /** Posisi di dalam tab Koleksi. Dipegang App supaya tombol back HP bisa mundur satu langkah. */
 class LibNav {
-    var section by mutableIntStateOf(-1)          // -1 = beranda Koleksi
+    var section by mutableIntStateOf(-1)            // -1 = halaman utama Koleksi
     var playlistId by mutableStateOf<String?>(null) // playlist yang lagi dibuka
+    var tab by mutableIntStateOf(0)                 // filter: 0 Semua, 1 Playlist, 2 Lagu, 3 Album, 4 Artis
+    val view = LibView()
     val canBack: Boolean get() = section >= 0
-    fun back() { if (playlistId != null) playlistId = null else section = -1 }
+    fun back() { playlistId = null; section = -1 }
     fun reset() { section = -1; playlistId = null }
+    fun openPlaylist(id: String) { playlistId = id; section = S_PLAYLIST }
 }
 
 private const val S_FAV = 0
 private const val S_DOWN = 1
-private const val S_PLAYLIST = 2
-private const val S_SONGS = 3
-private const val S_ALBUM = 4
-private const val S_ARTIST = 5
-
-private class Entry(val id: Int, val title: String, val icon: ImageVector, val tint: Color)
-
-private val Entries = listOf(
-    Entry(S_FAV, "Disukai", Icons.Rounded.Favorite, Color(0xFFFF5C7A)),
-    Entry(S_DOWN, "Diunduh", Icons.Rounded.CloudDownload, Color(0xFF3DD68C)),
-    Entry(S_PLAYLIST, "Playlist", Icons.Rounded.QueueMusic, Color(0xFF6C9BFF)),
-    Entry(S_SONGS, "Lagu", Icons.Rounded.MusicNote, Color(0xFFFFB454)),
-    Entry(S_ALBUM, "Album", Icons.Rounded.Album, Color(0xFFB57CFF)),
-    Entry(S_ARTIST, "Artis", Icons.Rounded.Person, Color(0xFF4FD1D9))
-)
+private const val S_TOP = 2
+private const val S_PLAYLIST = 3
 
 @Composable
 fun LibraryScreen(ctrl: PlayerController, store: Store, nav: LibNav) {
@@ -86,64 +113,320 @@ fun LibraryScreen(ctrl: PlayerController, store: Store, nav: LibNav) {
             when (s) {
                 S_FAV -> SongSection("Disukai", store.favs.toList(), "Belum ada lagu yang disukai. Pencet ♡ di lagu mana aja.", ctrl, store, nav)
                 S_DOWN -> DownloadSection(ctrl, store, nav)
-                S_PLAYLIST -> PlaylistSection(ctrl, store, nav)
-                S_SONGS -> SongSection("Lagu", store.allSavedSongs(), "Belum ada lagu tersimpan. Suka, unduh, atau masukin ke playlist dulu.", ctrl, store, nav)
-                S_ALBUM -> AlbumSection(store, nav)
-                S_ARTIST -> ArtistSection(store, nav)
-                else -> CollectionHome(store, nav)
+                S_TOP -> SongSection("Top 50 kamu", store.mostPlayed(50), "Belum ada lagu yang sering diputar. Putar beberapa lagu dulu.", ctrl, store, nav)
+                S_PLAYLIST -> {
+                    val p = nav.playlistId?.let { store.playlist(it) }
+                    if (p != null) PlaylistDetail(p, ctrl, store, nav) else CollectionHome(ctrl, store, nav)
+                }
+                else -> CollectionHome(ctrl, store, nav)
             }
         }
     }
 }
 
-// ------------------------------------------------------------------ beranda Koleksi
+// ------------------------------------------------------------------ halaman utama Koleksi
+
+private val Tabs = listOf("Semua", "Playlist", "Lagu", "Album", "Artis")
+
+private class LibItem(
+    val key: String, val title: String, val sub: String,
+    val art: @Composable (Modifier, Boolean) -> Unit, // (modifier, tampilanGrid)
+    val onRemove: (() -> Unit)? = null, val onClick: () -> Unit
+)
 
 @Composable
-private fun CollectionHome(store: Store, nav: LibNav) {
-    fun count(id: Int): String = when (id) {
-        S_FAV -> txf("{n} lagu", "n" to store.favs.size)
-        S_DOWN -> txf("{n} lagu", "n" to store.downloads.size)
-        S_PLAYLIST -> txf("{n} playlist", "n" to store.playlists.size)
-        S_SONGS -> txf("{n} lagu", "n" to store.allSavedSongs().size)
-        S_ALBUM -> txf("{n} album", "n" to store.savedAlbums.size)
-        else -> txf("{n} artis", "n" to store.followed.size)
-    }
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 24.dp)
-    ) {
-        Entrance(0) {
-            Column {
-                Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Text(tx("Semua musik lu, rapi di satu tempat"), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+private fun CollectionHome(ctrl: PlayerController, store: Store, nav: LibNav) {
+    val v = nav.view
+    var creating by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
+        Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(14.dp))
+        FilterTabs(nav.tab) { nav.tab = it }
+        Spacer(Modifier.height(14.dp))
+        Toolbar(v)
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.weight(1f)) {
+            when (nav.tab) {
+                1 -> PlaylistsBody(store, nav, v, onCreate = { creating = true }, onImport = { importing = true })
+                2 -> SongsBody(ctrl, store, v)
+                3 -> AlbumsBody(store, v)
+                4 -> ArtistsBody(store, v)
+                else -> AllBody(store, nav, v)
             }
         }
-        Spacer(Modifier.height(22.dp))
-        Entries.chunked(2).forEachIndexed { r, row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEachIndexed { c, e ->
-                    Box(Modifier.weight(1f)) {
-                        Entrance(1 + r * 2 + c) {
-                            Column(
-                                Modifier.fillMaxWidth().height(116.dp).pressable(0.96f) { nav.section = e.id }
-                                    .clip(RoundedCornerShape(18.dp)).background(Tile).padding(16.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Box(
-                                    Modifier.size(38.dp).clip(CircleShape).background(e.tint.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) { Icon(e.icon, null, tint = e.tint, modifier = Modifier.size(21.dp)) }
-                                Column {
-                                    Text(tx(e.title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(count(e.id), color = Muted, fontSize = 13.sp)
-                                }
-                            }
-                        }
+    }
+    if (creating) NameDialog(tx("Playlist baru"), "", tx("Buat"), { store.createPlaylist(it); creating = false }, { creating = false })
+    if (importing) SpotifyImportDialog(store) { importing = false }
+}
+
+/** Tab teks polos dengan garis bawah di yang aktif */
+@Composable
+private fun FilterTabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
+        Tabs.forEachIndexed { i, name ->
+            val sel = i == selected
+            Column(Modifier.width(IntrinsicSize.Max).pressable(0.95f) { onSelect(i) }) {
+                Text(tx(name), color = if (sel) Color.White else Muted, fontSize = 16.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(if (sel) Color.White else Color.Transparent))
+            }
+        }
+    }
+}
+
+/** Baris alat: urutan (kiri), cari + grid/daftar (kanan), kolom cari muncul di bawahnya */
+@Composable
+private fun Toolbar(v: LibView) {
+    var menu by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(v.searching) { if (v.searching) runCatching { focus.requestFocus() } }
+
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Row(
+                    Modifier.clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        Modifier.pressable(0.97f) { menu = true }.padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tx(if (v.sort == 0) "Tanggal ditambahkan" else "Judul"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))
+                    }
+                    Box(
+                        Modifier.pressable(0.9f) { v.reversed = !v.reversed }.padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                    ) {
+                        Icon(Icons.Outlined.ArrowDownward, null, tint = Color.White, modifier = Modifier.size(16.dp).rotate(if (v.reversed) 180f else 0f))
                     }
                 }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(tx("Tanggal ditambahkan")) }, onClick = { v.sort = 0; menu = false })
+                    DropdownMenuItem(text = { Text(tx("Judul")) }, onClick = { v.sort = 1; menu = false })
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(40.dp).pressable(0.88f) { v.searching = !v.searching; if (!v.searching) v.query = "" }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Search, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Box(Modifier.size(40.dp).pressable(0.88f) { v.grid = !v.grid }, contentAlignment = Alignment.Center) {
+                Icon(if (v.grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
         }
-        Spacer(Modifier.height(260.dp)) // biar bisa di-scroll di atas mini player & bar bawah
+        if (v.searching) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Tile)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(20.dp))
+                BasicTextField(
+                    value = v.query, onValueChange = { v.query = it }, singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp).focusRequester(focus),
+                    decorationBox = { inner ->
+                        Box { if (v.query.isEmpty()) Text(tx("Cari di koleksi"), color = Faint, fontSize = 15.sp); inner() }
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ---- tab Semua: daftar Koleksi (Disukai, Diunduh, Top 50) + playlist
+
+private class Entry(val id: Int, val title: String, val icon: ImageVector)
+
+private val Entries = listOf(
+    Entry(S_FAV, "Disukai", Icons.Filled.Favorite),
+    Entry(S_DOWN, "Diunduh", Icons.Outlined.CloudDownload),
+    Entry(S_TOP, "Top 50 kamu", Icons.Outlined.TrendingUp)
+)
+
+@Composable
+private fun AllBody(store: Store, nav: LibNav, v: LibView) {
+    // baris Koleksi cuma difilter pencarian; urutannya tetap (Disukai, Diunduh, Top 50)
+    val entries = Entries.filter { v.query.isBlank() || tx(it.title).contains(v.query.trim(), true) }
+    val playlists = v.arrange(store.playlists.toList(), { it.name })
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 260.dp)) {
+        item(key = "h-koleksi") { SectionTitle("Koleksi") }
+        items(entries, key = { "e${it.id}" }) { e ->
+            Row(
+                Modifier.fillMaxWidth().pressable(0.98f) { nav.section = e.id }.padding(horizontal = 20.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(e.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Text(tx(e.title), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(horizontal = 20.dp))
+                Icon(Icons.Rounded.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
+            }
+        }
+        if (playlists.isNotEmpty()) {
+            item(key = "h-playlist") { Spacer(Modifier.height(10.dp)); SectionTitle("Playlist") }
+            items(playlists, key = { "p${it.id}" }) { p -> ItemRow(playlistItem(p, nav)) }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(key: String) {
+    Text(tx(key), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+}
+
+// ---- builder item
+
+private fun playlistItem(p: Playlist, nav: LibNav) = LibItem(
+    "p${p.id}", p.name, txf("{n} lagu", "n" to p.songs.size),
+    { m, _ -> Art(p.songs.firstOrNull() ?: Song("", ""), m, RoundedCornerShape(10.dp), 26.dp) }
+) { nav.openPlaylist(p.id) }
+
+// ---- tab Playlist
+
+@Composable
+private fun PlaylistsBody(store: Store, nav: LibNav, v: LibView, onCreate: () -> Unit, onImport: () -> Unit) {
+    val list = v.arrange(store.playlists.toList(), { it.name })
+    ItemsBody(
+        items = list.map { playlistItem(it, nav) }, grid = v.grid,
+        empty = if (store.playlists.isEmpty()) "Belum ada playlist nih. Buat dulu di atas, atau pencet ikon playlist di lagu mana aja." else "Nggak ada yang cocok.",
+        header = {
+            ActionRow(Icons.Outlined.Add, "Playlist baru", onCreate)
+            ActionRow(Icons.Outlined.FileDownload, "Import dari Spotify", onImport)
+        }
+    )
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.98f) { onClick() }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+        Text(tx(label), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
+// ---- tab Lagu
+
+@Composable
+private fun SongsBody(ctrl: PlayerController, store: Store, v: LibView) {
+    val songs = v.arrange(store.allSavedSongsRecent(), { it.title }, { it.artist })
+    val empty = if (store.allSavedSongs().isEmpty()) "Belum ada lagu tersimpan. Suka, unduh, atau masukin ke playlist dulu." else "Nggak ada yang cocok."
+    if (v.grid) {
+        ItemsBody(
+            items = songs.mapIndexed { i, s ->
+                LibItem(s.id, s.title, s.artist, { m, _ -> Art(s, m, RoundedCornerShape(10.dp), 40.dp) }) { ctrl.playList(songs, i) }
+            },
+            grid = true, empty = empty
+        )
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 260.dp)) {
+            if (songs.isEmpty()) item { EmptyText(tx(empty), Modifier.padding(horizontal = 20.dp)) }
+            itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+                Box(Modifier.padding(horizontal = 20.dp)) { SongRow(s, ctrl, store) { ctrl.playList(songs, i) } }
+            }
+        }
+    }
+}
+
+// ---- tab Album
+
+@Composable
+private fun AlbumsBody(store: Store, v: LibView) {
+    val go = LocalNav.current
+    val albums = v.arrange(store.savedAlbums.toList(), { it.title }, { it.artist })
+    ItemsBody(
+        items = albums.map { a ->
+            LibItem(a.url, a.title, a.artist,
+                { m, _ -> Art(Song(a.title, a.artist, artUrl = a.thumb), m, RoundedCornerShape(10.dp), 40.dp) },
+                onRemove = { store.toggleAlbum(a) }) { go.album(a) }
+        },
+        grid = v.grid,
+        empty = if (store.savedAlbums.isEmpty()) "Belum ada album tersimpan. Buka album, lalu pencet tombol simpan." else "Nggak ada yang cocok."
+    )
+}
+
+// ---- tab Artis
+
+@Composable
+private fun ArtistsBody(store: Store, v: LibView) {
+    val go = LocalNav.current
+    val names = v.arrange(store.followed.toList(), { it })
+    ItemsBody(
+        items = names.map { n ->
+            LibItem(n, n, "", { m, g ->
+                if (g) Box(m, contentAlignment = Alignment.Center) { ArtistAvatar(n, null, 112.dp) }
+                else ArtistAvatar(n, null, 56.dp, m)
+            }) { go.artist(n) }
+        },
+        grid = v.grid,
+        empty = if (store.followed.isEmpty()) "Belum ada artis yang diikuti. Buka halaman artis, lalu pencet Ikuti." else "Nggak ada yang cocok."
+    )
+}
+
+// ---- daftar generik (baris atau grid)
+
+@Composable
+private fun ItemsBody(items: List<LibItem>, grid: Boolean, empty: String, header: @Composable () -> Unit = {}) {
+    if (grid) {
+        LazyVerticalGrid(
+            GridCells.Fixed(2), Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 260.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Column { header() } }
+            if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyText(tx(empty), Modifier) }
+            items(items, key = { it.key }) { GridCell(it) }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 260.dp)) {
+            item { header() }
+            if (items.isEmpty()) item { EmptyText(tx(empty), Modifier.padding(horizontal = 20.dp)) }
+            items(items, key = { it.key }) { ItemRow(it) }
+        }
+    }
+}
+
+@Composable
+private fun ItemRow(it: LibItem) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.98f) { it.onClick() }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        it.art(Modifier.size(56.dp), false)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(it.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (it.sub.isNotBlank()) Text(it.sub, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (it.onRemove != null) {
+            Icon(Icons.Rounded.Close, null, tint = Faint, modifier = Modifier.size(20.dp).pressable(0.8f) { it.onRemove.invoke() })
+        }
+    }
+}
+
+@Composable
+private fun GridCell(it: LibItem) {
+    Column(Modifier.pressable(0.96f) { it.onClick() }) {
+        Box {
+            it.art(Modifier.fillMaxWidth().aspectRatio(1f), true)
+            if (it.onRemove != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).pressable(0.85f) { it.onRemove.invoke() }
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+            }
+        }
+        Text(it.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        if (it.sub.isNotBlank()) Text(it.sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -168,8 +451,8 @@ private fun SectionFrame(
 }
 
 @Composable
-private fun EmptyText(text: String) {
-    Text(text, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 28.dp))
+private fun EmptyText(text: String, modifier: Modifier = Modifier) {
+    Text(text, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = modifier.padding(top = 20.dp))
 }
 
 @Composable
@@ -222,58 +505,6 @@ private fun DownloadSection(ctrl: PlayerController, store: Store, nav: LibNav) {
     }
 }
 
-// ------------------------------------------------------------------ Playlist
-
-@Composable
-private fun PlaylistSection(ctrl: PlayerController, store: Store, nav: LibNav) {
-    var creating by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    val open = nav.playlistId?.let { store.playlist(it) }
-    if (open != null) {
-        PlaylistDetail(open, ctrl, store, nav)
-        return
-    }
-    SectionFrame(tx("Playlist"), txf("{n} playlist", "n" to store.playlists.size), nav, actions = {
-        PlayCircle(40.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Add) { creating = true }
-    }) {
-        if (store.playlists.isEmpty()) EmptyText(tx("Belum ada playlist nih. Pencet + di atas, atau pencet ikon playlist di lagu mana aja."))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item(key = "spotify-import") {
-                Row(
-                    Modifier.fillMaxWidth().pressable(0.98f) { importing = true }
-                        .clip(RoundedCornerShape(14.dp)).background(Tile).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1F2538)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CloudDownload, null, tint = Color(0xFF1ED760), modifier = Modifier.size(26.dp))
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(tx("Import dari Spotify"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        Text(tx("Pindahin playlist lu ke sini lewat link"), color = Muted, fontSize = 13.sp)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF5A6178), modifier = Modifier.size(22.dp))
-                }
-            }
-            items(store.playlists.toList(), key = { it.id }) { p ->
-                Row(
-                    Modifier.fillMaxWidth().pressable(0.98f) { nav.playlistId = p.id }
-                        .clip(RoundedCornerShape(14.dp)).background(Tile).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Art(p.songs.firstOrNull() ?: Song("", ""), Modifier.size(56.dp), RoundedCornerShape(10.dp), 26.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(p.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(txf("{n} lagu", "n" to p.songs.size), color = Muted, fontSize = 13.sp)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF5A6178), modifier = Modifier.size(22.dp))
-                }
-            }
-        }
-    }
-    if (creating) NameDialog(tx("Playlist baru"), "", tx("Buat"), { store.createPlaylist(it); creating = false }, { creating = false })
-    if (importing) SpotifyImportDialog(store) { importing = false }
-}
-
 @Composable
 private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, nav: LibNav) {
     var renaming by remember { mutableStateOf(false) }
@@ -308,62 +539,7 @@ private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, na
     }
     if (renaming) NameDialog(tx("Ganti nama playlist"), p.name, tx("Simpan"), { store.renamePlaylist(p.id, it); renaming = false }, { renaming = false })
     if (deleting) ConfirmDialog(tx("Hapus playlist?"), tx("\"{t}\" bakal dihapus. Lagunya nggak ikut kehapus dari tempat lain kok.").replace("{t}", p.name), tx("Hapus"),
-        { store.deletePlaylist(p.id); deleting = false; nav.playlistId = null }, { deleting = false })
-}
-
-// ------------------------------------------------------------------ Album
-
-@Composable
-private fun AlbumSection(store: Store, nav: LibNav) {
-    val albums = store.savedAlbums.toList()
-    val go = LocalNav.current
-    SectionFrame(tx("Album"), txf("{n} album", "n" to albums.size), nav) {
-        if (albums.isEmpty()) EmptyText(tx("Belum ada album tersimpan. Buka album, lalu pencet tombol simpan."))
-        LazyVerticalGrid(
-            GridCells.Fixed(2), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 260.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            items(albums, key = { it.url }) { a ->
-                Column(Modifier.pressable(0.96f) { go.album(a) }) {
-                    Box {
-                        Art(Song(a.title, a.artist, artUrl = a.thumb), Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(14.dp), 44.dp)
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).pressable(0.85f) { store.toggleAlbum(a) }
-                                .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
-                    }
-                    Text(a.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-                    if (a.artist.isNotBlank()) Text(a.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
-// ------------------------------------------------------------------ Artis
-
-@Composable
-private fun ArtistSection(store: Store, nav: LibNav) {
-    val names = store.followed.toList()
-    val go = LocalNav.current
-    SectionFrame(tx("Artis"), txf("{n} artis", "n" to names.size), nav) {
-        if (names.isEmpty()) EmptyText(tx("Belum ada artis yang diikuti. Buka halaman artis, lalu pencet Ikuti."))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 260.dp)) {
-            itemsIndexed(names, key = { _, n -> n }) { _, n ->
-                Row(
-                    Modifier.fillMaxWidth().pressable(0.98f) { go.artist(n) }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ArtistAvatar(n, null, 56.dp)
-                    Text(n, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF5A6178), modifier = Modifier.size(22.dp))
-                }
-            }
-        }
-    }
+        { store.deletePlaylist(p.id); deleting = false; nav.reset() }, { deleting = false })
 }
 
 /** Tombol ikon bulat kecil (kembali / ubah / hapus), gaya sama dengan tombol putar di beranda */

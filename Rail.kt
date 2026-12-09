@@ -13,11 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,8 +25,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-
-private val NavIcons = listOf(Icons.Rounded.Home, Icons.Rounded.Search, Icons.Rounded.LibraryMusic, Icons.Rounded.Person)
 
 /**
  * Sidebar kiri yang bisa digeser:
@@ -75,13 +68,13 @@ fun BoxScope.SideRail(selected: Int, onSelect: (Int) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            NavIcons.forEachIndexed { i, icon ->
+            NavItems.forEachIndexed { i, n ->
                 val bg by animateColorAsState(if (i == selected) Color(0xFF2E3448) else Color.Transparent, label = "navbg")
                 Box(
                     Modifier.size(44.dp).pressable(0.85f) { onSelect(i); settle(false) }.clip(CircleShape).background(bg),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, null, tint = if (i == selected) Color.White else Color(0xFF9AA0B0), modifier = Modifier.size(26.dp))
+                    Icon(if (i == selected) n.solid else n.outline, null, tint = if (i == selected) Color.White else Color(0xFF9AA0B0), modifier = Modifier.size(24.dp))
                 }
             }
         }

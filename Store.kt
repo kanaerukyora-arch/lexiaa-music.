@@ -33,10 +33,15 @@ class Store private constructor(ctx: Context) {
 
     private val appCtx = ctx.applicationContext
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    /** Kualitas audio (manual): 0 hemat, 1 standar (bawaan), 2 tinggi */
+    /** Performa LAGU (kualitas audio): 0 hemat data, 1 standar (bawaan), 2 tinggi */
     var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)); private set
-    fun chooseAudioMode(m: Int) { audioMode = m; Perf.mode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
-    init { Perf.mode = audioMode; Lang.load(sp) }
+    fun chooseAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
+
+    /** Performa APLIKASI (animasi & efek): 0 rendah, 1 standar (bawaan), 2 tinggi.
+     *  Pengguna lama: nilai awalnya ikut pilihan lama biar perilakunya nggak berubah. */
+    var appMode by mutableIntStateOf(sp.getInt(KEY_APP_PERF, sp.getInt(KEY_AUDIO_MODE, 1)).coerceIn(0, 2)); private set
+    fun chooseAppMode(m: Int) { appMode = m; Perf.mode = m; sp.edit().putInt(KEY_APP_PERF, m).apply() }
+    init { Perf.mode = appMode; Lang.load(sp) }
 
     /** Mode Game: saklar + game yang dipantau */
     var gameMode by mutableStateOf(sp.getBoolean(GameMode.KEY_ON, false)); private set
@@ -67,6 +72,11 @@ class Store private constructor(ctx: Context) {
     fun allSavedSongs(): List<Song> =
         (favs.toList() + downloads.toList() + playlists.flatMap { it.songs }).filter { it.id.isNotEmpty() }
             .distinctBy { it.id }.sortedBy { it.title.lowercase() }
+
+    /** Sama, tapi urutan "terakhir ditambahkan" (disukai, lalu unduhan, lalu isi playlist) */
+    fun allSavedSongsRecent(): List<Song> =
+        (favs.toList() + downloads.toList() + playlists.flatMap { it.songs }).filter { it.id.isNotEmpty() }
+            .distinctBy { it.id }
 
     /** Lagu yang dipilih dari hasil pencarian (nongol di halaman Cari pas kolom masih kosong) */
     val searchPicks = mutableStateListOf<Song>()

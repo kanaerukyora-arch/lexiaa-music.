@@ -24,7 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,7 +50,6 @@ private const val P_ROOT = 0
 private const val P_HISTORY = 1
 private const val P_GAME = 2
 private const val P_SETTINGS = 3
-private const val P_ABOUT = 4
 
 /** Halaman yang lagi dibuka di tab Profil. Dipegang App supaya tombol back HP bisa mundur satu langkah. */
 class ProfNav {
@@ -59,7 +59,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -78,8 +78,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
-            P_ABOUT -> AboutScreen(onBack = { nav.back() })
-            else -> ProfileRoot(store, nav, onMic)
+            else -> ProfileRoot(store, nav, onMic, onAbout)
         }
     }
 }
@@ -87,66 +86,67 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit) {
+    var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))
     ) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 24.dp)
         ) {
-            Brand(Modifier.padding(top = 8.dp, bottom = 22.dp))
-            Text(tx("Profil"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(20.dp))
-
-            Entrance(0) {
-                MenuGroup(
-                    MenuItem(Icons.Rounded.History, "Riwayat", null, Color(0xFF6C9BFF)) { nav.page = P_HISTORY },
-                    MenuItem(Icons.Rounded.Mic, "Kenali musik", "Cari lewat suara atau potongan lirik", Color(0xFFFF5C7A)) { onMic() }
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Entrance(1) {
-                MenuGroup(
-                    MenuItem(Icons.Rounded.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati", Color(0xFF3DD68C)) { nav.page = P_GAME }
-                )
-            }
+            Entrance(0) { Text(tx("Profil"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(18.dp))
+            Entrance(1) { StreakCard(store, Modifier) }
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
-                    MenuItem(Icons.Rounded.Settings, "Pengaturan", "Performa dan bahasa", Color(0xFFFFB454)) { nav.page = P_SETTINGS },
-                    MenuItem(Icons.Rounded.Info, null, "Versi, update, developer", Color(0xFFB57CFF), rawTitle = tx("Tentang") + " Lexiaa Music") { nav.page = P_ABOUT }
+                    MenuItem(Icons.Outlined.History, "Riwayat", null) { nav.page = P_HISTORY },
+                    MenuItem(Icons.Outlined.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati") { nav.page = P_GAME }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Entrance(3) {
+                MenuGroup(
+                    MenuItem(Icons.Outlined.Mic, "Kenali musik", null) { onMic() },
+                    MenuItem(Icons.Outlined.FileDownload, "Import dari Spotify", null) { importing = true }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Entrance(4) {
+                MenuGroup(
+                    MenuItem(Icons.Outlined.Settings, "Pengaturan", null) { nav.page = P_SETTINGS },
+                    MenuItem(Icons.Outlined.Info, null, null, rawTitle = tx("Tentang") + " Lexiaa Music") { onAbout() }
                 )
             }
             Spacer(Modifier.height(160.dp)) // biar bisa di-scroll di atas mini player & bar bawah
         }
     }
+    if (importing) SpotifyImportDialog(store) { importing = false }
 }
 
 private class MenuItem(
-    val icon: ImageVector, val title: String?, val sub: String?, val tint: Color,
+    val icon: ImageVector, val title: String?, val sub: String?,
     val rawTitle: String? = null, val onClick: () -> Unit
 )
 
+/** Kartu menu minimalis: ikon garis tipis polos (tanpa warna-warni), judul, panah, pemisah tipis */
 @Composable
 private fun MenuGroup(vararg items: MenuItem) {
     Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
         items.forEachIndexed { i, m ->
             Row(
-                Modifier.fillMaxWidth().pressable(0.99f) { m.onClick() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().pressable(0.99f) { m.onClick() }.padding(horizontal = 18.dp, vertical = 17.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(m.tint.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(m.icon, null, tint = m.tint, modifier = Modifier.size(20.dp)) }
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Icon(m.icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Text(m.rawTitle ?: tx(m.title ?: ""), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     if (m.sub != null) Text(tx(m.sub), color = Muted, fontSize = 12.sp)
                 }
-                Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF5A6178), modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF7A8196), modifier = Modifier.size(22.dp))
             }
-            if (i < items.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = Color.White.copy(alpha = 0.07f))
+            if (i < items.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp, end = 18.dp), color = Color.White.copy(alpha = 0.07f))
         }
     }
 }
@@ -297,43 +297,37 @@ private fun PermRow(label: String, sub: String, ok: Boolean, onOpen: () -> Unit)
     }
 }
 
-// ------------------------------------------------------------------ Pengaturan: performa + bahasa
+// ------------------------------------------------------------------ Pengaturan: performa aplikasi, performa lagu, bahasa
 
 @Composable
 private fun SettingsPage(store: Store, nav: ProfNav) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE) }
-    val modes = listOf(
-        Triple("Hemat", "Untuk HP RAM kecil", 0),
-        Triple("Standar", "Untuk HP RAM standar", 1),
-        Triple("Tinggi", "Untuk HP RAM besar, kualitas tertinggi", 2)
-    )
     PageFrame(tx("Pengaturan"), { nav.back() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             SettingTitle("Performa aplikasi")
-            modes.forEach { (name, sub, id) ->
-                val sel = store.audioMode == id
-                val border by animateColorAsState(if (sel) Blue else Color.Transparent, tween(180), label = "perfborder")
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp).pressable(0.98f) { store.chooseAudioMode(id) }
-                        .clip(CardShape).background(Tile).border(1.5.dp, border, CardShape)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(tx(name), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(tx(sub), color = Muted, fontSize = 12.sp)
+            Segmented(listOf("Rendah", "Standar", "Tinggi"), store.appMode) { store.chooseAppMode(it) }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                tx(
+                    when (store.appMode) {
+                        0 -> "Animasi dan efek dikurangi atau dimatikan, cover dikecilin. HP jadi lebih lancar, cocok buat HP RAM kecil."
+                        2 -> "Animasi paling halus dan cover paling tajam. Kualitas tampilan tertinggi, tapi lebih boros RAM dan baterai."
+                        else -> "Seimbang: animasi dan efek normal. Ini bawaannya."
                     }
-                    LexCheck(sel)
-                }
-            }
-            Spacer(Modifier.height(2.dp))
+                ),
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+
+            SettingTitle("Performa lagu")
+            Segmented(listOf("Hemat data", "Standar", "Tinggi"), store.audioMode) { store.chooseAudioMode(it) }
+            Spacer(Modifier.height(10.dp))
             Text(
                 tx(
                     when (store.audioMode) {
-                        0 -> "Animasi dimatiin, efek loading dikurangin, cover dikecilin, dan kualitas audio sekitar 48 kbps. Paling ringan buat HP RAM kecil dan paling irit kuota."
-                        2 -> "Animasi paling halus, cover paling tajam, dan kualitas audio paling jernih. Lebih boros RAM, baterai, dan kuota."
-                        else -> "Seimbang: animasi normal, kualitas audio sekitar 128 kbps. Ini bawaannya."
+                        0 -> "Kualitas audio sekitar 48 kbps. Paling irit kuota."
+                        2 -> "Kualitas audio paling jernih. Lebih boros kuota."
+                        else -> "Kualitas audio sekitar 128 kbps. Ini bawaannya."
                     }
                 ) + " " + tx("Lagu yang udah pernah diputar disimpen sementara (maks 300 MB) biar nggak download ulang."),
                 color = Muted, fontSize = 12.sp, lineHeight = 17.sp
@@ -357,6 +351,26 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
             Spacer(Modifier.height(8.dp))
             Text(tx("Teks di aplikasi ikut berubah. Nama Lexiaa Music tetap sama."), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
             Spacer(Modifier.height(200.dp))
+        }
+    }
+}
+
+/** Pilihan 3 segmen yang rapi: yang aktif jadi pil terang */
+@Composable
+private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tile).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEachIndexed { i, name ->
+            val sel = i == selected
+            val bg by animateColorAsState(if (sel) Color(0xFF2E3448) else Color.Transparent, tween(180), label = "seg")
+            Box(
+                Modifier.weight(1f).height(42.dp).pressable(0.97f) { onSelect(i) }.clip(RoundedCornerShape(11.dp)).background(bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(tx(name), color = if (sel) Color.White else Muted, fontSize = 14.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+            }
         }
     }
 }

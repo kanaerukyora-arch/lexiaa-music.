@@ -6,10 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,18 +46,28 @@ fun Brand(modifier: Modifier = Modifier) {
     }
 }
 
-/** Bar navigasi bawah: Beranda | Cari | Koleksi | Profil (About sekarang ada di dalam Profil) */
+/** Ikon navigasi: garis tipis (outline) kalau tidak dipilih, solid kalau dipilih. Dipakai bar bawah & sidebar. */
+class NavIcon(val outline: ImageVector, val solid: ImageVector, val label: String)
+
+val NavItems = listOf(
+    NavIcon(Icons.Outlined.Home, Icons.Filled.Home, "Beranda"),
+    NavIcon(Icons.Outlined.Search, Icons.Filled.Search, "Cari"),
+    NavIcon(Icons.Outlined.MusicNote, Icons.Filled.MusicNote, "Koleksi"),
+    NavIcon(Icons.Outlined.PersonOutline, Icons.Filled.Person, "Profil"),
+    NavIcon(Icons.Outlined.Info, Icons.Filled.Info, "Tentang")
+)
+
+/** Bar navigasi bawah: Beranda | Cari | Koleksi | Profil | Tentang */
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(33.dp))
-            .background(Color(0xF01A1F2E)).padding(horizontal = 8.dp),
+            .background(Color(0xF01A1F2E)).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BarItem(Icons.Rounded.Home, tx("Beranda"), selected == 0, Modifier.weight(1f)) { onSelect(0) }
-        BarItem(Icons.Rounded.Search, tx("Cari"), selected == 1, Modifier.weight(1f)) { onSelect(1) }
-        BarItem(Icons.Rounded.LibraryMusic, tx("Koleksi"), selected == 2, Modifier.weight(1f)) { onSelect(2) }
-        BarItem(Icons.Rounded.Person, tx("Profil"), selected == 3, Modifier.weight(1f)) { onSelect(3) }
+        NavItems.forEachIndexed { i, n ->
+            BarItem(if (i == selected) n.solid else n.outline, tx(n.label), i == selected, Modifier.weight(1f)) { onSelect(i) }
+        }
     }
 }
 
@@ -68,6 +84,6 @@ private fun BarItem(icon: ImageVector, label: String, active: Boolean, modifier:
                 .background(if (active) Color(0xFF2E3448) else Color.Transparent)
                 .padding(horizontal = 14.dp, vertical = 3.dp)
         ) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+        Text(label, color = tint, fontSize = 11.sp, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

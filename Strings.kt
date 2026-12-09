@@ -7,9 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Mode performa aplikasi (diatur di Profil > Pengaturan). Satu nilai dipakai semua layar:
- * 0 = Hemat (HP RAM kecil), 1 = Standar (bawaan), 2 = Tinggi (HP RAM besar).
- * Nilainya sama dengan Store.audioMode, jadi kualitas audio & ukuran cover ikut berubah juga.
+ * Performa APLIKASI (diatur di Profil > Pengaturan > Performa aplikasi). Satu nilai dipakai semua layar:
+ * 0 = Rendah (animasi & efek dikurangi/dimatikan, HP lebih lancar), 1 = Standar (bawaan), 2 = Tinggi (paling halus).
+ * Nilainya sama dengan Store.appMode. Kualitas audio diatur terpisah lewat Store.audioMode (Performa lagu).
  */
 object Perf {
     var mode by mutableIntStateOf(1)
@@ -193,6 +193,21 @@ private val D: Map<String, List<String>> = mapOf(
     // ---- pengaturan ----
     "Performa aplikasi" to listOf("App performance", "Prestasi aplikasi", "Rendimiento de la app", "アプリのパフォーマンス"),
     "Hemat" to listOf("Saver", "Jimat", "Ahorro", "省電力"),
+    "Rendah" to listOf("Low", "Rendah", "Bajo", "低"),
+    "Hemat data" to listOf("Data saver", "Jimat data", "Ahorro de datos", "データ節約"),
+    "Performa lagu" to listOf("Song performance", "Prestasi lagu", "Rendimiento de canciones", "曲のパフォーマンス"),
+    "Animasi dan efek dikurangi atau dimatikan, cover dikecilin. HP jadi lebih lancar, cocok buat HP RAM kecil." to listOf("Animations and effects are reduced or turned off and covers are smaller. Smoother on low-RAM phones.", "Animasi dan kesan dikurangkan atau dimatikan, kulit dikecilkan. Telefon lebih lancar.", "Animaciones y efectos reducidos o desactivados, portadas más pequeñas. Más fluido en móviles con poca RAM.", "アニメーションと効果を減らすかオフにし、カバーを小さくします。RAMが少ない端末でも快適です。"),
+    "Animasi paling halus dan cover paling tajam. Kualitas tampilan tertinggi, tapi lebih boros RAM dan baterai." to listOf("Smoothest animations and sharpest covers. Best visuals, but uses more RAM and battery.", "Animasi paling halus dan kulit paling tajam. Lebih banyak guna RAM dan bateri.", "Animaciones más fluidas y portadas más nítidas. Usa más RAM y batería.", "最も滑らかなアニメーションと高精細なカバー。RAMとバッテリーを多く使います。"),
+    "Seimbang: animasi dan efek normal. Ini bawaannya." to listOf("Balanced: normal animations and effects. This is the default.", "Seimbang: animasi dan kesan biasa. Ini lalai.", "Equilibrado: animaciones y efectos normales. Es el valor por defecto.", "バランス型：通常のアニメーションと効果。初期設定です。"),
+    "Kualitas audio sekitar 48 kbps. Paling irit kuota." to listOf("Audio quality around 48 kbps. Uses the least data.", "Kualiti audio sekitar 48 kbps. Paling jimat data.", "Calidad de audio de unos 48 kbps. Gasta menos datos.", "音質は約48kbps。データ使用量が最小です。"),
+    "Kualitas audio paling jernih. Lebih boros kuota." to listOf("Clearest audio quality. Uses more data.", "Kualiti audio paling jelas. Lebih banyak guna data.", "La mejor calidad de audio. Gasta más datos.", "最高の音質。データ使用量は多めです。"),
+    "Kualitas audio sekitar 128 kbps. Ini bawaannya." to listOf("Audio quality around 128 kbps. This is the default.", "Kualiti audio sekitar 128 kbps. Ini lalai.", "Calidad de audio de unos 128 kbps. Es el valor por defecto.", "音質は約128kbps。初期設定です。"),
+    "Semua" to listOf("All", "Semua", "Todo", "すべて"),
+    "Judul" to listOf("Title", "Tajuk", "Título", "タイトル"),
+    "Tanggal ditambahkan" to listOf("Date added", "Tarikh ditambah", "Fecha de adición", "追加日"),
+    "Cari di koleksi" to listOf("Search collection", "Cari dalam koleksi", "Buscar en la colección", "コレクション内を検索"),
+    "Top 50 kamu" to listOf("Your top 50", "50 teratas anda", "Tu top 50", "あなたのトップ50"),
+    "Nggak ada yang cocok." to listOf("No matches.", "Tiada yang sepadan.", "Sin coincidencias.", "一致する項目がありません。"),
     "Standar" to listOf("Standard", "Standard", "Estándar", "標準"),
     "Tinggi" to listOf("High", "Tinggi", "Alto", "高品質"),
     "Untuk HP RAM kecil" to listOf("For phones with low RAM", "Untuk telefon RAM kecil", "Para móviles con poca RAM", "RAMが少ない端末向け"),

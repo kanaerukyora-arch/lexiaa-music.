@@ -91,7 +91,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     val home = remember { HomeData(store) }
     LaunchedEffect(Unit) { home.load() }
     var pendingQuery by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi, 3 Profil (About ada di dalam Profil)
+    var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi, 3 Profil, 4 Tentang
     val libNav = remember { LibNav() }
     val profNav = remember { ProfNav() }
     var showPlayer by remember { mutableStateOf(false) }
@@ -109,7 +109,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     val nav = remember { NavActions(artist = { stack.add(Dest.ArtistD(it)) }, album = { stack.add(Dest.AlbumD(it)) }) }
     fun go(i: Int) {
         stack.clear()
-        if (i == tab) { libNav.reset(); profNav.back() } // ketuk tab yang sama = balik ke halaman utamanya
+        if (i == tab) libNav.reset() // ketuk tab Koleksi lagi = balik ke halaman utamanya
+        profNav.back()               // Profil selalu mulai dari halaman awal (bukan nyangkut di Pengaturan/Riwayat)
         tab = i
     }
 
@@ -125,7 +126,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                else -> ProfileScreen(store, ctrl, profNav, onMic = onMic)
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) })
+                else -> AboutScreen(onBack = { go(0) })
             }
         }
 
@@ -171,7 +173,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
     BackHandler(tab != 0 && !(tab == 1 && searchActive)) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
-    BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan/Tentang
+    BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
 }

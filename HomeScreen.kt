@@ -332,7 +332,7 @@ private fun greeting(): String {
 }
 
 @Composable
-private fun StreakCard(store: Store) {
+fun StreakCard(store: Store, modifier: Modifier = Pad) {
     val streak = store.streak
     val lit = streak >= 3
     val count = store.todayCount.coerceAtMost(3)
@@ -347,7 +347,7 @@ private fun StreakCard(store: Store) {
     }
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Pad.fillMaxWidth().clip(shape).background(Tile)
+        modifier.fillMaxWidth().clip(shape).background(Tile)
             .then(if (lit) Modifier.border(BorderStroke(1.dp, Color(0x663D8BFF)), shape) else Modifier)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically

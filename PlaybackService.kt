@@ -70,7 +70,8 @@ fun ytPrepareSpec(spec: DataSpec, u: Uri): DataSpec {
 const val ACTION_LIKE = "com.lexiaa.music.LIKE"
 
 const val PREFS_NAME = "lexiaa"
-const val KEY_AUDIO_MODE = "audio_quality" // 0 = hemat, 1 = standar (bawaan), 2 = tinggi
+const val KEY_AUDIO_MODE = "audio_quality" // performa LAGU: 0 = hemat data, 1 = standar (bawaan), 2 = tinggi
+const val KEY_APP_PERF = "app_perf"         // performa APLIKASI: 0 = rendah, 1 = standar (bawaan), 2 = tinggi
 private const val CACHE_BYTES = 300L * 1024 * 1024
 
 /** Kualitas audio pilihan user (manual): 0 hemat, 1 standar, 2 tinggi. Belum diatur = standar, di Wi-Fi maupun data. */

@@ -48,7 +48,7 @@ android {
         targetSdk = 35
         // versionCode otomatis naik tiap build di GitHub Actions, jadi APK baru selalu bisa menimpa yang lama
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "1.3"
+        versionName = "1.4"
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub

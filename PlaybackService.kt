@@ -2,6 +2,7 @@ package com.lexiaa.music
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
@@ -62,6 +63,14 @@ private fun getAudioCache(ctx: Context): SimpleCache = synchronized(cacheLock) {
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var exo: ExoPlayer? = null
+    private val musicAttrs = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+
+    // Mode Game: musik jangan rebutan audio focus dengan suara game
+    private val mixListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+        if (key == GameMode.KEY_MIX) exo?.setAudioAttributes(musicAttrs, !sp.getBoolean(GameMode.KEY_MIX, false))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -99,6 +108,8 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
+        exo = player
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(mixListener)
         session = MediaSession.Builder(this, player).setCallback(Callback()).build()
     }
 
@@ -147,6 +158,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(mixListener)
+        exo = null
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

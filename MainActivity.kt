@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         store = Store(applicationContext)
+        GameMode.sync(applicationContext)
         ctrl = PlayerController(applicationContext, store)
         ctrl.connect()
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)

@@ -29,6 +29,17 @@ class Store(ctx: Context) {
     var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 0)); private set
     fun chooseAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
 
+    /** Mode Game: saklar + game yang dipantau */
+    var gameMode by mutableStateOf(sp.getBoolean(GameMode.KEY_ON, false)); private set
+    fun chooseGameMode(on: Boolean) { gameMode = on; sp.edit().putBoolean(GameMode.KEY_ON, on).apply() }
+    val gameSel = mutableStateListOf<String>().apply {
+        addAll(sp.getStringSet(GameMode.KEY_GAMES, null) ?: setOf("Mobile Legends"))
+    }
+    fun toggleGame(name: String) {
+        if (name in gameSel) gameSel.remove(name) else gameSel.add(name)
+        sp.edit().putStringSet(GameMode.KEY_GAMES, gameSel.toSet()).apply()
+    }
+
     val favs = mutableStateListOf<Song>()
     val history = mutableStateListOf<Song>()
     val playlists = mutableStateListOf<Playlist>()

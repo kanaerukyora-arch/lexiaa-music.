@@ -126,9 +126,10 @@ class GameModeService : Service() {
     private var running = false
 
     private val alive = HashMap<String, HashSet<String>>()   // paket -> activity yang masih hidup
-    private val handled = HashSet<String>()                  // game yang pop up-nya sudah ditangani di sesi ini
-    private val missingSince = HashMap<String, Long>()
-    private val lastEnd = HashMap<String, Long>()
+    private var curGame: String? = null                      // game yang lagi di layar depan
+    private val leftAt = HashMap<String, Long>()             // kapan game terakhir ditinggal (pindah ke app lain)
+    private var modeGame: String? = null                     // game yang memulai musik mode
+    private var missingSince = 0L
     private val modeIds = HashSet<String>()
     private var startedByMode = false
     private var fgPkg: String? = null
@@ -217,29 +218,32 @@ class GameModeService : Service() {
         }
         lastQuery = now
 
-        // sesi game yang sudah benar-benar tertutup (tunggu 4 dtk biar activity yang cuma di-restart nggak dianggap tutup)
-        for (name in handled.toList()) {
-            val g = GameMode.games.firstOrNull { it.name == name }
-            val open = g != null && g.pkgs.any { alive.containsKey(it) }
-            if (open) missingSince.remove(name)
-            else {
-                val t = missingSince.getOrPut(name) { now }
-                if (now - t >= 4000L) endSession(name, now)
+        // Pop up muncul TIAP game dibuka / dibuka lagi setelah ditinggal >= 5 dtk (login ulang, buka lagi, balik dari app lain).
+        // Pindah sebentar < 5 dtk (misal tarik notifikasi / ganti activity di dalam game) nggak dianggap buka baru.
+        val fg = GameMode.gameOf(this, fgPkg)
+        if (fg != curGame) {
+            curGame?.let { leftAt[it] = now }
+            curGame = fg
+            if (fg != null) {
+                val left = leftAt.remove(fg)
+                if (left == null || now - left >= 5000L) showPopup(fg)
             }
         }
 
-        // game baru dibuka -> pop up
-        val fg = GameMode.gameOf(this, fgPkg)
-        if (fg != null && fg !in handled && now - (lastEnd[fg] ?: 0L) > 10_000L) {
-            handled.add(fg)
-            showPopup(fg)
+        // Best-effort: game yang memulai musik mode sudah ditutup (di-swipe dari riwayat) -> musik berhenti
+        val mg = modeGame
+        if (mg != null && startedByMode) {
+            val g = GameMode.games.firstOrNull { it.name == mg }
+            val open = g != null && g.pkgs.any { alive.containsKey(it) }
+            if (open) missingSince = 0L
+            else {
+                if (missingSince == 0L) missingSince = now
+                if (now - missingSince >= 4000L) stopModeMusic()
+            }
         }
     }
 
-    private fun endSession(name: String, now: Long) {
-        handled.remove(name)
-        missingSince.remove(name)
-        lastEnd[name] = now
+    private fun stopModeMusic() {
         removeOverlay()
         val p = player
         if (startedByMode && p != null) {
@@ -249,6 +253,8 @@ class GameModeService : Service() {
             }
         }
         startedByMode = false
+        modeGame = null
+        missingSince = 0L
         modeIds.clear()
         prefs().edit().putBoolean(GameMode.KEY_MIX, false).apply()
     }
@@ -329,7 +335,6 @@ class GameModeService : Service() {
         Thread {
             val songs = try { GameMode.songsFor(m) } catch (e: Exception) { emptyList() }
             main.post {
-                if (game !in handled) return@post // game keburu ditutup
                 val p = player
                 if (songs.isEmpty() || p == null) {
                     Toast.makeText(this, "Gagal ambil lagu, cek internet", Toast.LENGTH_LONG).show()
@@ -343,6 +348,8 @@ class GameModeService : Service() {
                 p.prepare()
                 p.play()
                 startedByMode = true
+                modeGame = game
+                missingSince = 0L
             }
         }.start()
     }

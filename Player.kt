@@ -80,6 +80,8 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
 fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
     val song = ctrl.current
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)
@@ -87,19 +89,19 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(32.dp).pressable(0.85f) { onClose() })
             Text(
-                if (showQueue) "Antrean" else "Sedang diputar", color = Color.White,
+                if (showQueue) "Antrean" else if (showLyrics) "Lirik" else "Lagi muter", color = Color.White,
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
             )
             Icon(
                 Icons.Rounded.QueueMusic, null, tint = if (showQueue) Pink else Color.White,
-                modifier = Modifier.size(28.dp).pressable(0.85f) { showQueue = !showQueue }
+                modifier = Modifier.size(28.dp).pressable(0.85f) { showQueue = !showQueue; if (showQueue) showLyrics = false }
             )
         }
 
         if (song == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Belum ada lagu diputar", color = Muted)
+                Text("Belum ada lagu yang muter nih", color = Muted)
             }
             return@Column
         }
@@ -122,6 +124,8 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
                         }
                     }
                 }
+            } else if (showLyrics) {
+                LyricsPanel(ctrl, song, Modifier.fillMaxSize())
             } else {
                 Art(song, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(20.dp), 72.dp)
             }
@@ -160,11 +164,11 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
         val shown = if (drag != null) (drag!! * dur).toLong() else ctrl.positionMs
         Row(Modifier.fillMaxWidth()) {
             Text(fmt(shown), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(if (ctrl.buffering) "memuat…" else "-" + fmt(dur - shown), color = Muted, fontSize = 12.sp)
+            Text(if (ctrl.buffering) "loading…" else "-" + fmt(dur - shown), color = Muted, fontSize = 12.sp)
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 20.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -178,5 +182,29 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
                 modifier = Modifier.size(28.dp).pressable(0.85f) { ctrl.cycleRepeat() }
             )
         }
+
+        // Lirik + kecepatan putar
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+        ) {
+            PlayerChip("Lirik", showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
+            PlayerChip(speedLabel(ctrl.speed), ctrl.speed != 1f) { showSpeed = true }
+        }
     }
+    if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.setSpeed(it) }, { showSpeed = false })
+}
+
+fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"
+
+/** Pil kecil di bawah kontrol pemutar (gaya sama kayak tab Playlist/Favorit/Riwayat) */
+@Composable
+private fun PlayerChip(text: String, active: Boolean, onClick: () -> Unit) {
+    Text(
+        text, color = if (active) Color.White else Muted, fontSize = 14.sp,
+        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+        modifier = Modifier.pressable(0.93f, onClick).clip(CircleShape)
+            .background(if (active) Color(0xFF3A4260) else Color(0xFF1B2133))
+            .padding(horizontal = 20.dp, vertical = 9.dp)
+    )
 }

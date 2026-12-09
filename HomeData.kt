@@ -22,7 +22,7 @@ class HomeData(private val store: Store) {
     var failed by mutableStateOf(false); private set
 
     companion object {
-        val moods = listOf("Senang", "Bersantai", "Sedih", "Romansa", "Mengisi energi", "Fokus", "Olahraga")
+        val moods = listOf("Happy", "Santai", "Galau", "Romantis", "Semangat", "Fokus", "Workout")
         val moodQueries = listOf(
             "lagu happy ceria indonesia", "lagu santai chill indonesia", "lagu sedih galau indonesia",
             "lagu romantis indonesia", "lagu semangat energik", "musik fokus instrumental", "lagu olahraga workout"

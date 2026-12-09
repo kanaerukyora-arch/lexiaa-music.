@@ -31,6 +31,7 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
     var tab by remember { mutableIntStateOf(0) }
     var openId by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
 
     val open = openId?.let { store.playlist(it) }
     if (open != null) {
@@ -62,9 +63,25 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
 
         if (tab == 0) {
             if (store.playlists.isEmpty()) {
-                Text("Belum ada playlist. Ketuk + di atas, atau ketuk ikon playlist di lagu mana pun.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp))
+                Text("Belum ada playlist nih. Pencet + di atas, atau pencet ikon playlist di lagu mana aja.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp))
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "spotify-import") {
+                    Row(
+                        Modifier.fillMaxWidth().pressable(0.98f) { importing = true }
+                            .clip(RoundedCornerShape(14.dp)).background(Tile).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1F2538)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.CloudDownload, null, tint = Color(0xFF1ED760), modifier = Modifier.size(26.dp))
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text("Import dari Spotify", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("Pindahin playlist lu ke sini lewat link", color = Muted, fontSize = 13.sp)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF5A6178), modifier = Modifier.size(22.dp))
+                    }
+                }
                 items(store.playlists.toList(), key = { it.id }) { p ->
                     Row(
                         Modifier.fillMaxWidth().pressable(0.98f) { openId = p.id }
@@ -83,7 +100,7 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
         } else {
             if (list.isEmpty()) {
                 Text(
-                    if (tab == 1) "Belum ada favorit. Ketuk ♡ di lagu mana pun." else "Belum ada riwayat putar.",
+                    if (tab == 1) "Belum ada favorit. Pencet ♡ di lagu mana aja." else "Belum ada riwayat muter.",
                     color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp)
                 )
             }
@@ -95,6 +112,7 @@ fun LibraryScreen(ctrl: PlayerController, store: Store) {
     }
 
     if (creating) NameDialog("Playlist baru", "", "Buat", { store.createPlaylist(it); creating = false }, { creating = false })
+    if (importing) SpotifyImportDialog(store) { importing = false }
 }
 
 @Composable
@@ -121,7 +139,7 @@ private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, on
                 Text("Putar semua", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 14.dp))
             }
         } else {
-            Text("Playlist masih kosong. Ketuk ikon playlist di lagu mana pun buat menambahkan.", color = Muted, fontSize = 14.sp)
+            Text("Playlist-nya masih kosong. Pencet ikon playlist di lagu mana aja buat nambahin.", color = Muted, fontSize = 14.sp)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 260.dp)) {
             itemsIndexed(p.songs) { i, s ->
@@ -146,7 +164,7 @@ private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, on
     }
 
     if (renaming) NameDialog("Ganti nama playlist", p.name, "Simpan", { store.renamePlaylist(p.id, it); renaming = false }, { renaming = false })
-    if (deleting) ConfirmDialog("Hapus playlist?", "\"${p.name}\" akan dihapus. Lagu-lagunya tidak ikut terhapus dari tempat lain.", "Hapus",
+    if (deleting) ConfirmDialog("Hapus playlist?", "\"${p.name}\" bakal dihapus. Lagunya nggak ikut kehapus dari tempat lain kok.", "Hapus",
         { store.deletePlaylist(p.id); deleting = false; onBack() }, { deleting = false })
 }
 

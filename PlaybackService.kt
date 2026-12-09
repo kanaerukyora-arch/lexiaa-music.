@@ -3,7 +3,6 @@ package com.lexiaa.music
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -35,20 +34,12 @@ private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; A
 private const val VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
 const val PREFS_NAME = "lexiaa"
-const val KEY_AUDIO_MODE = "audio_mode" // 0 = otomatis, 1 = hemat, 2 = tinggi
+const val KEY_AUDIO_MODE = "audio_quality" // 0 = hemat, 1 = standar (bawaan), 2 = tinggi
 private const val CACHE_BYTES = 300L * 1024 * 1024
 
-/** true = pakai audio hemat kuota. Otomatis: hemat kalau lagi pakai data seluler / jaringan berkuota. */
-fun useSaver(ctx: Context): Boolean {
-    val mode = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 0)
-    return when (mode) {
-        1 -> true
-        2 -> false
-        else -> try {
-            (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
-        } catch (e: Exception) { false }
-    }
-}
+/** Kualitas audio pilihan user (manual): 0 hemat, 1 standar, 2 tinggi. Belum diatur = standar, di Wi-Fi maupun data. */
+fun audioQuality(ctx: Context): Int =
+    ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)
 
 private val cacheLock = Any()
 private var audioCacheInstance: SimpleCache? = null
@@ -83,7 +74,7 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec ->
             val id = spec.uri.getQueryParameter("v")
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
-                prepare(spec, Uri.parse(Yt.streamUrl(id, useSaver(appCtx))))
+                prepare(spec, Uri.parse(Yt.streamUrl(id, audioQuality(appCtx))))
             } else spec
         })
 
@@ -92,7 +83,7 @@ class PlaybackService : MediaSessionService() {
             .setCache(getAudioCache(appCtx))
             .setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { spec ->
-                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (useSaver(appCtx)) "s" else "h"}"
+                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${audioQuality(appCtx)}"
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 

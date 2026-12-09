@@ -41,6 +41,8 @@ fun MediaItem.toSong() = Song(
     durationSec = mediaMetadata.extras?.getInt("dur") ?: 0
 )
 
+const val KEY_SPEED = "play_speed"
+
 fun fmt(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return "%d:%02d".format(s / 60, s % 60)
@@ -58,6 +60,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF); private set
     var queue by mutableStateOf<List<Song>>(emptyList()); private set
     var queueIndex by mutableIntStateOf(0); private set
+    var speed by mutableFloatStateOf(1f); private set
 
     private var future: ListenableFuture<MediaController>? = null
     private var lastStarted: String? = null
@@ -72,7 +75,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            toast("Gagal memutar: ${describe(error)}", long = true)
+            toast("Yah, gagal muter: ${describe(error)}", long = true)
             player?.let { if (it.hasNextMediaItem()) { it.seekToNextMediaItem(); it.prepare(); it.play() } }
         }
     }
@@ -121,8 +124,11 @@ class PlayerController(private val ctx: Context, private val store: Store) {
                 if (!p.isPlaying && p.repeatMode != Player.REPEAT_MODE_OFF) p.repeatMode = Player.REPEAT_MODE_OFF
                 if (!p.isPlaying) ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
                 p.addListener(listener)
+                // kecepatan putar yang terakhir lu pilih
+                val saved = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_SPEED, 1f)
+                if (saved != p.playbackParameters.speed) p.setPlaybackSpeed(saved)
                 sync(p)
-            } catch (e: Exception) { toast("Player gagal tersambung") }
+            } catch (e: Exception) { toast("Pemutarnya gagal nyambung, coba buka ulang appnya") }
         }, ContextCompat.getMainExecutor(ctx))
     }
 
@@ -137,6 +143,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         buffering = p.playbackState == Player.STATE_BUFFERING
         shuffle = p.shuffleModeEnabled
         repeat = p.repeatMode
+        speed = p.playbackParameters.speed
         current = p.currentMediaItem?.toSong()
         queue = List(p.mediaItemCount) { p.getMediaItemAt(it).toSong() }
         queueIndex = p.currentMediaItemIndex
@@ -163,7 +170,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
 
     // ---- kontrol ----
     fun playList(songs: List<Song>, start: Int) {
-        val p = player ?: return toast("Player belum siap, coba lagi")
+        val p = player ?: return toast("Pemutarnya belum siap, coba lagi bentar")
         val list = songs.filter { it.id.isNotEmpty() }
         if (list.isEmpty()) return
         val idx = songs.getOrNull(start)?.let { s -> list.indexOfFirst { it.id == s.id } }?.coerceAtLeast(0) ?: 0
@@ -201,6 +208,13 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         }
     }
 
+    /** Kecepatan putar (0.5x - 2x), pitch tetap normal. Disimpan biar kebawa terus. */
+    fun setSpeed(s: Float) {
+        player?.setPlaybackSpeed(s)
+        speed = s
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putFloat(KEY_SPEED, s).apply()
+    }
+
     // ---- antrean ----
     fun skipTo(index: Int) { player?.let { it.seekTo(index, 0L); it.play() } }
     fun removeFromQueue(index: Int) { player?.removeMediaItem(index) }
@@ -208,13 +222,13 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
         p.addMediaItem(song.toItem())
-        toast("Ditambahkan ke antrean")
+        toast("Udah masuk antrean")
     }
     fun playNext(song: Song) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
         p.addMediaItem(p.currentMediaItemIndex + 1, song.toItem())
-        toast("Diputar berikutnya")
+        toast("Bakal muter abis ini")
     }
     fun showMessage(msg: String) = toast(msg)
 }

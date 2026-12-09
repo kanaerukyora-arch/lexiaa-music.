@@ -57,7 +57,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             if (data.failed) item {
-                Text("Gagal memuat lagu. Periksa koneksi internet lu.", color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))
+                Text("Gagal loading lagu. Cek internet lu dulu ya.", color = Color(0xFF9AA0B0), modifier = Pad.padding(bottom = 12.dp))
             }
             // Grid 2 kolom
             item {
@@ -103,7 +103,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             // Lanjutkan
-            item { SectionTitle("Lanjutkan", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+            item { SectionTitle("Lanjutin", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
             item {
                 Section(loading, 3, {
                     Row(Pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -122,7 +122,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pilihan untuk kamu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Pilihan buat lu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { if (data.picks.isNotEmpty()) onPlay(data.picks, 0) }
                 }
             }
@@ -141,7 +141,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                 }
             }
             // Andalan kamu
-            item { SectionTitle("Andalan kamu", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+            item { SectionTitle("Andalan lu", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
             item {
                 Section(loading, 5, {
                     Row(Pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,7 +234,7 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 
 private fun greeting(): String {
     val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    return when { h < 11 -> "Selamat pagi"; h < 15 -> "Selamat siang"; h < 18 -> "Selamat sore"; else -> "Selamat malam" }
+    return when { h < 11 -> "Pagi, bre"; h < 15 -> "Siang, bre"; h < 18 -> "Sore, bre"; else -> "Malem, bre" }
 }
 
 @Composable
@@ -245,11 +245,11 @@ private fun StreakCard(store: Store) {
     val canRecover = store.lostStreak > 0 && store.recoveriesLeft > 0
     val sub = when {
         store.lostStreak > 0 && store.recoveriesLeft > 0 ->
-            "Api padam. Streak ${store.lostStreak} hari bisa dipulihkan (sisa ${store.recoveriesLeft}/3 minggu ini)"
-        store.lostStreak > 0 -> "Api padam. Jatah pemulihan minggu ini habis"
-        lit -> "Api menyala · hari ini $count/3 lagu"
+            "Api mati. Streak ${store.lostStreak} hari masih bisa diselamatin (sisa ${store.recoveriesLeft}/3 minggu ini)"
+        store.lostStreak > 0 -> "Api mati. Jatah pemulihan minggu ini abis"
+        lit -> "Api nyala · hari ini $count/3 lagu"
         streak > 0 -> "Api nyala di hari ke-3 · hari ini $count/3 lagu"
-        else -> "Putar 3 lagu per hari · hari ini $count/3"
+        else -> "Muter 3 lagu sehari · hari ini $count/3"
     }
     val shape = RoundedCornerShape(14.dp)
     Row(
@@ -263,14 +263,14 @@ private fun StreakCard(store: Store) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("$streak", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(" hari berturut-turut", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(" hari beruntun", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(sub, color = Color(0xFF9AA0B0), fontSize = 13.sp)
         }
         if (canRecover) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "Pulihkan", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                "Pulihin", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.pressable { store.recoverStreak() }
                     .clip(CircleShape).background(Color(0xFF2F6BFF)).padding(horizontal = 14.dp, vertical = 8.dp)
             )

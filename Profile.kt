@@ -72,7 +72,7 @@ fun ProfileScreen(store: Store) {
             // ---- Kualitas audio ----
             Title("Kualitas audio")
             Row(Modifier.fillMaxWidth().clip(CardShape).background(Tile).padding(4.dp)) {
-                listOf("Otomatis", "Hemat", "Tinggi").forEachIndexed { i, label ->
+                listOf("Hemat", "Standar", "Tinggi").forEachIndexed { i, label ->
                     val sel = store.audioMode == i
                     val bg by animateColorAsState(if (sel) Color(0xFF3A4260) else Color.Transparent, tween(180), label = "seg")
                     Text(
@@ -86,10 +86,10 @@ fun ProfileScreen(store: Store) {
             Spacer(Modifier.height(8.dp))
             Text(
                 when (store.audioMode) {
-                    1 -> "Selalu irit kuota (sekitar 50–70 kbps), baik di Wi-Fi maupun data seluler."
-                    2 -> "Selalu kualitas terbaik, tapi lebih boros kuota."
-                    else -> "Irit kuota saat pakai data seluler, kualitas terbaik saat pakai Wi-Fi."
-                } + " Lagu yang sudah diputar disimpan sementara (maks 300 MB) biar gak download ulang.",
+                    0 -> "Paling irit kuota (sekitar 48 kbps) dan cover lagu ikut dikecilin. Suara agak tipis, tapi kuota aman."
+                    2 -> "Kualitas paling jernih, tapi kuotanya lebih boros."
+                    else -> "Pas di tengah (sekitar 128 kbps): enak didenger, kuota nggak boros. Ini bawaannya, di Wi-Fi atau data sama aja."
+                } + " Lagu yang udah pernah diputar disimpen sementara (maks 300 MB) biar nggak download ulang.",
                 color = Muted, fontSize = 12.sp, lineHeight = 17.sp
             )
 
@@ -101,7 +101,7 @@ fun ProfileScreen(store: Store) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Musik otomatis pas main", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text("Pop up pilih musik muncul saat game dibuka", color = Muted, fontSize = 12.sp)
+                    Text("Pop up pilih musik muncul pas game kebuka", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 LexSwitch(store.gameMode) { store.chooseGameMode(it) }
@@ -114,11 +114,11 @@ fun ProfileScreen(store: Store) {
                 Column {
                     Spacer(Modifier.height(8.dp))
                     Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
-                        PermRow("Akses penggunaan", "buat deteksi game dibuka", usageOk) {
+                        PermRow("Akses pemakaian", "buat deteksi game lu kebuka", usageOk) {
                             ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Color.White.copy(alpha = 0.07f))
-                        PermRow("Tampil di atas aplikasi lain", "buat munculin pop up", overlayOk) {
+                        PermRow("Tampil di atas app lain", "buat munculin pop up", overlayOk) {
                             ctx.startActivity(
                                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -127,7 +127,7 @@ fun ProfileScreen(store: Store) {
                     }
                     if (!usageOk || !overlayOk) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Aktifkan kedua izin di atas dulu, baru Mode Game jalan.", color = Color(0xFFFFB454), fontSize = 12.sp)
+                        Text("Nyalain dua izin di atas dulu, baru Mode Game bisa jalan.", color = Color(0xFFFFB454), fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(16.dp))
                     Text("Game yang dipantau", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -150,7 +150,7 @@ fun ProfileScreen(store: Store) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Pop up muncul tiap game dibuka. Musik berhenti sendiri kalau game ditutup (di-swipe dari riwayat HP).",
+                        "Pop up muncul tiap lu buka game. Musik berhenti sendiri kalau game ditutup (di-swipe dari recent apps).",
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }
@@ -163,17 +163,17 @@ fun ProfileScreen(store: Store) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Rounded.DeleteOutline, null, tint = Muted, modifier = Modifier.size(22.dp))
-                Text("Hapus riwayat putar", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
+                Text("Hapus riwayat muter", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
             }
             Spacer(Modifier.height(24.dp))
             Text(
-                "Lexiaa Music · untuk pemakaian pribadi", color = Muted, fontSize = 12.sp,
+                "Lexiaa Music · buat dipake pribadi", color = Muted, fontSize = 12.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(160.dp)) // biar bisa di-scroll di atas mini player & bar bawah
         }
     }
-    if (confirm) ConfirmDialog("Hapus riwayat?", "Semua riwayat putar akan dihapus.", "Hapus",
+    if (confirm) ConfirmDialog("Hapus riwayat?", "Semua riwayat muter lu bakal ilang.", "Hapus",
         { store.clearHistory(); confirm = false }, { confirm = false })
 }
 
@@ -202,7 +202,7 @@ private fun PermRow(label: String, sub: String, ok: Boolean, onOpen: () -> Unit)
             }
         } else {
             Text(
-                "Izinkan", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                "Izinin", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.pressable { onOpen() }.clip(CircleShape).background(Blue)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )

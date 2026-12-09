@@ -48,10 +48,10 @@ class MainActivity : ComponentActivity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebut judul, artis, atau lirik")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bilang judul, artis, atau potongan lirik")
         }
         try { voice.launch(i) } catch (e: Exception) {
-            Toast.makeText(this, "Pengenal suara tidak tersedia di HP ini", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "HP lu nggak support pengenal suara", Toast.LENGTH_SHORT).show()
         }
     }
 

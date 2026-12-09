@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -91,13 +92,17 @@ fun Section(loading: Boolean, index: Int, skeleton: @Composable () -> Unit, cont
 
 @Composable
 fun Art(song: Song, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp), iconSize: Dp = 24.dp) {
+    // mode Hemat: cover diminta versi kecil biar kuota ikut irit
+    val ctx = LocalContext.current
+    val saver = ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 1) == 0
+    val art = song.artUrl?.let { if (saver) it.replace("=w544-h544", "=w240-h240") else it }
     Box(
         modifier.clip(shape).background(Brush.linearGradient(listOf(song.c1, song.c2))),
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(iconSize))
-        if (song.artUrl != null) {
-            AsyncImage(model = song.artUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (art != null) {
+            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
 }

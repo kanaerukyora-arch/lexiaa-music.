@@ -25,8 +25,8 @@ private fun JSONObject.toSong() = Song(
 /** Penyimpanan lokal (SharedPreferences, JSON): Favorit, Riwayat, Playlist, dan data skip. Tersimpan permanen. */
 class Store(ctx: Context) {
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    /** Kualitas audio: 0 otomatis (hemat di data seluler), 1 selalu hemat, 2 selalu tinggi */
-    var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 0)); private set
+    /** Kualitas audio (manual): 0 hemat, 1 standar (bawaan), 2 tinggi */
+    var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)); private set
     fun chooseAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
 
     /** Mode Game: saklar + game yang dipantau */
@@ -179,6 +179,15 @@ class Store(ctx: Context) {
     fun createPlaylist(name: String, first: Song? = null): Playlist {
         val n = name.trim().ifBlank { "Playlist ${playlists.size + 1}" }
         val p = Playlist(System.currentTimeMillis().toString() + (0..999).random(), n, listOfNotNull(first))
+        playlists.add(0, p)
+        savePlaylists()
+        return p
+    }
+
+    /** Bikin playlist langsung berisi banyak lagu (dipakai import Spotify) */
+    fun createPlaylistWith(name: String, songs: List<Song>): Playlist {
+        val n = name.trim().ifBlank { "Playlist ${playlists.size + 1}" }
+        val p = Playlist(System.currentTimeMillis().toString() + (0..999).random(), n, songs.distinctBy { it.id })
         playlists.add(0, p)
         savePlaylists()
         return p

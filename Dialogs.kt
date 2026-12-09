@@ -13,6 +13,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.platform.LocalClipboardManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -98,7 +103,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
 
     AlertDialog(
         onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
-        title = { Text(if (creating) "Playlist baru" else "Tambah ke playlist", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text(if (creating) "Playlist baru" else "Masukin ke playlist", color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             if (creating) {
                 Column {
@@ -119,7 +124,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                             Row(
                                 Modifier.fillMaxWidth().pressable(0.98f) {
                                     val ok = store.addToPlaylist(p.id, song)
-                                    Toast.makeText(ctx, if (ok) "Ditambahkan ke ${p.name}" else "Sudah ada di ${p.name}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, if (ok) "Udah masuk ke ${p.name}" else "Udah ada di ${p.name}", Toast.LENGTH_SHORT).show()
                                     close()
                                 }.padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -133,7 +138,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                         }
                     }
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton("Putar berikutnya") { ctrl.playNext(song); close() }
+                        GhostButton("Putar abis ini") { ctrl.playNext(song); close() }
                         GhostButton("Ke antrean") { ctrl.addToQueue(song); close() }
                     }
                 }
@@ -142,7 +147,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
         confirmButton = {
             if (creating) PinkButton("Buat") {
                 val p = store.createPlaylist(name, song)
-                Toast.makeText(ctx, "Ditambahkan ke ${p.name}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Udah masuk ke ${p.name}", Toast.LENGTH_SHORT).show()
                 close()
             }
         },
@@ -151,5 +156,128 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
                 if (creating && store.playlists.isNotEmpty()) creating = false else close()
             }
         }
+    )
+}
+
+private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** Pilih kecepatan putar. Langsung kepake pas dipencet, pitch suara tetap normal. */
+@Composable
+fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        title = { Text("Kecepatan putar", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedOptions.chunked(3).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { v ->
+                            val sel = v == current
+                            Text(
+                                speedLabel(v), color = if (sel) Color.White else Muted, fontSize = 15.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.weight(1f).pressable(0.95f) { onPick(v) }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (sel) Color(0xFF3A4260) else Color(0xFF1B2133))
+                                    .padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+                Text("Suara tetap normal, nggak jadi cempreng.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        },
+        confirmButton = { PinkButton("Beres", onDismiss) },
+        dismissButton = { if (current != 1f) GhostButton("Balikin ke 1x") { onPick(1f) } }
+    )
+}
+
+/** Import playlist/album Spotify (publik) lewat link. Lagunya dicocokin satu-satu ke YouTube Music. */
+@Composable
+fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val clip = LocalClipboardManager.current
+    var link by remember { mutableStateOf("") }
+    var phase by remember { mutableIntStateOf(0) } // 0 isi link, 1 lagi jalan, 2 beres, 3 gagal
+    var done by remember { mutableIntStateOf(0) }
+    var total by remember { mutableIntStateOf(0) }
+    var msg by remember { mutableStateOf("") }
+    var job by remember { mutableStateOf<Job?>(null) }
+    fun close() { job?.cancel(); onDismiss() }
+
+    fun start() {
+        val p = SpotifyImport.parseLink(link)
+        if (p == null) { msg = "Itu kayaknya bukan link playlist Spotify deh. Contoh: open.spotify.com/playlist/..."; return }
+        phase = 1; done = 0; total = 0; msg = ""
+        job = scope.launch {
+            try {
+                val r = SpotifyImport.fetchAll(p.first, p.second) { d, t -> done = d; total = t }
+                if (r.songs.isEmpty()) {
+                    msg = "Nggak ada satu pun lagu yang ketemu di YouTube Music."; phase = 3
+                } else {
+                    store.createPlaylistWith(r.name, r.songs)
+                    msg = "\"${r.name}\" udah jadi playlist: ${r.songs.size} lagu masuk" +
+                        if (r.missed > 0) ", ${r.missed} lagu nggak ketemu." else "."
+                    phase = 2
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                msg = "Gagal ngimpor: ${e.message}"; phase = 3
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        title = { Text("Import dari Spotify", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                when (phase) {
+                    0 -> {
+                        Text("Tempel link playlist atau album Spotify (harus publik).", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                        TextField(
+                            value = link, onValueChange = { link = it; msg = "" }, singleLine = true,
+                            placeholder = { Text("open.spotify.com/playlist/…", color = Muted) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF0B0E17), unfocusedContainerColor = Color(0xFF0B0E17),
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                                focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(Modifier.padding(top = 6.dp)) {
+                            GhostButton("Tempel dari clipboard") { clip.getText()?.text?.let { link = it; msg = "" } }
+                        }
+                        if (msg.isNotEmpty()) Text(msg, color = Color(0xFFFFB454), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text("Maksimal sekitar 100 lagu per link.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    1 -> {
+                        Text(
+                            if (total == 0) "Ngambil daftar lagu dari Spotify…" else "Nyocokin lagu ke YouTube Music… $done/$total",
+                            color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        if (total == 0) LinearProgressIndicator(color = Color(0xFF2F6BFF), trackColor = Color(0xFF2A3042), modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(
+                            progress = { done.toFloat() / total }, color = Color(0xFF2F6BFF),
+                            trackColor = Color(0xFF2A3042), modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Jangan ditutup dulu ya, bentar lagi kelar.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                    }
+                    else -> Text(msg, color = if (phase == 2) Color.White else Color(0xFFFFB454), fontSize = 14.sp, lineHeight = 20.sp)
+                }
+            }
+        },
+        confirmButton = {
+            when (phase) {
+                0 -> PinkButton("Import") { start() }
+                2 -> PinkButton("Beres") { onDismiss() }
+                3 -> PinkButton("Coba lagi") { phase = 0; msg = "" }
+                else -> {}
+            }
+        },
+        dismissButton = { if (phase == 0 || phase == 1) GhostButton(if (phase == 1) "Batalin" else "Batal") { close() } }
     )
 }

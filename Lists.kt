@@ -74,7 +74,7 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
         busy = true; err = null
         try {
             results = withContext(Dispatchers.IO) { Yt.search(q.trim()) }
-            if (results.isEmpty()) err = "Tidak ada hasil"
+            if (results.isEmpty()) err = "Nggak ada hasil"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -87,7 +87,7 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
         Spacer(Modifier.height(12.dp))
         TextField(
             value = q, onValueChange = { q = it },
-            placeholder = { Text("Judul, artis, atau potongan lirik", color = Muted) },
+            placeholder = { Text("Cari judul, artis, atau potongan lirik", color = Muted) },
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Muted) },
             trailingIcon = { if (q.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = Muted, modifier = Modifier.pressable(0.8f) { q = "" }) },
             singleLine = true,

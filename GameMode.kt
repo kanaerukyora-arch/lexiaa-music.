@@ -349,7 +349,7 @@ class GameModeService : Service() {
         }
         card.addView(row)
         card.addView(TextView(ctx).apply {
-            text = "Lewati"
+            text = "Skip"
             setTextColor(Color.parseColor("#9AA0B0")); textSize = 13f; gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, dp(8))
             setOnClickListener { removeOverlay() }

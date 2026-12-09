@@ -90,9 +90,12 @@ object Yt {
         )
     }
 
-    /** URL audio langsung (di-cache 90 menit karena link YouTube kedaluwarsa). saver=true: pilih stream hemat kuota (~50-70 kbps) */
-    fun streamUrl(id: String, saver: Boolean = false): String {
-        val key = if (saver) "$id:s" else "$id:h"
+    /**
+     * URL audio langsung (di-cache 90 menit karena link YouTube kedaluwarsa).
+     * quality: 0 = hemat (stream paling kecil, sekitar 48 kbps), 1 = standar (paling dekat 128 kbps), 2 = tinggi (paling gede).
+     */
+    fun streamUrl(id: String, quality: Int = 1): String {
+        val key = "$id:$quality"
         val hit = cache[key]
         if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
         ensureInit()
@@ -100,19 +103,21 @@ object Yt {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
             val streams = info.audioStreams
                 .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-            val low = if (saver) {
-                streams.filter { it.averageBitrate in 1..80 }.maxByOrNull { it.averageBitrate }
-                    ?: streams.filter { it.averageBitrate > 0 }.minByOrNull { it.averageBitrate }
-            } else null
-            val best = low ?: streams.maxByOrNull { it.averageBitrate }
-                ?: throw IOException("Tidak ada stream audio")
+            val known = streams.filter { it.averageBitrate > 0 }
+            val picked = when (quality) {
+                0 -> known.minByOrNull { it.averageBitrate }
+                1 -> known.minByOrNull { Math.abs(it.averageBitrate - 128) }
+                else -> known.maxByOrNull { it.averageBitrate }
+            }
+            val best = picked ?: streams.firstOrNull()
+                ?: throw IOException("Nggak ada stream audio")
             val url = best.content
             cache[key] = url to System.currentTimeMillis()
             return url
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
-            throw IOException("Gagal ambil stream: ${e.message}", e)
+            throw IOException("Gagal ngambil stream: ${e.message}", e)
         }
     }
 }

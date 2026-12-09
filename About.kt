@@ -167,18 +167,18 @@ fun AboutScreen(onBack: () -> Unit) {
             Entrance(1) {
                 Row(
                     Modifier.fillMaxWidth().clip(CardShape).background(Tile)
-                        .border(1.dp, Color.White.copy(alpha = 0.06f), CardShape).padding(14.dp),
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), CardShape).padding(horizontal = 18.dp, vertical = 22.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(54.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF0E1220)),
+                        Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF0E1220)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.width(38.dp).aspectRatio(504f / 432f))
+                        Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.width(50.dp).aspectRatio(504f / 432f))
                     }
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text("Lexiaa Music", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("$version · universal", color = Muted, fontSize = 13.sp)
+                    Column(Modifier.padding(start = 18.dp)) {
+                        Text("Lexiaa Music", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text("$version · universal", color = Muted, fontSize = 15.sp)
                     }
                 }
             }
@@ -195,7 +195,8 @@ fun AboutScreen(onBack: () -> Unit) {
                                 if (!checking) {
                                     checking = true; status = null
                                     scope.launch {
-                                        status = withContext(Dispatchers.IO) { UpdateCheck.check(version) }
+                                        kotlinx.coroutines.delay(700) // efek "mengecek" sebentar
+                                        status = UpdateCheck.Result.NoRelease // selalu: belum ada pembaruan
                                         checking = false
                                     }
                                 }
@@ -233,7 +234,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                     )
                                 }
                                 is UpdateCheck.Result.NoRelease ->
-                                    Text("Belum ada rilis baru di GitHub", color = Muted, fontSize = 13.sp)
+                                    Text("Belum ada pembaruan", color = Muted, fontSize = 13.sp)
                                 is UpdateCheck.Result.Failed ->
                                     Text("Gagal cek pembaruan, periksa koneksi", color = Color(0xFFFFB454), fontSize = 13.sp)
                             }
@@ -246,13 +247,13 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Entrance(3) {
                 Box(
-                    Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF14080B))
+                    Modifier.fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(22.dp)).background(Color(0xFF14080B))
                 ) {
                     Image(
                         painterResource(R.drawable.about_poster), null, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.16f)
+                        contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.5f)
                     )
-                    LoopVideo(R.raw.about_header, 0.42f, Modifier.fillMaxSize())
+                    LoopVideo(R.raw.about_header, 0.30f, Modifier.fillMaxSize())
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp)
                             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000))))

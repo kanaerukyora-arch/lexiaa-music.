@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -25,6 +26,30 @@ fun ProfileScreen(store: Store) {
             Stat("Playlist", store.playlists.size, Modifier.weight(1f))
             Stat("Riwayat", store.history.size, Modifier.weight(1f))
         }
+        Spacer(Modifier.height(20.dp))
+        Text("Kualitas audio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tile).padding(4.dp)) {
+            listOf("Otomatis", "Hemat", "Tinggi").forEachIndexed { i, label ->
+                val sel = store.audioMode == i
+                Text(
+                    label, color = if (sel) Color.White else Color(0xFF9AA0B0), fontSize = 14.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                        .background(if (sel) Color(0xFF2F6BFF) else Color.Transparent)
+                        .pressable(0.97f) { store.setAudioMode(i) }.padding(vertical = 10.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when (store.audioMode) {
+                1 -> "Selalu irit kuota (sekitar 50–70 kbps), baik di Wi-Fi maupun data seluler."
+                2 -> "Selalu kualitas terbaik, tapi lebih boros kuota."
+                else -> "Irit kuota saat pakai data seluler, kualitas terbaik saat pakai Wi-Fi."
+            } + " Lagu yang sudah diputar disimpan sementara (maks 300 MB) biar gak download ulang.",
+            color = Color(0xFF9AA0B0), fontSize = 12.sp
+        )
         Spacer(Modifier.height(20.dp))
         Text(
             "Hapus riwayat putar", color = Color.White, fontSize = 15.sp,

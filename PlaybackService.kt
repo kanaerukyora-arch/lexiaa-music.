@@ -1,12 +1,19 @@
 package com.lexiaa.music
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import java.io.File
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -26,6 +33,33 @@ private const val IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU i
 private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
 private const val VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
+const val PREFS_NAME = "lexiaa"
+const val KEY_AUDIO_MODE = "audio_mode" // 0 = otomatis, 1 = hemat, 2 = tinggi
+private const val CACHE_BYTES = 300L * 1024 * 1024
+
+/** true = pakai audio hemat kuota. Otomatis: hemat kalau lagi pakai data seluler / jaringan berkuota. */
+fun useSaver(ctx: Context): Boolean {
+    val mode = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 0)
+    return when (mode) {
+        1 -> true
+        2 -> false
+        else -> try {
+            (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+        } catch (e: Exception) { false }
+    }
+}
+
+private val cacheLock = Any()
+private var audioCacheInstance: SimpleCache? = null
+
+/** Cache audio di disk (maks 300 MB, yang paling lama gak diputar dibuang duluan). Satu instance untuk seluruh proses. */
+@OptIn(UnstableApi::class)
+private fun getAudioCache(ctx: Context): SimpleCache = synchronized(cacheLock) {
+    audioCacheInstance ?: SimpleCache(
+        File(ctx.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(CACHE_BYTES), StandaloneDatabaseProvider(ctx)
+    ).also { audioCacheInstance = it }
+}
+
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
@@ -36,15 +70,25 @@ class PlaybackService : MediaSessionService() {
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(20_000)
 
+        val appCtx = applicationContext
         val resolving = ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec ->
             val id = spec.uri.getQueryParameter("v")
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
-                prepare(spec, Uri.parse(Yt.streamUrl(id)))
+                prepare(spec, Uri.parse(Yt.streamUrl(id, useSaver(appCtx))))
             } else spec
         })
 
+        // Cache di luar resolver: kunci cache = id lagu + tingkat kualitas (bukan URL YouTube yang berubah-ubah)
+        val cached = CacheDataSource.Factory()
+            .setCache(getAudioCache(appCtx))
+            .setUpstreamDataSourceFactory(resolving)
+            .setCacheKeyFactory { spec ->
+                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (useSaver(appCtx)) "s" else "h"}"
+            }
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cached))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

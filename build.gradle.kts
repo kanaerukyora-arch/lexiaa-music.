@@ -48,7 +48,7 @@ android {
         targetSdk = 35
         // versionCode otomatis naik tiap build di GitHub Actions, jadi APK baru selalu bisa menimpa yang lama
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "1.2"
+        versionName = "1.3"
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub
@@ -104,6 +104,8 @@ dependencies {
     // Pemutar + background play + notifikasi media
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-datasource:1.4.1")
+    implementation("androidx.media3:media3-database:1.4.1")
 
     // Cover lagu
     implementation("io.coil-kt:coil-compose:2.7.0")

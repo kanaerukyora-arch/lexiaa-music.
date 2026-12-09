@@ -90,19 +90,24 @@ object Yt {
         )
     }
 
-    /** URL audio langsung (di-cache 90 menit karena link YouTube kedaluwarsa) */
-    fun streamUrl(id: String): String {
-        val hit = cache[id]
+    /** URL audio langsung (di-cache 90 menit karena link YouTube kedaluwarsa). saver=true: pilih stream hemat kuota (~50-70 kbps) */
+    fun streamUrl(id: String, saver: Boolean = false): String {
+        val key = if (saver) "$id:s" else "$id:h"
+        val hit = cache[key]
         if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
         ensureInit()
         try {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-            val best = info.audioStreams
+            val streams = info.audioStreams
                 .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-                .maxByOrNull { it.averageBitrate }
+            val low = if (saver) {
+                streams.filter { it.averageBitrate in 1..80 }.maxByOrNull { it.averageBitrate }
+                    ?: streams.filter { it.averageBitrate > 0 }.minByOrNull { it.averageBitrate }
+            } else null
+            val best = low ?: streams.maxByOrNull { it.averageBitrate }
                 ?: throw IOException("Tidak ada stream audio")
             val url = best.content
-            cache[id] = url to System.currentTimeMillis()
+            cache[key] = url to System.currentTimeMillis()
             return url
         } catch (e: IOException) {
             throw e

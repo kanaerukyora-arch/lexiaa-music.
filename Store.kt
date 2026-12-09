@@ -27,7 +27,7 @@ class Store(ctx: Context) {
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     /** Kualitas audio: 0 otomatis (hemat di data seluler), 1 selalu hemat, 2 selalu tinggi */
     var audioMode by mutableIntStateOf(sp.getInt(KEY_AUDIO_MODE, 0)); private set
-    fun setAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
+    fun chooseAudioMode(m: Int) { audioMode = m; sp.edit().putInt(KEY_AUDIO_MODE, m).apply() }
 
     val favs = mutableStateListOf<Song>()
     val history = mutableStateListOf<Song>()

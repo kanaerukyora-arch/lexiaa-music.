@@ -37,7 +37,7 @@ fun ProfileScreen(store: Store) {
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
                         .background(if (sel) Color(0xFF2F6BFF) else Color.Transparent)
-                        .pressable(0.97f) { store.setAudioMode(i) }.padding(vertical = 10.dp)
+                        .pressable(0.97f) { store.chooseAudioMode(i) }.padding(vertical = 10.dp)
                 )
             }
         }

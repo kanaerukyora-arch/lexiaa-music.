@@ -42,6 +42,7 @@ class ModeInfo(val emoji: String, val label: String, val color: String, val desc
 object GameMode {
     const val KEY_ON = "gm_on"
     const val KEY_GAMES = "gm_games"
+    const val KEY_REPEAT = "gm_repeat" // true = repeat ALL dinyalakan oleh Mode Game (bukan pilihan lu)
     const val KEY_MIX = "gm_mix" // true = musik boleh jalan bareng suara game (nggak rebutan audio focus)
 
     val games = listOf(
@@ -268,9 +269,11 @@ class GameModeService : Service() {
         if (startedByMode && p != null) {
             val id = p.currentMediaItem?.mediaId
             if (id == null || id in modeIds) { // jangan matiin musik yang lu putar sendiri
-                p.pause(); p.clearMediaItems(); p.repeatMode = Player.REPEAT_MODE_OFF
+                p.pause(); p.clearMediaItems()
             }
+            p.repeatMode = Player.REPEAT_MODE_OFF // repeat dari Mode Game selalu dibalikin, apa pun lagunya
         }
+        prefs().edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         startedByMode = false
         modeGame = null
         missingSince = 0L
@@ -393,6 +396,7 @@ class GameModeService : Service() {
                 p.setMediaItems(songs.map { it.toItem() }, 0, 0L)
                 p.shuffleModeEnabled = false
                 p.repeatMode = Player.REPEAT_MODE_ALL
+                prefs().edit().putBoolean(GameMode.KEY_REPEAT, true).apply()
                 p.prepare()
                 p.play()
                 startedByMode = true

@@ -117,6 +117,9 @@ class PlayerController(private val ctx: Context, private val store: Store) {
             try {
                 val p = f.get()
                 player = p
+                // Service pemutar bisa masih hidup dari sesi lalu (repeat sisa Mode Game dll). Kalau lagi nggak muter apa-apa, mulai dari repeat mati.
+                if (!p.isPlaying && p.repeatMode != Player.REPEAT_MODE_OFF) p.repeatMode = Player.REPEAT_MODE_OFF
+                if (!p.isPlaying) ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
                 p.addListener(listener)
                 sync(p)
             } catch (e: Exception) { toast("Player gagal tersambung") }
@@ -165,6 +168,12 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         if (list.isEmpty()) return
         val idx = songs.getOrNull(start)?.let { s -> list.indexOfFirst { it.id == s.id } }?.coerceAtLeast(0) ?: 0
         fillSeed = null; lastAttempt = 0L
+        // kalau repeat itu sisa dari Mode Game (bukan lu yang nyalain), matiin biar lagu nggak muter terus
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(GameMode.KEY_REPEAT, false)) {
+            p.repeatMode = Player.REPEAT_MODE_OFF
+            prefs.edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
+        }
         p.setMediaItems(list.map { it.toItem() }, idx, 0L)
         p.prepare()
         p.play()
@@ -182,6 +191,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     fun seekTo(ms: Long) { player?.seekTo(ms); positionMs = ms }
     fun toggleShuffle() { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun cycleRepeat() {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         player?.let {
             it.repeatMode = when (it.repeatMode) {
                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL

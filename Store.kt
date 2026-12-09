@@ -52,6 +52,11 @@ class Store private constructor(ctx: Context) {
     val history = mutableStateListOf<Song>()
     val playlists = mutableStateListOf<Playlist>()
 
+    /** Lagu yang dipilih dari hasil pencarian (nongol di halaman Cari pas kolom masih kosong) */
+    val searchPicks = mutableStateListOf<Song>()
+    /** Artis yang di-follow (jadi bahan rekomendasi Beranda) */
+    val followed = mutableStateListOf<String>()
+
     /** Lagu yang sudah diunduh (file tersimpan privat di dalam aplikasi, bisa diputar offline) */
     val downloads = mutableStateListOf<Song>()
     /** Progres unduhan yang sedang jalan: id lagu -> 0f..1f (negatif = belum diketahui) */
@@ -101,6 +106,11 @@ class Store private constructor(ctx: Context) {
         history.addAll(load("history"))
         downloads.addAll(load("downloads").filter { Downloads.file(appCtx, it.id).exists() })
         playlists.addAll(loadPlaylists())
+        searchPicks.addAll(load("search_picks"))
+        try {
+            val a = JSONArray(sp.getString("followed", "[]"))
+            for (i in 0 until a.length()) followed.add(a.getString(i))
+        } catch (e: Exception) { }
     }
 
     // ---- streak api ----
@@ -193,6 +203,28 @@ class Store private constructor(ctx: Context) {
     }
 
     fun clearHistory() { history.clear(); save("history", history) }
+
+    // ---- bekas lagu yang dipilih dari Cari ----
+    fun addSearchPick(s: Song) {
+        if (s.id.isEmpty()) return
+        searchPicks.removeAll { it.id == s.id }
+        searchPicks.add(0, s)
+        while (searchPicks.size > 30) searchPicks.removeAt(searchPicks.lastIndex)
+        save("search_picks", searchPicks)
+    }
+
+    fun removeSearchPick(id: String) { searchPicks.removeAll { it.id == id }; save("search_picks", searchPicks) }
+
+    fun clearSearchPicks() { searchPicks.clear(); save("search_picks", searchPicks) }
+
+    // ---- follow artis ----
+    fun isFollowing(name: String) = followed.any { normArtist(it) == normArtist(name) }
+
+    fun toggleFollow(name: String) {
+        val i = followed.indexOfFirst { normArtist(it) == normArtist(name) }
+        if (i >= 0) followed.removeAt(i) else followed.add(0, name)
+        sp.edit().putString("followed", JSONArray(followed.toList()).toString()).apply()
+    }
 
     // ---- skip (dipakai Smart Queue) ----
     fun addSkip(s: Song) {

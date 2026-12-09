@@ -3,6 +3,7 @@ package com.lexiaa.music
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,6 +12,7 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +43,7 @@ private val Pad = Modifier.padding(horizontal = 20.dp)
 @Composable
 fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
     var mood by remember { mutableIntStateOf(-1) }
+    val top = remember(store.history.size, store.followed.size, data.loaded) { data.topArtists() }
     LaunchedEffect(Unit) { while (true) { store.refreshStreak(); kotlinx.coroutines.delay(30_000) } }
 
     Box(
@@ -156,6 +159,97 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                                 Text(s.artist, color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1)
                             }
                         }
+                    }
+                }
+            }
+            // ---- rekomendasi ala YT Music ----
+            if (top.isNotEmpty()) {
+                item { SectionTitle("Artis andalan lu", Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+                item { Entrance(0) { ArtistRow(top) } }
+            }
+            if (data.rails.isEmpty() && data.railsLoading && data.loaded) item { RailSkeleton() }
+            data.rails.forEachIndexed { idx, rail ->
+                item { RailHeader(rail) }
+                item { Entrance(0) { ArtistRow(rail.items) } }
+                if (idx == 0) mixBlock(data.mix, onPlay)
+                if (idx == 1) songSquares("Rilis baru", data.fresh, onPlay)
+                if (idx == 2) songSquares("Lagi trending \uD83D\uDD25", data.trending, onPlay)
+            }
+            if (data.rails.size < 1) mixBlock(data.mix, onPlay)
+            if (data.rails.size < 2) songSquares("Rilis baru", data.fresh, onPlay)
+            if (data.rails.size < 3) songSquares("Lagi trending \uD83D\uDD25", data.trending, onPlay)
+        }
+    }
+}
+
+/** Header rail: foto artis kecil + "Mirip dengan" + nama (ketuk = buka halaman artis) */
+@Composable
+private fun RailHeader(rail: ArtistRail) {
+    val nav = LocalNav.current
+    Row(
+        Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 14.dp)
+            .pressable(0.98f) { nav.artist(rail.seed) }.padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtistAvatar(rail.seed, rail.art, 42.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Mirip dengan", color = Color(0xFF9AA0B0), fontSize = 12.sp)
+            Text(rail.seed, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF9AA0B0), modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+private fun RailSkeleton() {
+    Column(Modifier.padding(top = 32.dp)) {
+        Row(Pad, verticalAlignment = Alignment.CenterVertically) {
+            Skeleton(Modifier.size(42.dp), CircleShape)
+            Spacer(Modifier.width(12.dp))
+            Skeleton(Modifier.width(150.dp).height(24.dp), RoundedCornerShape(8.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Pad, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(3) { Skeleton(Modifier.size(112.dp), CircleShape) }
+        }
+    }
+}
+
+private fun LazyListScope.mixBlock(list: List<Song>, onPlay: (List<Song>, Int) -> Unit) {
+    if (list.isEmpty()) return
+    item {
+        Row(
+            Pad.fillMaxWidth().padding(top = 32.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Mix lagu", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { onPlay(list, 0) }
+        }
+    }
+    item {
+        Entrance(0) {
+            Column {
+                list.forEachIndexed { i, s ->
+                    SongRow(s) { onPlay(list, i) }
+                    if (i < list.lastIndex) HorizontalDivider(Pad.padding(start = 64.dp), color = Color.White.copy(alpha = 0.07f))
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.songSquares(title: String, list: List<Song>, onPlay: (List<Song>, Int) -> Unit) {
+    if (list.isEmpty()) return
+    item { SectionTitle(title, Modifier.padding(top = 32.dp, bottom = 14.dp)) }
+    item {
+        Entrance(0) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(list) { i, s ->
+                    Column(Modifier.width(140.dp).pressable { onPlay(list, i) }) {
+                        Art(s, Modifier.size(140.dp), RoundedCornerShape(12.dp), 40.dp)
+                        Text(s.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                        Text(s.artist, color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

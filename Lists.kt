@@ -3,6 +3,7 @@ package com.lexiaa.music
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -57,10 +60,30 @@ fun SongRow(song: Song, ctrl: PlayerController, store: Store, onPlay: () -> Unit
     }
 }
 
+/** Baris "bekas" lagu yang pernah dipilih dari hasil pencarian */
+@Composable
+private fun RecentPickRow(song: Song, ctrl: PlayerController, store: Store) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.98f) { store.addSearchPick(song); ctrl.play(song) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Art(song, Modifier.size(52.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            Icons.Rounded.Close, null, tint = Muted,
+            modifier = Modifier.padding(start = 8.dp).size(22.dp).pressable(0.8f) { store.removeSearchPick(song.id) }
+        )
+    }
+}
+
 @Composable
 fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsumed: () -> Unit) {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var artists by remember { mutableStateOf<List<ArtistInfo>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var submit by remember { mutableIntStateOf(0) }
@@ -69,12 +92,21 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
 
     // cari otomatis 0,7 dtk setelah berhenti ngetik, atau langsung pas tekan tombol cari
     LaunchedEffect(q, submit) {
-        if (q.isBlank()) { results = emptyList(); busy = false; err = null; return@LaunchedEffect }
+        if (q.isBlank()) { results = emptyList(); artists = emptyList(); busy = false; err = null; return@LaunchedEffect }
         delay(700)
         busy = true; err = null
         try {
-            results = withContext(Dispatchers.IO) { Yt.search(q.trim()) }
-            if (results.isEmpty()) err = "Nggak ada hasil"
+            val query = q.trim()
+            val (songs, arts) = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val ds = async { Yt.search(query) }
+                    val da = async { runCatching { Yt.searchArtists(query) }.getOrDefault(emptyList()) }
+                    ds.await() to da.await()
+                }
+            }
+            results = songs
+            artists = arts.take(8)
+            if (songs.isEmpty() && arts.isEmpty()) err = "Nggak ada hasil"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -104,7 +136,39 @@ fun SearchScreen(ctrl: PlayerController, store: Store, pending: String?, onConsu
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp) }
         err?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 16.dp)) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 260.dp)) {
-            itemsIndexed(results) { i, s -> SongRow(s, ctrl, store) { ctrl.play(s) } }
+            if (q.isBlank()) {
+                // kolom kosong: tampilkan bekas lagu yang dipilih
+                if (store.searchPicks.isEmpty()) {
+                    item {
+                        Text(
+                            "Ketik judul lagu atau nama artis, terus pilih. Lagu yang lu pilih bakal nongol di sini.",
+                            color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp)
+                        )
+                    }
+                } else {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Terakhir dipilih", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                "Hapus semua", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.pressable(0.93f) { store.clearSearchPicks() }.padding(4.dp)
+                            )
+                        }
+                    }
+                    items(store.searchPicks.toList(), key = { it.id }) { s -> RecentPickRow(s, ctrl, store) }
+                }
+            } else {
+                if (artists.isNotEmpty()) {
+                    item { Text("Artis", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp)) }
+                    item { ArtistRow(artists.map { ArtistCard(it.name, it.thumb) }, edge = 0.dp) }
+                }
+                if (results.isNotEmpty()) {
+                    item { Text("Lagu", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
+                }
+                itemsIndexed(results) { _, s ->
+                    SongRow(s, ctrl, store) { store.addSearchPick(s); ctrl.play(s) }
+                }
+            }
         }
     }
 }

@@ -12,10 +12,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -95,19 +101,39 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     // update posisi lagu tiap 0,5 dtk
     LaunchedEffect(ctrl.player) { while (true) { ctrl.tick(); delay(500) } }
 
+    // tumpukan layar detail (artis / album) di atas tab
+    val stack = remember { mutableStateListOf<Dest>() }
+    val nav = remember { NavActions(artist = { stack.add(Dest.ArtistD(it)) }, album = { stack.add(Dest.AlbumD(it)) }) }
+    fun go(i: Int) { stack.clear(); tab = i }
+
     // hasil suara -> buka Cari dengan kata itu
     LaunchedEffect(voiceText) {
-        voiceText?.let { pendingQuery = it; tab = 1; onVoiceConsumed() }
+        voiceText?.let { pendingQuery = it; go(1); onVoiceConsumed() }
     }
 
+    CompositionLocalProvider(LocalNav provides nav) {
     Box(Modifier.fillMaxSize().background(Bg)) {
         Crossfade(tab, label = "tab") { t ->
             when (t) {
-                0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; tab = 1 }, onPlay = { list, i -> ctrl.play(list[i]) })
+                0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store)
                 3 -> ProfileScreen(store)
-                else -> AboutScreen(onBack = { tab = 0 })
+                else -> AboutScreen(onBack = { go(0) })
+            }
+        }
+
+        // layar detail: halaman artis / album, geser masuk dari kanan
+        AnimatedContent(
+            targetState = stack.lastOrNull(),
+            transitionSpec = { (slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(280))) togetherWith fadeOut(tween(180)) },
+            modifier = Modifier.fillMaxSize(),
+            label = "dest"
+        ) { d ->
+            when (d) {
+                is Dest.ArtistD -> ArtistScreen(d.name, ctrl, store) { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+                is Dest.AlbumD -> AlbumScreen(d.album, ctrl, store) { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+                null -> Box(Modifier.size(0.dp))
             }
         }
 
@@ -117,25 +143,27 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Search) { tab = 1 }
+                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Search) { go(1) }
                 PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Mic) { onMic() }
             }
             MiniPlayer(ctrl, store, onOpen = { showPlayer = true })
-            BottomBar(tab) { tab = it }
+            BottomBar(tab) { go(it) }
         }
 
-        SideRail(tab) { tab = it }
+        SideRail(tab) { go(it) }
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            NowPlaying(ctrl, store) { showPlayer = false }
+            NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })
         }
 
         if (splash) SplashOverlay { splash = false }
+    }
     }
 
     AddToPlaylistDialog(store, ctrl)
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
     BackHandler(tab != 0) { tab = 0 }
+    BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
 }

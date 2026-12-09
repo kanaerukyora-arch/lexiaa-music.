@@ -10,7 +10,9 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -21,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+data class ArtistInfo(val name: String, val thumb: String?, val subs: Long = -1L, val url: String = "")
+data class AlbumInfo(val title: String, val artist: String, val thumb: String?, val url: String)
 
 /** Jembatan HTTP buat NewPipeExtractor */
 class AppDownloader : Downloader() {
@@ -88,6 +93,70 @@ object Yt {
             artUrl = art,
             durationSec = duration.toInt().coerceAtLeast(0)
         )
+    }
+
+    // ---------- Artis, album, video (halaman artis ala YT Music) ----------
+
+    private val thumbCache = ConcurrentHashMap<String, String>()
+
+    private fun bigger(u: String): String =
+        u.replace(Regex("=s\\d+"), "=s544").replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+
+    private fun musicSearch(query: String, filter: String): List<org.schabi.newpipe.extractor.InfoItem> {
+        ensureInit()
+        val yt = ServiceList.YouTube
+        val handler = yt.searchQHFactory.fromQuery(query, listOf(filter), "")
+        val ex = yt.getSearchExtractor(handler)
+        ex.fetchPage()
+        return ex.initialPage.items
+    }
+
+    fun searchArtists(query: String): List<ArtistInfo> =
+        musicSearch(query, YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS)
+            .filterIsInstance<ChannelInfoItem>()
+            .map { ArtistInfo(it.name, it.thumbnails.lastOrNull()?.url?.let { u -> bigger(u) }, it.subscriberCount, it.url) }
+
+    fun searchAlbums(query: String): List<AlbumInfo> =
+        musicSearch(query, YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS)
+            .filterIsInstance<PlaylistInfoItem>()
+            .map {
+                AlbumInfo(
+                    it.name, (it.uploaderName ?: "").removeSuffix(" - Topic"),
+                    it.thumbnails.lastOrNull()?.url?.let { u -> bigger(u) }, it.url
+                )
+            }
+
+    fun searchVideos(query: String): List<Song> =
+        musicSearch(query, YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS)
+            .filterIsInstance<StreamInfoItem>().mapNotNull { it.toSong() }
+
+    /** Isi lagu satu album. Cover album dipakai buat semua lagunya biar seragam. */
+    fun albumTracks(url: String, art: String?): List<Song> {
+        ensureInit()
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
+        return info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toSong() }
+            .map { if (art != null) it.copy(artUrl = art) else it }
+    }
+
+    /** Artis-artis yang muncul di "radio" satu lagu = artis yang mirip */
+    fun similarArtists(seedId: String, exclude: String): List<ArtistInfo> {
+        val self = normArtist(exclude)
+        return mix(seedId)
+            .filter { it.artist.isNotBlank() && normArtist(it.artist) != self }
+            .distinctBy { normArtist(it.artist) }
+            .map { ArtistInfo(it.artist, it.artUrl) }
+    }
+
+    fun cachedArtistThumb(name: String): String? = thumbCache[normArtist(name)]
+
+    /** Foto asli artis (di-cache di memori). BLOCKING. */
+    fun artistThumb(name: String): String? {
+        val k = normArtist(name)
+        thumbCache[k]?.let { return it }
+        val l = runCatching { searchArtists(name) }.getOrNull() ?: return null
+        val t = (l.firstOrNull { normArtist(it.name) == k } ?: l.firstOrNull())?.thumb
+        if (t != null) thumbCache[k] = t
+        return t
     }
 
     /**

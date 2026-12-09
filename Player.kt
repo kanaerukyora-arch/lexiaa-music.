@@ -80,7 +80,7 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
 
 /** Layar pemutar penuh: cover, seek bar, semua kontrol, dan antrean */
 @Composable
-fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
+fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit = {}, onClose: () -> Unit) {
     val song = ctrl.current
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
@@ -146,7 +146,10 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
                     Text("Lexiaa Music", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
                 }
                 Text(song.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    song.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.pressable(0.96f) { onArtist(song.artist) }
+                )
             }
             Icon(
                 Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = Color.White,

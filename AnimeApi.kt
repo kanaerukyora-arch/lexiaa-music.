@@ -64,7 +64,7 @@ data class AEpisode(val url: String, val num: String, val title: String, val dat
 }
 
 /** Satu pilihan server. direct = link langsung .m3u8/.mp4 (ExoPlayer); selain itu halaman embed (WebView). */
-data class AStream(val label: String, val url: String, val direct: Boolean)
+data class AStream(val label: String, val url: String, val direct: Boolean, val page: Boolean = false)
 
 class AnimeBlockedException(msg: String) : IOException(msg)
 
@@ -81,6 +81,11 @@ object AnimeHttp {
         .build()
     private val gate = Semaphore(4)
     private val cache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** Catatan singkat request terakhir, buat disalin user saat ada yang gagal (tanpa isi halaman) */
+    private val logs = java.util.ArrayDeque<String>()
+    @Synchronized fun note(s: String) { logs.addLast(s.take(300)); while (logs.size > 30) logs.removeFirst() }
+    @Synchronized fun dump(): String = logs.joinToString("\n")
 
     suspend fun get(url: String, referer: String): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
@@ -103,6 +108,7 @@ object AnimeHttp {
     private fun exec(req: Request): String {
         return client.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()
+            note("${req.method} ${req.url} -> ${r.code}, ${body.length} B, title=" + Regex("(?is)<title[^>]*>(.*?)</title>").find(body)?.groupValues?.get(1)?.trim()?.take(80))
             if (looksBlocked(r.code, body)) throw AnimeBlockedException("Diblokir proteksi anti-bot (HTTP ${r.code})")
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             body
@@ -228,7 +234,9 @@ abstract class AnimeSource(val id: String, val name: String, val hosts: List<Str
         val (d, html) = docRaw(ep.url)
         val fromPage = StreamX.fromDoc(d, html, ep.url)
         val ajax = StreamX.ajax(d, base, ep.url)
-        return (ajax + fromPage).distinctBy { it.url }.sortedBy { if (it.direct) 0 else 1 }
+        val all = (ajax + fromPage).distinctBy { it.url }.sortedBy { if (it.direct) 0 else 1 }
+        AnimeHttp.note("streams ${ep.url}: iframe=${d.select("iframe").size} mirror=${d.select("select.mirror option").size} ajaxOpts=${d.select("[data-post][data-nume]").size} video=${d.select("video").size} -> ${all.size} kandidat (${all.count { it.direct }} langsung)")
+        return all
     }
 
     protected suspend fun docRaw(pathOrUrl: String): Pair<Document, String> {
@@ -482,7 +490,11 @@ object AnimeHub {
 
     suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
     suspend fun episodes(a: Anime): List<AEpisode> = byId(a.source)?.episodes(a) ?: emptyList()
-    suspend fun streams(ep: AEpisode, a: Anime): List<AStream> = byId(a.source)?.streams(ep, a) ?: emptyList()
+    /** Urutan coba: link langsung dulu, lalu embed, terakhir halaman aslinya (dibuka di pemutar web) */
+    suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
+        val found = byId(a.source)?.streams(ep, a) ?: emptyList()
+        return found + AStream("Halaman asli", ep.url, false, page = true)
+    }
 }
 
 // =====================================================================================

@@ -138,17 +138,13 @@ fun AnCover(a: Anime, modifier: Modifier = Modifier, shape: Shape = RoundedCorne
 }
 
 @Composable
-fun AnPoster(a: Anime, modifier: Modifier = Modifier, showSource: Boolean = false, onClick: () -> Unit) {
+fun AnPoster(a: Anime, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.pressable(0.96f, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
             AnCover(a, Modifier.fillMaxSize())
             if (a.latestEp.isNotBlank()) Text(
                 a.latestEp, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 8.dp, vertical = 3.dp)
-            )
-            if (showSource) Text(
-                a.sourceName, color = Color.White.copy(alpha = 0.9f), fontSize = 9.sp,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
         Text(a.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp, modifier = Modifier.padding(top = 7.dp))
@@ -178,19 +174,15 @@ private fun AnError(title: String, msg: String, onRetry: () -> Unit) {
     }
 }
 
-/** Ringkasan sumber yang bermasalah (diblokir anti-bot / gagal), biar user tau kenapa daftarnya sepi */
+/** Catatan umum kalau ada sumber yang bermasalah (tanpa nama sumber) */
 @Composable
 private fun SourceStatusNote() {
-    val bad = AnimeHub.sources.filter { it.enabled && AnimeHub.status[it.id].let { s -> s == "blocked" || s == "error" } }
-    if (bad.isEmpty()) return
-    Column(Modifier.padding(horizontal = 20.dp).padding(top = 14.dp).fillMaxWidth().mgGlass(RoundedCornerShape(18.dp), 0.06f).padding(14.dp)) {
-        Text(tx("Ada sumber yang lagi bermasalah"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        bad.forEach { s ->
-            val why = if (AnimeHub.status[s.id] == "blocked") tx("diblokir proteksi anti-bot") else tx("gagal dimuat / situs berubah")
-            Text("${s.name} · $why", color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
-        }
-        Text(tx("Sumber lain tetap jalan. Matikan sumber bermasalah lewat ikon pengaturan."), color = Color(0xFF6B7285), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-    }
+    val bad = AnimeHub.sources.count { it.enabled && AnimeHub.status[it.id].let { s -> s == "blocked" || s == "error" } }
+    if (bad == 0) return
+    Text(
+        tx("Sebagian sumber lagi nggak bisa dibuka, daftar mungkin lebih sedikit."), color = Color(0xFF6B7285), fontSize = 11.sp,
+        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 12.dp)
+    )
 }
 
 // =====================================================================================
@@ -258,7 +250,7 @@ class AnimeHomeData {
         val k = "${st.source}|" + st.enabled.entries.joinToString { "${it.key}${it.value}" }
         if (k == key && !items.isNullOrEmpty()) return
         key = ""; items = null
-        items = anTry { AnimeHub.latest(st.source.ifBlank { null }, 1) } ?: emptyList()
+        items = anTry { AnimeHub.latest(null, 1) } ?: emptyList()
         key = k
     }
 }
@@ -268,7 +260,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(false) }
     val feed = data.items
-    val only = st.source.ifBlank { null }
+    val only: String? = null // semua sumber digabung
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -277,7 +269,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(tx("Anime"), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Text(AnimeHub.sources.filter { it.enabled }.joinToString(" · ") { it.name }.ifBlank { tx("Semua sumber mati") }, color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tx("Sub Indo · update tiap hari"), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MgIcon(Icons.Rounded.Search) { nav.push(ADest.Browse(AQuery(only), true)) }
@@ -286,16 +278,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     }
                 }
             }
-            // ---- pilih sumber
-            item {
-                Spacer(Modifier.height(18.dp))
-                Entrance(0) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item { MgChip(tx("Semua"), st.source.isBlank()) { st.chooseSource("") } }
-                        items(AnimeHub.sources.filter { it.enabled }, key = { it.id }) { s -> MgChip(s.name, st.source == s.id) { st.chooseSource(s.id) } }
-                    }
-                }
-            }
+            item { Spacer(Modifier.height(18.dp)) }
             // ---- hero
             item {
                 Spacer(Modifier.height(18.dp))
@@ -335,7 +318,6 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                                 AnCover(a, Modifier.size(width = 62.dp, height = 44.dp), RoundedCornerShape(10.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(a.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(a.sourceName, color = MgMuted, fontSize = 11.sp, maxLines = 1)
                                 }
                                 if (a.latestEp.isNotBlank()) Text(a.latestEp, color = Color(0xFFC9CEDB), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
@@ -344,32 +326,19 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     }
                 }
             }
-            // ---- baris poster: per sumber (mode Semua) atau sisanya (mode satu sumber)
-            if (feed != null && feed.isNotEmpty()) {
-                if (only == null) {
-                    val groups = feed.groupBy { it.source }
-                    AnimeHub.sources.filter { it.enabled && groups[it.id].orEmpty().isNotEmpty() }.forEach { s ->
-                        item { AnSectionHeader(s.name) { nav.push(ADest.Browse(AQuery(s.id, s.name))) } }
-                        item {
-                            Entrance(0) {
-                                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(groups[s.id].orEmpty(), key = { it.id }) { a -> AnPoster(a, Modifier.width(118.dp)) { nav.push(ADest.Detail(a)) } }
-                                }
-                            }
-                        }
-                    }
-                } else if (feed.size > 8) {
-                    item { AnSectionHeader(tx("Lainnya")) { nav.push(ADest.Browse(AQuery(only, tx("Lainnya")))) } }
-                    item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(feed.drop(8), key = { it.id }) { a -> AnPoster(a, Modifier.width(118.dp)) { nav.push(ADest.Detail(a)) } }
-                        }
+            // ---- semua anime: grid cover langsung (3 kolom), sumber digabung
+            if (feed != null && feed.size > 8) {
+                item { AnSectionHeader(tx("Semua anime")) { nav.push(ADest.Browse(AQuery(null, tx("Semua anime")))) } }
+                items(feed.drop(8).chunked(3)) { row ->
+                    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { a -> AnPoster(a, Modifier.weight(1f)) { nav.push(ADest.Detail(a)) } }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
             item {
                 Text(
-                    tx("Video diputar langsung dari server sumbernya. Kalau satu sumber nggak jalan, coba sumber lain."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    tx("Video diputar dari server pihak ketiga. Server yang bisa diputar dipilih otomatis."), color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
             }
@@ -437,10 +406,6 @@ private fun AnHeroCard(a: Anime, index: Int, total: Int, modifier: Modifier, onC
             )
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x44000000), 0.5f to Color(0x66080B14), 1f to Color(0xEE0B0E17))))
-        Text(
-            a.sourceName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.align(Alignment.TopStart).padding(16.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 12.dp, vertical = 5.dp)
-        )
         Text(
             "${index + 1}/$total", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
             modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 12.dp, vertical = 5.dp)
@@ -559,7 +524,7 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(res, key = { it.id }) { a -> AnPoster(a, Modifier.fillMaxWidth(), start.only == null) { nav.push(ADest.Detail(a)) } }
+                items(res, key = { it.id }) { a -> AnPoster(a, Modifier.fillMaxWidth()) { nav.push(ADest.Detail(a)) } }
             }
         }
     }
@@ -616,7 +581,6 @@ fun AnimeDetail(a0: Anime, st: AnimeStore, nav: ANav) {
                             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                                 Text(a.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    MgTag(a.sourceName)
                                     if (a.status.isNotBlank()) MgTag(a.status)
                                 }
                                 if (a.score.isNotBlank()) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -664,7 +628,7 @@ fun AnimeDetail(a0: Anime, st: AnimeStore, nav: ANav) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(tx("Episode"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(if (eps.isEmpty()) a.sourceName else txf("{n} episode", "n" to eps.size) + " · " + a.sourceName, color = MgMuted, fontSize = 12.sp)
+                        if (eps.isNotEmpty()) Text(txf("{n} episode", "n" to eps.size), color = MgMuted, fontSize = 12.sp)
                     }
                     if (eps.size > 1) MgIcon(Icons.Rounded.SwapVert, 38) { newestFirst = !newestFirst }
                 }
@@ -734,12 +698,13 @@ private fun AnWindowEffect(full: Boolean) {
 @Composable
 private fun AnDirectPlayer(
     url: String, referer: String, startMs: Long, modifier: Modifier,
-    onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit
+    onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit
 ) {
     val ctx = LocalContext.current
     val tick by rememberUpdatedState(onTick)
     val ended by rememberUpdatedState(onEnded)
     val full by rememberUpdatedState(onFullscreen)
+    val failed by rememberUpdatedState(onError)
     val player = remember(url) {
         val http = DefaultHttpDataSource.Factory().setUserAgent(AnimeHttp.UA)
             .setDefaultRequestProperties(mapOf("Referer" to referer)).setAllowCrossProtocolRedirects(true)
@@ -750,7 +715,13 @@ private fun AnDirectPlayer(
         }
     }
     DisposableEffect(player) {
-        val l = object : Player.Listener { override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() } }
+        val l = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                AnimeHttp.note("exoplayer error ${error.errorCodeName} url=$url")
+                failed()
+            }
+        }
         player.addListener(l)
         val owner = ctx.anActivity() as? LifecycleOwner
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) player.pause() }
@@ -761,6 +732,8 @@ private fun AnDirectPlayer(
             player.removeListener(l); player.release()
         }
     }
+    // kalau 20 detik belum siap diputar, anggap server ini mati
+    LaunchedEffect(player) { delay(20_000); if (player.playbackState != Player.STATE_READY) { AnimeHttp.note("timeout url=$url"); failed() } }
     LaunchedEffect(player) { while (true) { delay(5000); if (player.duration > 0) tick(player.currentPosition, player.duration) } }
     AndroidView(
         factory = { c ->
@@ -778,9 +751,10 @@ private fun AnDirectPlayer(
 /** Halaman embed (iframe dari host pihak ketiga) lewat WebView. Navigasi keluar dari host embed karena klik (iklan) diblokir. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AnEmbedPlayer(url: String, referer: String, modifier: Modifier, onCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit) {
+private fun AnEmbedPlayer(url: String, referer: String, modifier: Modifier, onError: () -> Unit, onCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit) {
     val host = remember(url) { Uri.parse(url).host.orEmpty() }
     val cb by rememberUpdatedState(onCustomView)
+    val failed by rememberUpdatedState(onError)
     key(url) {
         AndroidView(
             factory = { c ->
@@ -796,6 +770,12 @@ private fun AnEmbedPlayer(url: String, referer: String, modifier: Modifier, onCu
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val h = request?.url?.host.orEmpty()
                             return request != null && request.isForMainFrame && request.hasGesture() && h != host
+                        }
+                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                            if (request?.isForMainFrame == true) { AnimeHttp.note("webview error ${error?.errorCode} url=$url"); failed() }
+                        }
+                        override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: android.webkit.WebResourceResponse?) {
+                            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) { AnimeHttp.note("webview http ${errorResponse?.statusCode} url=$url"); failed() }
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -819,6 +799,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     var errMsg by remember(ep.url) { mutableStateOf<String?>(null) }
     var sel by remember(ep.url) { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
+    var allFailed by remember(ep.url) { mutableStateOf(false) }
     var custom by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
     val ref = refOf(a)
 
@@ -830,7 +811,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     val resume = remember(ep.url) { st.progressOf(a.id)?.takeIf { it.epUrl == ep.url && it.durMs > 0 && it.posMs < it.durMs * 0.92 }?.posMs ?: 0L }
 
     LaunchedEffect(ep.url, retry) {
-        streams = null; errMsg = null; sel = 0
+        streams = null; errMsg = null; sel = 0; allFailed = false
         try {
             val r = AnimeHub.streams(ep, a)
             streams = r
@@ -847,6 +828,12 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     }
 
     fun go(i: Int) { if (i in eps.indices) idx = i }
+    // server yang gagal otomatis diganti server berikutnya; kalau habis, tampilkan pesan
+    fun failover() {
+        val n = streams?.size ?: 0
+        if (sel < n - 1) sel += 1 else { allFailed = true; errMsg = "Semua server gagal memutar episode ini." }
+    }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         Box(
@@ -855,17 +842,11 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
         ) {
             val s = streams?.getOrNull(sel)
             when {
+                allFailed -> AnWatchError(errMsg, clip, onRetry = { retry++ })
                 streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
                 }
-                s == null -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
-                    Text(tx(errMsg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-                    Text(
-                        tx("Coba lagi"), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp).pressable(0.95f) { retry++ }.clip(CircleShape).background(Color.White).padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-                }
+                s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, onRetry = { retry++ })
                 s.direct -> key(s.url) {
                     AnDirectPlayer(
                         s.url, ref, resume, Modifier.fillMaxSize(),
@@ -877,10 +858,11 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                             st.markWatched(ep.url)
                             if (st.autoNext && idx < eps.lastIndex) go(idx + 1)
                         },
-                        onFullscreen = { setFull(!full) }
+                        onFullscreen = { setFull(!full) },
+                        onError = { failover() }
                     )
                 }
-                else -> AnEmbedPlayer(s.url, ref, Modifier.fillMaxSize()) { v, c ->
+                else -> AnEmbedPlayer(s.url, ref, Modifier.fillMaxSize(), onError = { failover() }) { v, c ->
                     if (v != null && c != null) { custom = v to c; setFull(true) } else if (custom != null) { custom = null; setFull(false) }
                 }
             }
@@ -903,7 +885,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.padding(top = 16.dp)) {
                         Text(a.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(ep.label + (if (ep.title.isNotBlank()) " · " + ep.title else "") + " · " + a.sourceName, color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                        Text(ep.label + (if (ep.title.isNotBlank()) " · " + ep.title else ""), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
                         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AnStepBtn(Icons.Rounded.SkipPrevious, tx("Sebelumnya"), idx > 0, Modifier.weight(1f)) { go(idx - 1) }
                             AnStepBtn(Icons.Rounded.SkipNext, tx("Berikutnya"), idx < eps.lastIndex, Modifier.weight(1f)) { go(idx + 1) }
@@ -915,9 +897,9 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                     Column(Modifier.padding(top = 14.dp)) {
                         Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(list.size) { i -> MgChip(list[i].label + if (list[i].direct) "" else " ↗", sel == i) { sel = i } }
+                            items(list.size) { i -> MgChip(if (list[i].page) tx("Halaman asli") else "Server ${i + 1}", sel == i) { allFailed = false; sel = i } }
                         }
-                        Text(tx("Kalau satu server nggak mau jalan, coba server lain."), color = Color(0xFF6B7285), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text(tx("Server dipilih otomatis. Kalau macet, ganti manual di sini."), color = Color(0xFF6B7285), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -942,6 +924,24 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.ClipboardManager, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
+        Text(tx(msg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                tx("Coba lagi"), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.pressable(0.95f, onRetry).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 8.dp)
+            )
+            Text(
+                tx("Salin info error"), color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.pressable(0.95f) { clip.setText(androidx.compose.ui.text.AnnotatedString(AnimeHttp.dump())) }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
+            )
         }
     }
 }

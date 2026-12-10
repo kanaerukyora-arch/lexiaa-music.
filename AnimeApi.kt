@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 // =====================================================================================
-//  NONTON ANIME - 4 sumber (Samehadaku, Anoboy, Otakudesu, Kuramanime), di-parse dari HTML.
+//  NONTON ANIME - 16 sumber (lihat AnimeHub.sources), di-parse dari HTML. Video diurai AnimeResolver (AnimeResolver.kt).
 //
 //  CATATAN PENTING
 //  - Tidak ada API resmi. Selector di sini ditulis dari pola tema WordPress yang umum dipakai
@@ -63,8 +64,16 @@ data class AEpisode(val url: String, val num: String, val title: String, val dat
     val label: String get() = if (num.isNotBlank()) "Eps $num" else "Episode"
 }
 
-/** Satu pilihan server. direct = link langsung .m3u8/.mp4 (ExoPlayer); selain itu halaman embed (WebView). */
-data class AStream(val label: String, val url: String, val direct: Boolean, val page: Boolean = false)
+/**
+ * Satu pilihan video. direct = link langsung .m3u8/.mp4 (diputar ExoPlayer di dalam aplikasi);
+ * selain itu masih halaman embed mentah yang HARUS diurai dulu oleh AnimeResolver.
+ * quality: 0 = otomatis/tidak diketahui, selain itu tinggi video (240/360/480/720/1080).
+ * server: nama server (dipakai buat ngelompokin beberapa kualitas milik server yang sama).
+ */
+data class AStream(
+    val label: String, val url: String, val direct: Boolean, val page: Boolean = false,
+    val quality: Int = 0, val referer: String = "", val server: String = "", val hls: Boolean = false
+)
 
 class AnimeBlockedException(msg: String) : IOException(msg)
 
@@ -184,6 +193,11 @@ private object StreamX {
             val src = if (v.startsWith("http")) v else b64(v)?.let { Jsoup.parseBodyFragment(it).selectFirst("iframe[src]")?.attr("src") }
             add(o.text().trim(), src)
         }
+        // AnimeSail: iframe ter-encode base64 di atribut data-em
+        doc.select("option[data-em]").forEach { o ->
+            val src = b64(o.attr("data-em").trim())?.let { Jsoup.parseBodyFragment(it).selectFirst("iframe[src]")?.attr("src") }
+            add(o.text().trim(), src)
+        }
         doc.select("iframe").forEach { f ->
             add(f.attr("title").ifBlank { "" }, f.attr("src").ifBlank { f.attr("data-src") }.ifBlank { f.attr("data-litespeed-src") })
         }
@@ -220,7 +234,7 @@ private object StreamX {
 //  KELAS DASAR SUMBER
 // =====================================================================================
 
-abstract class AnimeSource(val id: String, val name: String, val hosts: List<String>) {
+abstract class AnimeSource(val id: String, val name: String, val hosts: List<String>, val adult: Boolean = false) {
     @Volatile var enabled = true
     val base: String get() = "https://${hosts.first()}"
 
@@ -266,11 +280,11 @@ abstract class AnimeSource(val id: String, val name: String, val hosts: List<Str
 //  THEMESIA / ANIMESTREAM (tema WordPress) - dipakai Samehadaku & Anoboy
 // =====================================================================================
 
-open class ThemesiaSource(id: String, name: String, hosts: List<String>) : AnimeSource(id, name, hosts) {
+open class ThemesiaSource(id: String, name: String, hosts: List<String>, adult: Boolean = false) : AnimeSource(id, name, hosts, adult) {
 
     protected fun parseCards(doc: Document): List<Anime> {
         val out = LinkedHashMap<String, Anime>()
-        for (e in doc.select("article.bs, .listupd .bs, .animposx, .post-show li, .animepost")) {
+        for (e in doc.select("article.bs, .listupd .bs, .bsx, .animposx, .post-show li, .animepost, .listupd article")) {
             val a = e.selectFirst("a[href]") ?: continue
             val url = a.absUrl("href")
             val raw = e.selectFirst(".tt h2, .tt, .data .title h2, .dtla h2, h2.entry-title, h2, h3")?.text().orEmpty()
@@ -316,7 +330,7 @@ open class ThemesiaSource(id: String, name: String, hosts: List<String>) : Anime
 
     override suspend fun episodes(a: Anime): List<AEpisode> {
         val d = series(a)
-        var links = d.select(".eplister ul li a[href], .lstepsiode li a[href], .episodelist li a[href], #daftarepisode li a[href]")
+        var links = d.select(".eplister ul li a[href], .lstepsiode li a[href], .episodelist li a[href], #daftarepisode li a[href], ul.daftar li a[href], .bixbox.bxcl ul li a[href], .list_eps_stream li a[href], .episode-list a[href]")
         if (links.isEmpty()) links = d.select("a[href*=-episode-]")
         val out = LinkedHashMap<String, AEpisode>()
         for (l in links) {
@@ -391,7 +405,38 @@ object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.blog"
         return sortEpisodes(out.values.toList())
     }
 
-    // Server tambahan Otakudesu dimuat lewat ajax ber-nonce; yang dibaca di sini cuma pemutar default di halaman.
+    // Server per kualitas (360p/480p/720p) dimuat lewat ajax ber-nonce. Kode action-nya bisa berubah kalau
+    // tema situs diganti; kalau gagal, yang dipakai tetap pemutar default di halaman episode.
+    private const val ACT_NONCE = "aa1208d27f29ca340c92c66d1926f13f"
+    private const val ACT_PLAYER = "2a3505c93b0035d3f455df82bf976b84"
+
+    override suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
+        val (d, html) = docRaw(ep.url)
+        val out = ArrayList<AStream>()
+        val ajaxUrl = "$base/wp-admin/admin-ajax.php"
+        val nonce = tryOrNull { JSONObject(AnimeHttp.post(ajaxUrl, mapOf("action" to ACT_NONCE), ep.url)).optString("data") }.orEmpty()
+        if (nonce.isNotBlank()) {
+            for (ul in d.select(".mirrorstream ul")) {
+                val q = ul.className().filter { it.isDigit() }.toIntOrNull() ?: 0
+                for (li in ul.select("li a[data-content]").take(4)) {
+                    val meta = tryOrNull { JSONObject(String(Base64.decode(li.attr("data-content"), Base64.DEFAULT))) } ?: continue
+                    val res = tryOrNull {
+                        AnimeHttp.post(
+                            ajaxUrl,
+                            mapOf("id" to meta.optString("id"), "i" to meta.optString("i"), "q" to meta.optString("q"), "nonce" to nonce, "action" to ACT_PLAYER),
+                            ep.url
+                        )
+                    } ?: continue
+                    val frag = tryOrNull { String(Base64.decode(JSONObject(res).optString("data"), Base64.DEFAULT)) } ?: continue
+                    val src = Jsoup.parseBodyFragment(frag).selectFirst("iframe[src]")?.attr("src").orEmpty()
+                    if (src.startsWith("http")) out.add(AStream(li.text().trim() + (if (q > 0) " ${q}p" else ""), src, isDirectUrl(src), quality = q))
+                }
+            }
+        }
+        val fromPage = StreamX.fromDoc(d, html, ep.url)
+        AnimeHttp.note("otakudesu streams ${ep.url}: ajax=${out.size} halaman=${fromPage.size}")
+        return (out + fromPage).distinctBy { it.url }
+    }
 }
 
 // =====================================================================================
@@ -447,11 +492,36 @@ object Kuramanime : AnimeSource("kuramanime", "Kuramanime", listOf("kuramanime.t
 }
 
 // =====================================================================================
+//  SUMBER TAMBAHAN (BELUM DIUJI ke situs aslinya)
+//  Hampir semuanya tema WordPress yang sama (Themesia/AnimeStream/Animepost), jadi dipakai ulang
+//  ThemesiaSource. Kalau domain pindah: ganti `hosts`. Kalau tampilan situsnya beda: benerin kelas itu aja.
+// =====================================================================================
+
+object Alqanime : ThemesiaSource("alqanime", "Alqanime", listOf("alqanime.net"))
+object Anichin : ThemesiaSource("anichin", "Anichin", listOf("anichin.cafe", "anichin.team"))
+object Animasu : ThemesiaSource("animasu", "Animasu", listOf("animasu.cc", "animasu.top"))
+object AnimeSail : ThemesiaSource("animesail", "AnimeSail", listOf("animesail.in", "animesail.com"))
+object Animexin : ThemesiaSource("animexin", "Animexin", listOf("animexin.dev", "animexin.vip"))
+object Donghub : ThemesiaSource("donghub", "Donghub", listOf("donghub.vip"))
+object Dubbindo : ThemesiaSource("dubbindo", "Dubbindo", listOf("dubbindo.site"))
+object Kuronime : ThemesiaSource("kuronime", "Kuronime", listOf("kuronime.biz", "kuronime.sbs"))
+object Nimegami : ThemesiaSource("nimegami", "Nimegami", listOf("nimegami.id"))
+object NontonAnimeID : ThemesiaSource("nontonanimeid", "NontonAnimeID", listOf("nontonanimeid.boats", "s9.nontonanimeid.boats"))
+object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
+
+/** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
+object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true)
+
+// =====================================================================================
 //  HUB: gabung semua sumber
 // =====================================================================================
 
 object AnimeHub {
-    val sources: List<AnimeSource> = listOf(Samehadaku, Anoboy, Otakudesu, Kuramanime)
+    val sources: List<AnimeSource> = listOf(
+        Samehadaku, Anoboy, Otakudesu, Kuramanime,
+        Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
+        Kuronime, Nimegami, NontonAnimeID, Winbu, NekoPoi
+    )
 
     /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */
     val status = mutableStateMapOf<String, String>()
@@ -463,7 +533,9 @@ object AnimeHub {
 
     private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
         try {
-            block().also { if (it.isNotEmpty()) status[s.id] = "ok" else if (warnEmpty) status[s.id] = "error" }
+            val r = withTimeoutOrNull(14_000) { block() }
+            if (r == null) { status[s.id] = "error"; emptyList() }
+            else r.also { if (it.isNotEmpty()) status[s.id] = "ok" else if (warnEmpty) status[s.id] = "error" }
         } catch (e: CancellationException) { throw e }
         catch (e: AnimeBlockedException) { status[s.id] = "blocked"; emptyList() }
         catch (e: Exception) { status[s.id] = "error"; emptyList() }
@@ -490,10 +562,56 @@ object AnimeHub {
 
     suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
     suspend fun episodes(a: Anime): List<AEpisode> = byId(a.source)?.episodes(a) ?: emptyList()
-    /** Urutan coba: link langsung dulu, lalu embed, terakhir halaman aslinya (dibuka di pemutar web) */
+    /**
+     * Video yang BENAR-BENAR bisa diputar ExoPlayer di aplikasi: halaman episode -> daftar server/embed ->
+     * diurai AnimeResolver jadi link langsung (.m3u8/.mp4) lengkap dengan pilihan kualitas.
+     * Tidak ada lagi fallback ke halaman web sumber.
+     */
     suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
-        val found = byId(a.source)?.streams(ep, a) ?: emptyList()
-        return found + AStream("Halaman asli", ep.url, false, page = true)
+        val src = byId(a.source) ?: return emptyList()
+        val raw = src.streams(ep, a)
+        return AnimeResolver.resolve(raw, ep.url)
+    }
+
+    private fun normTitle(t: String) = t.lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+    private fun sameTitle(a: String, b: String): Boolean {
+        val x = normTitle(a); val y = normTitle(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y) return true
+        val (s, l) = if (x.length <= y.length) x to y else y to x
+        return l.contains(s) && s.length >= l.length * 0.75
+    }
+
+    private fun sameEp(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        val x = a.toDoubleOrNull(); val y = b.toDoubleOrNull()
+        return if (x != null && y != null) x == y else a == b
+    }
+
+    private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
+        val hits = s.search(title, 1)
+        val hit = hits.firstOrNull { sameTitle(it.title, title) } ?: return emptyList()
+        val eps = s.episodes(hit)
+        val e = eps.firstOrNull { sameEp(it.num, epNum) } ?: return emptyList()
+        val raw = s.streams(e, hit)
+        return AnimeResolver.resolve(raw, e.url).map { it.copy(server = s.name + " · " + it.server) }
+    }
+
+    /** Sumber asal nggak bisa diputar: cari judul + nomor episode yang sama di sumber lain, 4 sumber sekaligus */
+    suspend fun streamsElsewhere(ep: AEpisode, a: Anime): List<AStream> = coroutineScope {
+        val others = sources.filter { it.enabled && it.id != a.source }
+        for (chunk in others.chunked(4)) {
+            val found = chunk.map { s ->
+                async {
+                    try { withTimeoutOrNull(40_000) { episodeOn(s, a.title, ep.num) } ?: emptyList() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { AnimeHttp.note("cari di ${s.name} gagal: ${e.message}"); emptyList<AStream>() }
+                }
+            }.awaitAll().flatten()
+            if (found.isNotEmpty()) return@coroutineScope found
+        }
+        emptyList()
     }
 }
 
@@ -523,6 +641,10 @@ class AnimeStore private constructor(ctx: Context) {
         if (!on && source == id) chooseSource("")
     }
 
+    /** Kualitas pilihan (0 = otomatis, selain itu 360/480/720/1080). Kalau nggak ada, dipakai yang terdekat. */
+    var quality by mutableIntStateOf(sp.getInt("an_quality", 720)); private set
+    fun chooseQuality(q: Int) { quality = q; sp.edit().putInt("an_quality", q).apply() }
+
     var autoNext by mutableStateOf(sp.getBoolean("an_autonext", true)); private set
     fun chooseAutoNext(b: Boolean) { autoNext = b; sp.edit().putBoolean("an_autonext", b).apply() }
 
@@ -534,7 +656,7 @@ class AnimeStore private constructor(ctx: Context) {
 
     init {
         AnimeHub.sources.forEach { s ->
-            val on = sp.getBoolean("an_en_${s.id}", true)
+            val on = sp.getBoolean("an_en_${s.id}", !s.adult)
             s.enabled = on; enabled[s.id] = on
         }
         load("an_lib", library)

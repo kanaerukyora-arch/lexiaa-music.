@@ -89,6 +89,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -693,23 +694,28 @@ private fun AnWindowEffect(full: Boolean) {
     }
 }
 
-/** Link langsung (.m3u8 / .mp4) lewat ExoPlayer */
+/** Link langsung (.m3u8 / .mp4) lewat ExoPlayer, di dalam aplikasi */
 @OptIn(UnstableApi::class)
 @Composable
 private fun AnDirectPlayer(
-    url: String, referer: String, startMs: Long, modifier: Modifier,
-    onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit
+    s: AStream, fallbackReferer: String, startMs: Long, modifier: Modifier,
+    onPos: (Long) -> Unit, onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit
 ) {
     val ctx = LocalContext.current
+    val url = s.url
+    val referer = s.referer.ifBlank { fallbackReferer }
+    val pos by rememberUpdatedState(onPos)
     val tick by rememberUpdatedState(onTick)
     val ended by rememberUpdatedState(onEnded)
     val full by rememberUpdatedState(onFullscreen)
     val failed by rememberUpdatedState(onError)
     val player = remember(url) {
+        val props: Map<String, String> = if (referer.isBlank()) emptyMap() else mapOf("Referer" to referer)
         val http = DefaultHttpDataSource.Factory().setUserAgent(AnimeHttp.UA)
-            .setDefaultRequestProperties(mapOf("Referer" to referer)).setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(props).setAllowCrossProtocolRedirects(true)
+        val item = MediaItem.Builder().setUri(url).apply { if (s.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build().apply {
-            setMediaItem(MediaItem.fromUri(url)); prepare()
+            setMediaItem(item); prepare()
             if (startMs > 0) seekTo(startMs)
             playWhenReady = true
         }
@@ -732,9 +738,17 @@ private fun AnDirectPlayer(
             player.removeListener(l); player.release()
         }
     }
-    // kalau 20 detik belum siap diputar, anggap server ini mati
-    LaunchedEffect(player) { delay(20_000); if (player.playbackState != Player.STATE_READY) { AnimeHttp.note("timeout url=$url"); failed() } }
-    LaunchedEffect(player) { while (true) { delay(5000); if (player.duration > 0) tick(player.currentPosition, player.duration) } }
+    // kalau 25 detik belum siap diputar, anggap server ini mati
+    LaunchedEffect(player) { delay(25_000); if (player.playbackState != Player.STATE_READY) { AnimeHttp.note("timeout url=$url"); failed() } }
+    // posisi dicatat tiap detik (buat lanjut dari menit yang sama saat ganti kualitas/server), progres disimpan tiap 5 detik
+    LaunchedEffect(player) {
+        var n = 0
+        while (true) {
+            delay(1000); n++
+            if (player.playbackState == Player.STATE_READY) pos(player.currentPosition)
+            if (n % 5 == 0 && player.duration > 0) tick(player.currentPosition, player.duration)
+        }
+    }
     AndroidView(
         factory = { c ->
             PlayerView(c).apply {
@@ -748,46 +762,67 @@ private fun AnDirectPlayer(
     )
 }
 
-/** Halaman embed (iframe dari host pihak ketiga) lewat WebView. Navigasi keluar dari host embed karena klik (iklan) diblokir. */
-@SuppressLint("SetJavaScriptEnabled")
+/** Pilih video dari satu server sesuai kualitas favorit; kalau persis nggak ada, ambil yang terdekat */
+private fun pickQuality(list: List<AStream>, pref: Int): AStream? {
+    if (list.isEmpty()) return null
+    val known = list.filter { it.quality > 0 }
+    if (pref == 0) return list.firstOrNull { it.quality == 0 } ?: pickQuality(list, 720)
+    known.firstOrNull { it.quality == pref }?.let { return it }
+    known.filter { it.quality < pref }.maxByOrNull { it.quality }?.let { return it }
+    known.filter { it.quality > pref }.minByOrNull { it.quality }?.let { return it }
+    return list.first()
+}
+
+private fun qLabel(q: Int) = if (q == 0) "Auto" else "${q}p"
+
+/** Baris pilihan kualitas: Auto, 360p, 480p, 720p (+1080p kalau ada). Yang nggak tersedia di server ini diredupkan. */
 @Composable
-private fun AnEmbedPlayer(url: String, referer: String, modifier: Modifier, onError: () -> Unit, onCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit) {
-    val host = remember(url) { Uri.parse(url).host.orEmpty() }
-    val cb by rememberUpdatedState(onCustomView)
-    val failed by rememberUpdatedState(onError)
-    key(url) {
-        AndroidView(
-            factory = { c ->
-                WebView(c).apply {
-                    setBackgroundColor(Color.Black.toArgb())
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.userAgentString = AnimeHttp.UA
-                    settings.setSupportMultipleWindows(false)
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                            val h = request?.url?.host.orEmpty()
-                            return request != null && request.isForMainFrame && request.hasGesture() && h != host
-                        }
-                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
-                            if (request?.isForMainFrame == true) { AnimeHttp.note("webview error ${error?.errorCode} url=$url"); failed() }
-                        }
-                        override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: android.webkit.WebResourceResponse?) {
-                            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) { AnimeHttp.note("webview http ${errorResponse?.statusCode} url=$url"); failed() }
-                        }
+private fun AnQualityRow(group: List<AStream>, pref: Int, current: AStream?, onPick: (Int) -> Unit) {
+    val have = group.map { it.quality }.toSet()
+    val all = (listOf(0).filter { it in have } + listOf(360, 480, 720) + listOf(1080).filter { it in have } + have.filter { it > 0 && it !in listOf(360, 480, 720, 1080) }).distinct().sorted()
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(all.size) { i ->
+            val q = all[i]
+            val ok = q in have
+            // yang dianggap terpilih: kualitas yang SEDANG diputar
+            val sel = current != null && current.quality == q
+            if (ok) MgChip(qLabel(q), sel) { onPick(q) }
+            else Text(
+                qLabel(q), color = Color.White.copy(alpha = 0.3f), fontSize = 13.sp,
+                modifier = Modifier.mgGlass(CircleShape, 0.04f).padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+/** Dialog server + kualitas (bisa dibuka dari tombol di pojok pemutar, termasuk saat layar penuh) */
+@Composable
+private fun AnPlayerSettings(
+    servers: List<Pair<String, List<AStream>>>, srvIdx: Int, pref: Int, current: AStream?,
+    onServer: (Int) -> Unit, onQuality: (Int) -> Unit, onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 520.dp)
+                .clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
+                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+                .padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tx("Kualitas video"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                MgIcon(Icons.Rounded.Close, 36, onClick = onDismiss)
+            }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
+                servers.getOrNull(srvIdx)?.second?.let { AnQualityRow(it, pref, current, onQuality) }
+                Text(tx("Kalau kualitas yang dipilih nggak ada di server ini, dipakai yang paling dekat."), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (servers.size > 1) {
+                    Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(servers.size) { i -> MgChip(servers[i].first, srvIdx == i) { onServer(i) } }
                     }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) { cb(view, callback) }
-                        override fun onHideCustomView() { cb(null, null) }
-                    }
-                    loadUrl(url, mapOf("Referer" to referer))
                 }
-            },
-            modifier = modifier,
-            onRelease = { it.stopLoading(); it.destroy() }
-        )
+            }
+        }
     }
 }
 
@@ -797,41 +832,59 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     val ep = eps[idx]
     var streams by remember(ep.url) { mutableStateOf<List<AStream>?>(null) }
     var errMsg by remember(ep.url) { mutableStateOf<String?>(null) }
-    var sel by remember(ep.url) { mutableIntStateOf(0) }
+    var srvIdx by remember(ep.url) { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var allFailed by remember(ep.url) { mutableStateOf(false) }
-    var custom by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
+    var searching by remember(ep.url) { mutableStateOf(false) }
+    var elsewhereTried by remember(ep.url) { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    val failed = remember(ep.url) { mutableStateListOf<String>() }
     val ref = refOf(a)
 
     AnWindowEffect(full)
     LaunchedEffect(Unit) { ctrl.player?.pause() } // musik berhenti selama nonton
     DisposableEffect(Unit) { onDispose { setFull(false) } }
-    LaunchedEffect(full) { if (!full) custom?.let { runCatching { it.second.onCustomViewHidden() }; custom = null } }
 
     val resume = remember(ep.url) { st.progressOf(a.id)?.takeIf { it.epUrl == ep.url && it.durMs > 0 && it.posMs < it.durMs * 0.92 }?.posMs ?: 0L }
+    val posRef = remember(ep.url) { longArrayOf(resume) }
 
     LaunchedEffect(ep.url, retry) {
-        streams = null; errMsg = null; sel = 0; allFailed = false
+        streams = null; errMsg = null; srvIdx = 0; allFailed = false; searching = false; elsewhereTried = false; failed.clear()
         try {
             val r = AnimeHub.streams(ep, a)
             streams = r
-            if (r.isEmpty()) errMsg = "Nggak nemu pemutar di halaman episode ini. Coba sumber lain."
+            if (r.isEmpty()) errMsg = "Nggak nemu video yang bisa diputar dari sumber ini."
         } catch (e: CancellationException) { throw e }
-        catch (e: AnimeBlockedException) { streams = emptyList(); errMsg = "Sumber ini diblokir proteksi anti-bot, jadi nggak bisa dibuka dari aplikasi. Coba sumber lain." }
-        catch (e: Exception) { streams = emptyList(); errMsg = "Gagal memuat episode. Coba lagi atau pilih sumber lain." }
+        catch (e: AnimeBlockedException) { streams = emptyList(); errMsg = "Sumber ini diblokir proteksi anti-bot." }
+        catch (e: Exception) { streams = emptyList(); errMsg = "Gagal memuat episode." }
         st.saveProgress(a, ep, resume, 0L)
     }
-    // pemutar embed nggak ngasih posisi: tandai "ditonton" setelah 3 menit
-    LaunchedEffect(ep.url, streams, sel) {
-        val s = streams?.getOrNull(sel)
-        if (s != null && !s.direct) { delay(180_000); st.markWatched(ep.url) }
+
+    // sumber asal nggak bisa diputar di aplikasi -> cari episode yang sama di sumber lain secara otomatis
+    LaunchedEffect(ep.url, allFailed, streams) {
+        val cur = streams
+        val dead = allFailed || (cur != null && cur.isEmpty())
+        if (dead && !elsewhereTried) {
+            elsewhereTried = true; searching = true
+            val r = anTry { AnimeHub.streamsElsewhere(ep, a) }.orEmpty()
+            searching = false
+            if (r.isNotEmpty()) { failed.clear(); allFailed = false; errMsg = null; srvIdx = 0; streams = r }
+            else errMsg = "Nggak ada sumber yang bisa memutar episode ini di aplikasi."
+        }
     }
 
+    val servers = remember(streams) { streams.orEmpty().groupBy { it.server }.toList() }
+    val group = servers.getOrNull(srvIdx)?.second
+    val s = group?.let { pickQuality(it, st.quality) }
+
+    // video "ditonton" kalau udah lewat 90%; ini dihitung di onTick pemutar
     fun go(i: Int) { if (i in eps.indices) idx = i }
     // server yang gagal otomatis diganti server berikutnya; kalau habis, tampilkan pesan
     fun failover() {
-        val n = streams?.size ?: 0
-        if (sel < n - 1) sel += 1 else { allFailed = true; errMsg = "Semua server gagal memutar episode ini." }
+        val cur = servers.getOrNull(srvIdx)?.first
+        if (cur != null && cur !in failed) failed.add(cur)
+        val next = servers.indices.firstOrNull { servers[it].first !in failed }
+        if (next != null) srvIdx = next else { allFailed = true; errMsg = "Semua server gagal memutar episode ini." }
     }
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
 
@@ -840,16 +893,19 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
             Modifier.fillMaxWidth().background(Color.Black)
                 .then(if (full) Modifier.fillMaxHeight() else Modifier.statusBarsPadding().aspectRatio(16f / 9f))
         ) {
-            val s = streams?.getOrNull(sel)
             when {
-                allFailed -> AnWatchError(errMsg, clip, onRetry = { retry++ })
+                searching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
+                    Text(tx("Sumber ini nggak bisa diputar, nyari di sumber lain…"), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                }
                 streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
                 }
-                s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, onRetry = { retry++ })
-                s.direct -> key(s.url) {
+                allFailed || s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, onRetry = { retry++ })
+                else -> key(s.url) {
                     AnDirectPlayer(
-                        s.url, ref, resume, Modifier.fillMaxSize(),
+                        s, ref, posRef[0], Modifier.fillMaxSize(),
+                        onPos = { posRef[0] = it },
                         onTick = { pos, dur ->
                             st.saveProgress(a, ep, pos, dur)
                             if (dur > 0 && pos > dur * 0.9) st.markWatched(ep.url)
@@ -862,17 +918,20 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                         onError = { failover() }
                     )
                 }
-                else -> AnEmbedPlayer(s.url, ref, Modifier.fillMaxSize(), onError = { failover() }) { v, c ->
-                    if (v != null && c != null) { custom = v to c; setFull(true) } else if (custom != null) { custom = null; setFull(false) }
-                }
             }
-            custom?.let { (v, _) -> AndroidView(factory = { v }, modifier = Modifier.fillMaxSize().background(Color.Black)) }
-            // tombol atas: kembali & layar penuh
+            // tombol atas: kembali & kualitas
             if (!full) {
                 Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { MgIcon(Icons.AutoMirrored.Rounded.ArrowBack, 38) { onBack() } }
             }
-            if (streams?.getOrNull(sel)?.direct != true && streams?.getOrNull(sel) != null) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { MgIcon(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, 38) { setFull(!full) } }
+            if (s != null && !allFailed && !searching) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(10.dp).pressable(0.94f) { settingsOpen = true }.mgGlass(CircleShape, 0.12f)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(qLabel(s.quality), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
 
@@ -892,12 +951,17 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                         }
                     }
                 }
-                val list = streams.orEmpty()
-                if (list.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (group != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(top = 14.dp)) {
+                        Text(tx("Kualitas"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+                        AnQualityRow(group, st.quality, s) { st.chooseQuality(it) }
+                    }
+                }
+                if (servers.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.padding(top = 14.dp)) {
                         Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(list.size) { i -> MgChip(if (list[i].page) tx("Halaman asli") else "Server ${i + 1}", sel == i) { allFailed = false; sel = i } }
+                            items(servers.size) { i -> MgChip(servers[i].first, srvIdx == i) { allFailed = false; srvIdx = i } }
                         }
                         Text(tx("Server dipilih otomatis. Kalau macet, ganti manual di sini."), color = Color(0xFF6B7285), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                     }
@@ -926,6 +990,12 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
             }
         }
     }
+    if (settingsOpen) AnPlayerSettings(
+        servers, srvIdx, st.quality, s,
+        onServer = { allFailed = false; srvIdx = it },
+        onQuality = { st.chooseQuality(it) },
+        onDismiss = { settingsOpen = false }
+    )
 }
 
 @Composable

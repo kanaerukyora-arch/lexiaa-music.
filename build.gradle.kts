@@ -69,7 +69,7 @@ android {
         targetSdk = 35
         // versionCode otomatis naik tiap build di GitHub Actions, jadi APK baru selalu bisa menimpa yang lama
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "1.7"
+        versionName = "1.8"
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub
@@ -119,6 +119,7 @@ dependencies {
 
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

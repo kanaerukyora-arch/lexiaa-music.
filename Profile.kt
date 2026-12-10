@@ -59,7 +59,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -78,7 +78,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga)
         }
     }
 }
@@ -86,7 +86,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))
@@ -101,19 +101,25 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
+                    MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Entrance(3) {
+                MenuGroup(
                     MenuItem(Icons.Outlined.History, "Riwayat", null) { nav.page = P_HISTORY },
                     MenuItem(Icons.Outlined.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati") { nav.page = P_GAME }
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Entrance(3) {
+            Entrance(4) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.Mic, "Kenali musik", null) { onMic() },
                     MenuItem(Icons.Outlined.FileDownload, "Import dari Spotify", null) { importing = true }
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Entrance(4) {
+            Entrance(5) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.Settings, "Pengaturan", null) { nav.page = P_SETTINGS },
                     MenuItem(Icons.Outlined.Info, null, null, rawTitle = tx("Tentang") + " Lexiaa Music") { onAbout() }

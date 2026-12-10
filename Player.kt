@@ -50,8 +50,8 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
 
     Row(
         modifier.fillMaxWidth().height(60.dp)
-            .clip(CircleShape).background(Color(0xEE2A2D3A))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .barPanel(CircleShape, Color(0xEE2A2D3A))
+            .then(if (AppTheme.glass) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape))
             .pressable(0.985f) { onOpen() }
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -218,7 +218,7 @@ private fun PlayerChip(text: String, active: Boolean, onClick: () -> Unit) {
         text, color = if (active) Color.White else Muted, fontSize = 14.sp,
         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
         modifier = Modifier.pressable(0.93f, onClick).clip(CircleShape)
-            .background(if (active) Color(0xFF3A4260) else Color(0xFF1B2133))
+            .background(if (active) ChipOn else ChipOff)
             .padding(horizontal = 20.dp, vertical = 9.dp)
     )
 }

@@ -75,7 +75,7 @@ private fun GhostButton(text: String, onClick: () -> Unit) {
 fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { NameField(name) { name = it } },
         confirmButton = { PinkButton(confirm) { onConfirm(name) } },
@@ -86,7 +86,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (Stri
 @Composable
 fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = { Text(message, color = Muted) },
         confirmButton = { PinkButton(confirm, onConfirm) },
@@ -98,7 +98,7 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
 @Composable
 fun NovelClosedDialog(onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(22.dp).aspectRatio(810f / 646f))
@@ -120,7 +120,7 @@ private fun PickRow(song: Song?, title: String, sub: String, checked: Boolean, o
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (song == null) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1F2538)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(IconBg), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Favorite, null, tint = Pink, modifier = Modifier.size(22.dp))
             }
         } else Art(song, Modifier.size(42.dp), RoundedCornerShape(8.dp), 18.dp)
@@ -170,7 +170,7 @@ fun AddToPlaylistDialog(store: Store, ctrl: PlayerController) {
     }
 
     AlertDialog(
-        onDismissRequest = { commit(auto = true); close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = { commit(auto = true); close() }, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = { Text(tx("Tambahin ke…"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
@@ -220,7 +220,7 @@ private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 @Composable
 fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = { Text(tx("Kecepatan putar"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,7 +234,7 @@ fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) 
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.weight(1f).pressable(0.95f) { onPick(v) }
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (sel) Color(0xFF3A4260) else Color(0xFF1B2133))
+                                    .background(if (sel) ChipOn else ChipOff)
                                     .padding(vertical = 12.dp)
                             )
                         }
@@ -285,7 +285,7 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
     }
 
     AlertDialog(
-        onDismissRequest = { close() }, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = { close() }, containerColor = DialogBg, shape = RoundedCornerShape(24.dp),
         title = { Text(tx("Import dari Spotify"), color = Color.White, fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
@@ -314,10 +314,10 @@ fun SpotifyImportDialog(store: Store, onDismiss: () -> Unit) {
                             if (total == 0) "Ngambil daftar lagu dari Spotify…" else "Nyocokin lagu ke YouTube Music… $done/$total",
                             color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp)
                         )
-                        if (total == 0) LinearProgressIndicator(color = Color(0xFF2F6BFF), trackColor = Color(0xFF2A3042), modifier = Modifier.fillMaxWidth())
+                        if (total == 0) LinearProgressIndicator(color = Color(0xFF2F6BFF), trackColor = TrackOff, modifier = Modifier.fillMaxWidth())
                         else LinearProgressIndicator(
                             progress = { done.toFloat() / total }, color = Color(0xFF2F6BFF),
-                            trackColor = Color(0xFF2A3042), modifier = Modifier.fillMaxWidth()
+                            trackColor = TrackOff, modifier = Modifier.fillMaxWidth()
                         )
                         Text(tx("Jangan ditutup dulu ya, bentar lagi kelar."), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                     }

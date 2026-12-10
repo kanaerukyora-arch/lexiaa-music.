@@ -48,12 +48,14 @@ private const val P_ROOT = 0
 private const val P_HISTORY = 1
 private const val P_GAME = 2
 private const val P_SETTINGS = 3
+private const val P_THEME = 4
 
 /** Halaman yang lagi dibuka di tab Profil. Dipegang App supaya tombol back HP bisa mundur satu langkah. */
 class ProfNav {
     var page by mutableIntStateOf(P_ROOT)
     val canBack: Boolean get() = page != P_ROOT
-    fun back() { page = P_ROOT }
+    fun back() { page = if (page == P_THEME) P_SETTINGS else P_ROOT } // dari Tema balik ke Pengaturan
+    fun reset() { page = P_ROOT }
 }
 
 @Composable
@@ -76,6 +78,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
+            P_THEME -> ThemePage(nav)
             else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onNovel)
         }
     }
@@ -87,7 +90,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onNovel: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))
     ) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
@@ -139,7 +142,7 @@ private class MenuItem(
 /** Kartu menu minimalis: ikon garis tipis polos (tanpa warna-warni), judul, panah, pemisah tipis */
 @Composable
 private fun MenuGroup(vararg items: MenuItem) {
-    Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
         items.forEachIndexed { i, m ->
             Row(
                 Modifier.fillMaxWidth().pressable(0.99f) { m.onClick() }.padding(horizontal = 18.dp, vertical = 17.dp),
@@ -159,7 +162,7 @@ private fun MenuGroup(vararg items: MenuItem) {
 
 @Composable
 private fun PageFrame(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onBack() }
@@ -213,7 +216,7 @@ private fun GameModePage(store: Store, nav: ProfNav) {
     PageFrame(tx("Mode Game"), { nav.back() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 20.dp)) {
             Row(
-                Modifier.fillMaxWidth().clip(CardShape).background(Tile).padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().surfaceCard(CardShape).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -230,7 +233,7 @@ private fun GameModePage(store: Store, nav: ProfNav) {
             ) {
                 Column {
                     Spacer(Modifier.height(8.dp))
-                    Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+                    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                         PermRow(tx("Akses pemakaian"), tx("buat deteksi game lu kebuka"), usageOk) {
                             ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
@@ -249,7 +252,7 @@ private fun GameModePage(store: Store, nav: ProfNav) {
                     Spacer(Modifier.height(16.dp))
                     Text(tx("Game yang dipantau"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+                    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                         GameMode.games.forEachIndexed { i, g ->
                             val on = g.name in store.gameSel
                             Row(
@@ -311,6 +314,9 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
     val sp = remember { ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE) }
     PageFrame(tx("Pengaturan"), { nav.back() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            SettingTitle("Tampilan")
+            MenuGroup(MenuItem(Icons.Outlined.Palette, "Tema", if (AppTheme.glass) "Glass" else "Klasik") { nav.page = P_THEME })
+
             SettingTitle("Performa aplikasi")
             Segmented(listOf("Rendah", "Standar", "Tinggi"), store.appMode) { store.chooseAppMode(it) }
             Spacer(Modifier.height(10.dp))
@@ -340,7 +346,7 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
             )
 
             SettingTitle("Bahasa")
-            Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                 Lang.all.forEachIndexed { i, l ->
                     val sel = Lang.code == l.code
                     Row(
@@ -361,16 +367,81 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
     }
 }
 
+// ------------------------------------------------------------------ Tema
+
+@Composable
+private fun ThemePage(nav: ProfNav) {
+    val ctx = LocalContext.current
+    val sp = remember { ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE) }
+    PageFrame(tx("Tema"), { nav.back() }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 20.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ThemeOption(tx("Klasik"), tx("Gelap dengan kartu solid. Tampilan bawaan."), false, AppTheme.id == 0, Modifier.weight(1f)) { AppTheme.choose(sp, 0) }
+                ThemeOption("Glass", tx("Kaca tipis, bersih, minimalis."), true, AppTheme.id == 1, Modifier.weight(1f)) { AppTheme.choose(sp, 1) }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(tx("Tema berlaku di seluruh aplikasi: Beranda, Cari, Koleksi, Profil, dan Tentang."), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(200.dp))
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(title: String, desc: String, glass: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val ring by animateColorAsState(if (selected) Color.White else Color.White.copy(alpha = 0.10f), tween(180), label = "themering")
+    Column(modifier.pressable(0.97f, onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clip(shape)) {
+            ThemePreview(glass, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().border(if (selected) 1.5.dp else 1.dp, ring, shape))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            LexCheck(selected)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(desc, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
+/** Pratinjau mini layar: warnanya ditulis langsung (bukan dari tema aktif) supaya kedua tema selalu kelihatan. */
+@Composable
+private fun ThemePreview(glass: Boolean, modifier: Modifier) {
+    val top = if (glass) Color(0xFF1B2547) else Color(0xFF3B3114)
+    val base = if (glass) Color(0xFF080B12) else Color(0xFF0B0E17)
+    val cardShape = RoundedCornerShape(8.dp)
+    Box(modifier.background(Brush.verticalGradient(0f to top, 0.6f to base, 1f to base))) {
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.width(38.dp).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.85f)))
+            Spacer(Modifier.height(3.dp))
+            repeat(3) {
+                Box(
+                    Modifier.fillMaxWidth().height(26.dp).clip(cardShape)
+                        .background(if (glass) Color(0x14FFFFFF) else Color(0xFF161B2B))
+                        .then(if (glass) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.22f), cardShape) else Modifier)
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.fillMaxWidth().height(18.dp).clip(CircleShape)
+                    .background(if (glass) Color(0xE60E1322) else Color(0xF01A1F2E))
+                    .then(if (glass) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape) else Modifier)
+            )
+        }
+    }
+}
+
 /** Pilihan 3 segmen yang rapi: yang aktif jadi pil terang */
 @Composable
 private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tile).padding(4.dp),
+        Modifier.fillMaxWidth().surfaceCard(RoundedCornerShape(14.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEachIndexed { i, name ->
             val sel = i == selected
-            val bg by animateColorAsState(if (sel) Color(0xFF2E3448) else Color.Transparent, tween(180), label = "seg")
+            val bg by animateColorAsState(if (sel) ActiveBg else Color.Transparent, tween(180), label = "seg")
             Box(
                 Modifier.weight(1f).height(42.dp).pressable(0.97f) { onSelect(i) }.clip(RoundedCornerShape(11.dp)).background(bg),
                 contentAlignment = Alignment.Center

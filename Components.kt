@@ -132,7 +132,7 @@ fun PlayCircle(
 /** Saklar minimalis: trek abu gelap -> biru, bulatan putih geser halus */
 @Composable
 fun LexSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val track by animateColorAsState(if (checked) Color(0xFF2F6BFF) else Color(0xFF2A3042), tween(180), label = "track")
+    val track by animateColorAsState(if (checked) Color(0xFF2F6BFF) else TrackOff, tween(180), label = "track")
     val x by animateDpAsState(if (checked) 21.dp else 3.dp, tween(180), label = "thumb")
     Box(
         Modifier.width(44.dp).height(26.dp).pressable(0.95f) { onChange(!checked) }

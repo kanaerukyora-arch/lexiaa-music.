@@ -41,7 +41,7 @@ class Store private constructor(ctx: Context) {
      *  Pengguna lama: nilai awalnya ikut pilihan lama biar perilakunya nggak berubah. */
     var appMode by mutableIntStateOf(sp.getInt(KEY_APP_PERF, sp.getInt(KEY_AUDIO_MODE, 1)).coerceIn(0, 2)); private set
     fun chooseAppMode(m: Int) { appMode = m; Perf.mode = m; sp.edit().putInt(KEY_APP_PERF, m).apply() }
-    init { Perf.mode = appMode; Lang.load(sp) }
+    init { Perf.mode = appMode; Lang.load(sp); AppTheme.load(sp) }
 
     /** Mode Game: saklar + game yang dipantau */
     var gameMode by mutableStateOf(sp.getBoolean(GameMode.KEY_ON, false)); private set

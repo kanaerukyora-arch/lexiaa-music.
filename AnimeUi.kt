@@ -464,7 +464,7 @@ private fun AnimeHero(list: List<Anime>, onOpen: (Anime) -> Unit) {
 @Composable
 private fun AnHeroCard(a: Anime, index: Int, total: Int, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
-    Box(modifier.fillMaxWidth().height(340.dp).pressable(0.985f, onClick).clip(shape).background(Tile)) {
+    Box(modifier.fillMaxWidth().height(340.dp).pressable(0.985f, onClick).surfaceCard(shape)) {
         if (a.cover != null) {
             AsyncImage(
                 model = anImg(a.cover, refOf(a)), contentDescription = null, contentScale = ContentScale.Crop,

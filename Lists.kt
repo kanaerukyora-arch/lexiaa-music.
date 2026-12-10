@@ -174,7 +174,7 @@ fun SearchScreen(
             keyboardActions = KeyboardActions(onSearch = { submit++ }),
             shape = barShape,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF1A1F2E), unfocusedContainerColor = Color(0xFF1A1F2E),
+                focusedContainerColor = FieldBg, unfocusedContainerColor = FieldBg,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                 focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White
             ),
@@ -225,7 +225,7 @@ fun SearchScreen(
                         row.forEach { (label, query) ->
                             Box(
                                 Modifier.weight(1f).height(76.dp).pressable(0.97f) { q = query }
-                                    .clip(RoundedCornerShape(16.dp)).background(Tile).padding(horizontal = 18.dp),
+                                    .surfaceCard(RoundedCornerShape(16.dp)).padding(horizontal = 18.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { Text(tx(label), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
                         }

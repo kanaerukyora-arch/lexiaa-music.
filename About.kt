@@ -144,7 +144,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(0f to Color(0xFF3B1418), 0.32f to Bg, 1f to Bg)
+            Brush.verticalGradient(0f to TopTintAlt, 0.32f to Bg, 1f to Bg)
         )
     ) {
         Column(
@@ -155,7 +155,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Entrance(0) {
                 Row(Modifier.padding(top = 8.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(40.dp).pressable(0.88f) { onBack() }.clip(CircleShape).background(Color(0xFF262B3A)),
+                        Modifier.size(40.dp).pressable(0.88f) { onBack() }.clip(CircleShape).background(CircleBtn),
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                     Text(tx("Tentang") + " Lexiaa Music", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
@@ -165,7 +165,7 @@ fun AboutScreen(onBack: () -> Unit) {
             // ---- kartu aplikasi ----
             Entrance(1) {
                 Row(
-                    Modifier.fillMaxWidth().clip(CardShape).background(Tile)
+                    Modifier.fillMaxWidth().surfaceCard(CardShape)
                         .border(1.dp, Color.White.copy(alpha = 0.06f), CardShape).padding(horizontal = 18.dp, vertical = 22.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -186,7 +186,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Entrance(2) {
                 Column {
-                    Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+                    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                         AboutRow(
                             title = tx("Cek update"),
                             leading = { Icon(Icons.Rounded.CloudDownload, null, tint = Muted, modifier = Modifier.size(22.dp)) },
@@ -276,7 +276,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 Column {
                     Text(tx("Medsos"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
-                    Column(Modifier.fillMaxWidth().clip(CardShape).background(Tile)) {
+                    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                         AboutRow(
                             title = "Instagram", sub = "@$IG_HANDLE",
                             leading = { SocialBadge { InstagramGlyph() } },
@@ -327,7 +327,7 @@ private fun AboutRow(
 
 @Composable
 private fun SocialBadge(content: @Composable () -> Unit) {
-    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF1F2538)), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.size(36.dp).clip(CircleShape).background(IconBg), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable

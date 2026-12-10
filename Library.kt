@@ -92,7 +92,7 @@ private const val S_PLAYLIST = 3
 
 @Composable
 fun LibraryScreen(ctrl: PlayerController, store: Store, nav: LibNav) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))) {
         AnimatedContent(
             targetState = nav.section,
             transitionSpec = {
@@ -218,7 +218,7 @@ private fun Toolbar(v: LibView) {
         }
         if (v.searching) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Tile)
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).surfaceCard(RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -458,7 +458,7 @@ private fun PlayBar(list: List<Song>, ctrl: PlayerController) {
     Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         PlayCircle(52.dp, Color.White, Color.Black) { ctrl.playList(list, 0) }
         Text(tx("Putar semua"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        PlayCircle(40.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Shuffle) { ctrl.playList(list.shuffled(), 0) }
+        PlayCircle(40.dp, CircleBtn, Color.White, Icons.Rounded.Shuffle) { ctrl.playList(list.shuffled(), 0) }
     }
 }
 
@@ -543,7 +543,7 @@ private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, na
 @Composable
 fun RoundIcon(icon: ImageVector, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).pressable(0.88f, onClick).clip(CircleShape).background(Color(0xFF262B3A)),
+        Modifier.size(40.dp).pressable(0.88f, onClick).clip(CircleShape).background(CircleBtn),
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
 }

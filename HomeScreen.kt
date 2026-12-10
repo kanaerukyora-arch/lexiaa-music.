@@ -34,8 +34,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 
-val Bg = Color(0xFF0B0E17)
-val Tile = Color(0xFF161B2B)
 private val Pad = Modifier.padding(horizontal = 20.dp)
 
 @Composable
@@ -46,7 +44,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(0f to Color(0xFF3B3114), 0.4f to Bg, 1f to Bg)
+            Brush.verticalGradient(0f to TopTint, 0.4f to Bg, 1f to Bg)
         )
     ) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 270.dp)) {
@@ -96,7 +94,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                                 modifier = Modifier
                                     .pressable { mood = i; onMood(HomeData.moodQueries[i]) }
                                     .clip(CircleShape)
-                                    .background(if (sel) Color(0xFF3A4260) else Color(0xFF1B2133))
+                                    .background(if (sel) ChipOn else ChipOff)
                                     .padding(horizontal = 18.dp, vertical = 9.dp)
                             )
                         }
@@ -124,7 +122,7 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(tx("Pilihan buat lu"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { if (data.picks.isNotEmpty()) onPlay(data.picks, 0) }
+                    PlayCircle(40.dp, CircleBtn, Color.White) { if (data.picks.isNotEmpty()) onPlay(data.picks, 0) }
                 }
             }
             item {
@@ -222,7 +220,7 @@ private fun LazyListScope.mixBlock(list: List<Song>, onPlay: (List<Song>, Int) -
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
         ) {
             Text(tx("Mix lagu"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            PlayCircle(40.dp, Color(0xFF262B3A), Color.White) { onPlay(list, 0) }
+            PlayCircle(40.dp, CircleBtn, Color.White) { onPlay(list, 0) }
         }
     }
     item {
@@ -274,7 +272,7 @@ private fun SkeletonGrid() {
 @Composable
 private fun QuickTile(song: Song, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(56.dp).pressable(onClick = onClick).clip(RoundedCornerShape(8.dp)).background(Tile),
+        modifier.height(56.dp).pressable(onClick = onClick).surfaceCard(RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Art(song, Modifier.size(56.dp), RoundedCornerShape(0.dp))
@@ -345,7 +343,7 @@ fun StreakCard(store: Store, modifier: Modifier = Pad) {
     }
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(Tile)
+        modifier.fillMaxWidth().surfaceCard(shape)
             .then(if (lit) Modifier.border(BorderStroke(1.dp, Color(0x663D8BFF)), shape) else Modifier)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically

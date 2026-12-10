@@ -61,8 +61,7 @@ val NavItems = listOf(
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(33.dp))
-            .background(Color(0xF01A1F2E)).padding(horizontal = 6.dp),
+        Modifier.fillMaxWidth().height(66.dp).barPanel(RoundedCornerShape(33.dp), Color(0xF01A1F2E)).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavItems.forEachIndexed { i, n ->
@@ -81,7 +80,7 @@ private fun BarItem(icon: ImageVector, label: String, active: Boolean, modifier:
     ) {
         Box(
             Modifier.clip(RoundedCornerShape(16.dp))
-                .background(if (active) Color(0xFF2E3448) else Color.Transparent)
+                .background(if (active) ActiveBg else Color.Transparent)
                 .padding(horizontal = 14.dp, vertical = 3.dp)
         ) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
         Text(label, color = tint, fontSize = 11.sp, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)

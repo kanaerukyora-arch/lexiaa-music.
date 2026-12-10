@@ -64,12 +64,12 @@ fun BoxScope.SideRail(selected: Int, onSelect: (Int) -> Unit) {
     ) {
         Spacer(Modifier.width(12.dp))
         Column(
-            Modifier.width(52.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xF01A1F2E)).padding(vertical = 8.dp),
+            Modifier.width(52.dp).barPanel(RoundedCornerShape(26.dp), Color(0xF01A1F2E)).padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             NavItems.forEachIndexed { i, n ->
-                val bg by animateColorAsState(if (i == selected) Color(0xFF2E3448) else Color.Transparent, label = "navbg")
+                val bg by animateColorAsState(if (i == selected) ActiveBg else Color.Transparent, label = "navbg")
                 Box(
                     Modifier.size(44.dp).pressable(0.85f) { onSelect(i); settle(false) }.clip(CircleShape).background(bg),
                     contentAlignment = Alignment.Center

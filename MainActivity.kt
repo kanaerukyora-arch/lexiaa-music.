@@ -114,7 +114,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     fun go(i: Int) {
         stack.clear()
         if (i == tab) libNav.reset() // ketuk tab Koleksi lagi = balik ke halaman utamanya
-        profNav.back()               // Profil selalu mulai dari halaman awal (bukan nyangkut di Pengaturan/Riwayat)
+        profNav.reset()              // Profil selalu mulai dari halaman awal (bukan nyangkut di Pengaturan/Riwayat)
         tab = i
     }
 
@@ -155,8 +155,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Search) { go(1) }
-                PlayCircle(48.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Mic) { onMic() }
+                PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Search) { go(1) }
+                PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Mic) { onMic() }
             }
             MiniPlayer(ctrl, store, onOpen = { showPlayer = true })
             BottomBar(tab) { go(it) }

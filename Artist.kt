@@ -209,7 +209,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
             // Header: foto gede + nama
             item {
                 Box(Modifier.fillMaxWidth().height(400.dp)) {
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3B3114), Bg))))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(TopTint, Bg))))
                     if (img != null) {
                         AsyncImage(model = img, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
@@ -242,7 +242,7 @@ fun ArtistScreen(name: String, ctrl: PlayerController, store: Store, onBack: () 
                         ) {
                             Text(if (following) tx("Diikuti") else tx("Ikuti"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        PlayCircle(44.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Shuffle) {
+                        PlayCircle(44.dp, CircleBtn, Color.White, Icons.Rounded.Shuffle) {
                             if (!songs.isNullOrEmpty()) ctrl.playList(songs.shuffled(), 0)
                         }
                         PlayCircle(44.dp, Color.White, Color.Black, Icons.Rounded.PlayArrow) {
@@ -338,7 +338,7 @@ fun AlbumScreen(album: AlbumInfo, ctrl: PlayerController, store: Store, onBack: 
         tracks = withContext(Dispatchers.IO) { runCatching { Yt.albumTracks(album.url, album.thumb) }.getOrDefault(emptyList()) }
     }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.4f to Bg, 1f to Bg)).blockTouches()) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.4f to Bg, 1f to Bg)).blockTouches()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 270.dp)) {
             item {
                 Column(PadH.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -363,9 +363,9 @@ fun AlbumScreen(album: AlbumInfo, ctrl: PlayerController, store: Store, onBack: 
                         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
                         val saved = store.isAlbumSaved(album.url)
-                        PlayCircle(44.dp, if (saved) Color(0xFF2F6BFF) else Color(0xFF262B3A), Color.White,
+                        PlayCircle(44.dp, if (saved) Color(0xFF2F6BFF) else CircleBtn, Color.White,
                             if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder) { store.toggleAlbum(album) }
-                        PlayCircle(44.dp, Color(0xFF262B3A), Color.White, Icons.Rounded.Shuffle) {
+                        PlayCircle(44.dp, CircleBtn, Color.White, Icons.Rounded.Shuffle) {
                             tracks?.takeIf { it.isNotEmpty() }?.let { ctrl.playList(it.shuffled(), 0) }
                         }
                         PlayCircle(56.dp, Color.White, Color.Black, Icons.Rounded.PlayArrow) {

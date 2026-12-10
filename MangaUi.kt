@@ -485,7 +485,7 @@ private fun MangaHero(list: List<Manga>, ms: MangaStore, onOpen: (Manga) -> Unit
 @Composable
 private fun HeroCard(m: Manga, index: Int, total: Int, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
-    Box(modifier.fillMaxWidth().height(340.dp).pressable(0.985f, onClick).clip(shape).background(Tile)) {
+    Box(modifier.fillMaxWidth().height(340.dp).pressable(0.985f, onClick).surfaceCard(shape)) {
         if (m.cover != null) {
             AsyncImage(
                 model = mgImg(m.cover), contentDescription = null, contentScale = ContentScale.Crop,

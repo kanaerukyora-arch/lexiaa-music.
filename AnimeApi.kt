@@ -161,17 +161,32 @@ private fun Element.coverUrl(): String? {
     return null
 }
 
-private fun cleanTitle(t: String): String = t
+private fun cleanTitle(t: String): String = collapseDoubled(t
     .replace(Regex("(?i)\\s*(subtitle indonesia|sub indo)\\s*$"), "")
     .replace(Regex("(?i)\\s+(episode|eps?)\\.?\\s*\\d+.*$"), "")
-    .replace(Regex("\\s+"), " ").trim()
+    .replace(Regex("\\s+"), " ").trim())
+
+/** "Tempal: Item no Chikara Tempal: Item no Chikara" -> "Tempal: Item no Chikara" (teks judul kebaca dua kali dari kartu) */
+private fun collapseDoubled(t: String): String {
+    val w = t.split(" ").filter { it.isNotBlank() }
+    if (w.size >= 2 && w.size % 2 == 0) {
+        val h = w.size / 2
+        if (w.subList(0, h).map { it.lowercase() } == w.subList(h, w.size).map { it.lowercase() }) return w.subList(0, h).joinToString(" ")
+    }
+    return t
+}
 
 private fun animeKey(src: String, title: String) =
     src + ":" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
 /** Kunci judul buat nyamain anime yang sama di banyak sumber ("Judul X Sub Indo" == "judul x") */
-fun titleKey(t: String): String = t.lowercase()
+fun titleKey(t: String): String = collapseDoubled(t).lowercase()
     .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
+    .replace(Regex("\\b(\\d+)(st|nd|rd|th)\\s+season\\b"), "$1")
+    .replace(Regex("\\bseason\\s*(\\d+)\\b"), "$1")
+    .replace(Regex("\\bs(\\d{1,2})\\b"), "$1")
+    .replace(Regex("\\bpart\\s*(\\d+)\\b"), "$1")
+    .replace(Regex("\\bvi\\b"), "6").replace(Regex("\\biv\\b"), "4").replace(Regex("\\biii\\b"), "3").replace(Regex("\\bii\\b"), "2")
     .replace(Regex("(?i)\\b(subtitle indonesia|sub indonesia|sub indo|batch|bd|tv|season|musim|part|cour)\\b"), " ")
     .replace(Regex("(?i)\\b(\\d+)(st|nd|rd|th)\\b"), "$1")
     .replace(Regex("[^a-z0-9]+"), "")
@@ -594,6 +609,93 @@ object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
 // Ditambah atas permintaan user. BELUM diuji: struktur situsnya belum pernah dilihat, pakai parser tema umum + cadangan generik.
 object Sakunime : ThemesiaSource("sakunime", "Sakunime", listOf("sakunime.com"))
 
+/**
+ * ARNIME (arnime.my.id): situs Next.js buatan sendiri, BUKAN tema WordPress. Daftar/detail/episode ada di HTML server:
+ *   /terbaru, /anime/{id}, /watch/{id}?ep={n}, /search?genre=Drama
+ * Player-nya dimuat sisi klien (situs minta login buat nonton tanpa iklan), jadi video belum tentu kebaca. Belum diuji di HP.
+ */
+object Arnime : AnimeSource("arnime", "Arnime", listOf("arnime.my.id")) {
+    private val statusRe = Regex("(?i)\\b(ONGOING|COMPLETED|FINISHED|WAITING|SERIES|MOVIE|ONA|OVA)\\b")
+
+    private fun coverOf(e: Element): String? {
+        val img = e.selectFirst("img") ?: return null
+        for (k in listOf("data-src", "src")) {
+            val v = img.absUrl(k)
+            if (v.isBlank() || v.startsWith("data:")) continue
+            // gambar lewat pengoptimal Next: /_next/image?url=<asli>
+            if (v.contains("/_next/image")) {
+                val q = v.substringAfter("url=", "").substringBefore('&')
+                if (q.isNotBlank()) return runCatching { java.net.URLDecoder.decode(q, "UTF-8") }.getOrNull()
+            }
+            return v
+        }
+        return null
+    }
+
+    private fun parse(d: Document): List<Anime> {
+        val out = LinkedHashMap<String, Anime>()
+        for (a in d.select("a[href*=/anime/]")) {
+            val url = a.absUrl("href")
+            if (!Regex("/anime/[^/?#]+$").containsMatchIn(url.substringBefore('?').substringBefore('#'))) continue
+            val raw = a.selectFirst("h3, h2, h4, [class*=title]")?.text().orEmpty()
+                .ifBlank { a.selectFirst("img")?.attr("alt").orEmpty() }
+                .ifBlank { a.text().replace(statusRe, " ").replace(Regex("\\b\\d\\.\\d\\b"), " ").trim() }
+            val c = card("arnime", raw, url, coverOf(a)) ?: continue
+            out.putIfAbsent(c.id, c)
+        }
+        return out.values.toList()
+    }
+
+    private fun pg(path: String, page: Int) = if (page <= 1) path else path + (if (path.contains('?')) "&" else "?") + "page=$page"
+
+    override suspend fun latest(page: Int): List<Anime> {
+        for (p in listOf("/terbaru", "/anime")) {
+            val r = tryOrNull { parse(doc(pg(p, page))) }.orEmpty()
+            if (r.isNotEmpty()) return r
+        }
+        return emptyList()
+    }
+
+    override suspend fun search(q: String, page: Int): List<Anime> {
+        val e = java.net.URLEncoder.encode(q, "UTF-8")
+        for (p in listOf("/search?q=$e", "/search?query=$e", "/search?keyword=$e", "/anime?search=$e")) {
+            val r = tryOrNull { parse(doc(pg(p, page))) }.orEmpty()
+            if (r.isNotEmpty()) return r
+        }
+        return emptyList()
+    }
+
+    override suspend fun genre(slug: String, page: Int): List<Anime> {
+        val label = AnimeGenres.list.firstOrNull { it.first == slug }?.second ?: slug.split('-').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        return parse(doc(pg("/search?genre=" + java.net.URLEncoder.encode(label, "UTF-8"), page)))
+    }
+
+    override suspend fun detail(a: Anime): Anime {
+        val d = doc(a.url)
+        val desc = d.selectFirst("meta[name=description]")?.attr("content").orEmpty()
+        val tags = d.select("a[href*=genre=]").map { it.text().trim() }.filter { it.isNotBlank() }.distinct()
+        val cover = d.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
+        val st = statusRe.find(d.body().text())?.value.orEmpty()
+        return a.copy(desc = desc.ifBlank { a.desc }, tags = tags.ifEmpty { a.tags }, cover = a.cover ?: cover, status = st.ifBlank { a.status })
+    }
+
+    override suspend fun episodes(a: Anime): List<AEpisode> {
+        val id = a.url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+        val out = LinkedHashMap<String, AEpisode>()
+        // halaman nonton biasanya lebih lengkap daftar episodenya daripada halaman detail
+        for (u in listOf("/watch/$id?ep=1", a.url)) {
+            val d = tryOrNull { doc(u) } ?: continue
+            for (l in d.select("a[href*=/watch/][href*=ep=]")) {
+                val href = l.absUrl("href")
+                val n = Regex("[?&]ep=([^&#]+)").find(href)?.groupValues?.get(1).orEmpty()
+                if (n.isBlank() || href in out) continue
+                out[href] = AEpisode(href, n, "Episode $n", "")
+            }
+        }
+        return out.values.sortedBy { it.num.toDoubleOrNull() ?: 9999.0 }
+    }
+}
+
 /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
 object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true) {
     // Situs ini bukan tema Themesia: tiap postingan = satu episode. Dicoba beberapa halaman daftar + parser generik.
@@ -635,7 +737,7 @@ object AnimeHub {
     val sources: List<AnimeSource> = listOf(
         Samehadaku, Anoboy, Otakudesu, Kuramanime,
         Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
-        Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, NekoPoi
+        Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, Arnime, NekoPoi
     )
 
     /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */

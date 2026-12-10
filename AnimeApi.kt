@@ -591,6 +591,8 @@ object Kuronime : ThemesiaSource("kuronime", "Kuronime", listOf("kuronime.biz", 
 object Nimegami : ThemesiaSource("nimegami", "Nimegami", listOf("nimegami.id"))
 object NontonAnimeID : ThemesiaSource("nontonanimeid", "NontonAnimeID", listOf("nontonanimeid.boats", "s9.nontonanimeid.boats"))
 object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
+// Ditambah atas permintaan user. BELUM diuji: struktur situsnya belum pernah dilihat, pakai parser tema umum + cadangan generik.
+object Sakunime : ThemesiaSource("sakunime", "Sakunime", listOf("sakunime.com"))
 
 /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
 object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true) {
@@ -633,7 +635,7 @@ object AnimeHub {
     val sources: List<AnimeSource> = listOf(
         Samehadaku, Anoboy, Otakudesu, Kuramanime,
         Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
-        Kuronime, Nimegami, NontonAnimeID, Winbu, NekoPoi
+        Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, NekoPoi
     )
 
     /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */

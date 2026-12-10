@@ -1,5 +1,5 @@
 --- /tmp/orig/lexiaa-music.-main/AnimeApi.kt	2026-12-10 05:36:48.000000000 +0000
-+++ AnimeApi.kt	2026-12-10 06:34:57.722138759 +0000
++++ AnimeApi.kt	2026-12-10 06:40:06.552238439 +0000
 @@ -55,12 +55,13 @@
      val tags: List<String> = emptyList(),
      val status: String = "",
@@ -125,8 +125,12 @@
      override suspend fun detail(a: Anime): Anime {
          val d = doc(a.url)
          val tags = d.select(".anime__details__widget a[href*=genre], a[href*=/properties/genre]").map { it.text().trim().trimEnd(',') }.filter { it.isNotBlank() }.distinct()
-@@ -525,7 +593,37 @@
+@@ -523,9 +591,41 @@
+ object Nimegami : ThemesiaSource("nimegami", "Nimegami", listOf("nimegami.id"))
+ object NontonAnimeID : ThemesiaSource("nontonanimeid", "NontonAnimeID", listOf("nontonanimeid.boats", "s9.nontonanimeid.boats"))
  object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
++// Ditambah atas permintaan user. BELUM diuji: struktur situsnya belum pernah dilihat, pakai parser tema umum + cadangan generik.
++object Sakunime : ThemesiaSource("sakunime", "Sakunime", listOf("sakunime.com"))
  
  /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
 -object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true)
@@ -164,7 +168,16 @@
  
  // =====================================================================================
  //  HUB: gabung semua sumber
-@@ -543,8 +641,9 @@
+@@ -535,7 +635,7 @@
+     val sources: List<AnimeSource> = listOf(
+         Samehadaku, Anoboy, Otakudesu, Kuramanime,
+         Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
+-        Kuronime, Nimegami, NontonAnimeID, Winbu, NekoPoi
++        Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, NekoPoi
+     )
+ 
+     /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */
+@@ -543,8 +643,9 @@
  
      fun byId(id: String): AnimeSource? = sources.firstOrNull { it.id == id }
  
@@ -175,7 +188,7 @@
  
      private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
          try {
-@@ -563,7 +662,30 @@
+@@ -563,7 +664,30 @@
          return out
      }
  
@@ -207,7 +220,7 @@
  
      suspend fun latest(only: String?, page: Int): List<Anime> = coroutineScope {
          val lists = pick(only).map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-@@ -575,15 +697,42 @@
+@@ -575,15 +699,42 @@
          dedupe(interleave(lists))
      }
  
@@ -252,7 +265,7 @@
          val raw = src.streams(ep, a)
          return AnimeResolver.resolve(raw, ep.url)
      }
-@@ -613,6 +762,17 @@
+@@ -613,6 +764,17 @@
          return if (x != null && y != null) x == y else a == b
      }
  
@@ -270,7 +283,7 @@
      private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
          // judul panjang sering nggak ketemu di pencarian situs lain: coba judul penuh, lalu 4 kata pertama
          val queries = listOf(title, title.split(Regex("[\\s,:]+")).take(4).joinToString(" ")).distinct()
-@@ -621,33 +781,46 @@
+@@ -621,33 +783,46 @@
          for (q in queries) {
              val hits = tryOrNull { s.search(q, 1) }.orEmpty()
              seen += hits.size
@@ -338,7 +351,7 @@
      }
  }
  
-@@ -681,6 +854,13 @@
+@@ -681,6 +856,13 @@
      var quality by mutableIntStateOf(sp.getInt("an_quality", 720)); private set
      fun chooseQuality(q: Int) { quality = q; sp.edit().putInt("an_quality", q).apply() }
  

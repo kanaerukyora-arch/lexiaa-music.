@@ -20,10 +20,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
       - name: Copy APK
-        run: cp ../musikku-build/outputs/apk/debug/*.apk lexiaa-music.apk
+        run: cp ../musikku-build/outputs/apk/release/*.apk lexiaa-music.apk
       - uses: actions/upload-artifact@v4
         with:
           name: lexiaa-music

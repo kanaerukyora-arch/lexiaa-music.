@@ -131,6 +131,8 @@ dependencies {
     implementation("androidx.media3:media3-session:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")
     implementation("androidx.media3:media3-database:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1") // nonton anime: stream .m3u8
+    implementation("androidx.media3:media3-ui:1.4.1")            // nonton anime: PlayerView + kontrol
 
     // Cover lagu
     implementation("io.coil-kt:coil-compose:2.7.0")

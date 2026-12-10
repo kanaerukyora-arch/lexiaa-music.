@@ -59,7 +59,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -78,7 +78,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime)
         }
     }
 }
@@ -86,7 +86,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))
@@ -101,7 +101,8 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
-                    MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() }
+                    MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
+                    MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "Samehadaku · Anoboy · Otakudesu · Kuramanime") { onAnime() }
                 )
             }
             Spacer(Modifier.height(14.dp))

@@ -97,6 +97,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showPlayer by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
+    var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
     var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
     val appCtx = LocalContext.current
     // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
@@ -127,7 +128,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -170,6 +171,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             MangaApp(onClose = { showManga = false })
         }
 
+        // Nonton Anime: layar penuh di atas semuanya (musik dijeda saat video diputar)
+        AnimatedVisibility(showAnime, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            AnimeApp(ctrl, onClose = { showAnime = false })
+        }
+
         if (splash) SplashOverlay { splash = false }
     }
     }
@@ -177,7 +183,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     AddToPlaylistDialog(store, ctrl)
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu

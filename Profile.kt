@@ -102,7 +102,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
-                    MenuItem(Icons.Outlined.MenuBook, "Light Novel", "SakuraNovel · MGNovel · Reader internal") { onNovel() },
+                    MenuItem(Icons.Outlined.MenuBook, "Light Novel", "SakuraNovel · MeioNovel · Reader internal") { onNovel() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() }
                 )
             }

@@ -50,6 +50,7 @@ private sealed class NovelPage {
 fun NovelApp(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NovelStore.get(context) }
+    remember { NovelScraper.init(context) }
     var source by remember { mutableStateOf(NovelSource.SAKURA) }
     var page by remember { mutableStateOf<NovelPage>(NovelPage.Home) }
     var query by remember { mutableStateOf("") }
@@ -58,6 +59,10 @@ fun NovelApp(onClose: () -> Unit) {
     var selected by remember { mutableStateOf<NovelItem?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var catalogPage by remember { mutableIntStateOf(1) }
+    var canMore by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var skipReload by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf<NovelText?>(null) }
     var fontSize by remember { mutableFloatStateOf(18f) }
     var darkReader by remember { mutableStateOf(true) }
@@ -65,10 +70,33 @@ fun NovelApp(onClose: () -> Unit) {
 
     fun loadCatalog(search: String = query) {
         scope.launch {
-            loading = true; error = ""
-            try { items = if (search.isBlank()) NovelScraper.latest(source) else NovelScraper.search(source, search) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Gagal memuat katalog" }
-            finally { loading = false }
+            loading = true; error = ""; catalogPage = 1; canMore = false
+            val order = listOf(source) + NovelSource.values().filter { it != source }
+            var lastErr = ""
+            var done = false
+            for (s in order) {
+                try {
+                    val r = if (search.isBlank()) NovelScraper.latest(s) else NovelScraper.search(s, search)
+                    if (r.isNotEmpty()) { items = r; canMore = r.size >= 10; if (s != source) { skipReload = true; source = s }; done = true; break }
+                    lastErr = "Tidak ada hasil di ${s.label}"
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { lastErr = "${s.label}: ${e.message ?: "gagal memuat"}" }
+            }
+            if (!done) { items = emptyList(); error = lastErr.ifBlank { "Gagal memuat katalog" } }
+            loading = false
+        }
+    }
+    fun loadMore() {
+        if (loadingMore) return
+        scope.launch {
+            loadingMore = true
+            try {
+                val next = catalogPage + 1
+                val r = if (query.isBlank()) NovelScraper.latest(source, next) else NovelScraper.search(source, query, next)
+                val known = items.map { it.url }.toSet()
+                val fresh = r.filter { it.url !in known }
+                if (fresh.isEmpty()) canMore = false else { items = items + fresh; catalogPage = next }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { canMore = false }
+            finally { loadingMore = false }
         }
     }
     fun openNovel(n: NovelItem) {
@@ -90,7 +118,7 @@ fun NovelApp(onClose: () -> Unit) {
     }
     fun back() { page = when (val p = page) { is NovelPage.Reader -> NovelPage.Detail(p.item); is NovelPage.Detail -> NovelPage.Home; NovelPage.Home -> { onClose(); NovelPage.Home } } }
     BackHandler { back() }
-    LaunchedEffect(source) { if (page == NovelPage.Home) loadCatalog("") }
+    LaunchedEffect(source) { if (skipReload) skipReload = false else if (page == NovelPage.Home) loadCatalog() }
 
     Column(Modifier.fillMaxSize().background(NvBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -122,10 +150,21 @@ fun NovelApp(onClose: () -> Unit) {
                         }
                         when {
                             loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF9AB7FF)) }
-                            error.isNotBlank() -> Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) { Text(error, color = NvMuted) }
+                            error.isNotBlank() -> Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(error, color = NvMuted, fontSize = 13.sp)
+                                    Text("COBA LAGI", color = Color(0xFF9AB7FF), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp).clip(RoundedCornerShape(10.dp)).background(NvCard).clickable { loadCatalog() }.padding(horizontal = 18.dp, vertical = 10.dp))
+                                }
+                            }
                             items.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Belum ada hasil. Coba cari judul lain.", color = NvMuted) }
                             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 items(items, key = { it.id }) { n -> NovelCard(n, store.isSaved(n)) { openNovel(n) } }
+                                if (canMore) item {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        if (loadingMore) CircularProgressIndicator(color = Color(0xFF9AB7FF))
+                                        else Text("MUAT LEBIH BANYAK", color = Color(0xFF9AB7FF), fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(NvCard).clickable { loadMore() }.padding(horizontal = 18.dp, vertical = 10.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -153,7 +192,7 @@ fun NovelApp(onClose: () -> Unit) {
                             items(chapters.size) { i ->
                                 val c = chapters[i]
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(NvCard).clickable { openChapter(n, chapters, i) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) { Text(c.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium); if (c.date.isNotBlank()) Text(c.date, color = NvMuted, fontSize = 10.sp) }
+                                    Column(Modifier.weight(1f)) { Text(if (c.locked) "🔒 ${c.title}" else c.title, color = if (c.locked) NvMuted else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium); if (c.date.isNotBlank()) Text(c.date, color = NvMuted, fontSize = 10.sp) }
                                     Text("BACA  ›", color = Color(0xFF9AB7FF), fontSize = 11.sp)
                                 }
                             }
@@ -188,7 +227,7 @@ fun NovelApp(onClose: () -> Unit) {
     }
 }
 
-private fun sourceFor(n: NovelItem) = if (n.source.equals("mg", true)) NovelSource.MG else NovelSource.SAKURA
+private fun sourceFor(n: NovelItem) = NovelSource.values().firstOrNull { it.name.equals(n.source, true) } ?: if (n.source.equals("mg", true)) NovelSource.MEIO else NovelSource.SAKURA
 
 @Composable
 private fun NovelCard(n: NovelItem, saved: Boolean, onClick: () -> Unit) {
@@ -197,7 +236,7 @@ private fun NovelCard(n: NovelItem, saved: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (n.source == "mg") "MGNovel" else "SakuraNovel", color = Color(0xFF9AB7FF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(sourceFor(n).label, color = Color(0xFF9AB7FF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
             if (n.synopsis.isNotBlank()) Text(n.synopsis, color = NvMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
         }
         Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, tint = NvMuted, modifier = Modifier.padding(start = 8.dp).size(18.dp))

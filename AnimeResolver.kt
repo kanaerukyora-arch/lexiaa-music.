@@ -24,7 +24,7 @@ private inline fun <T> rTry(block: () -> T): T? =
 
 private val qualityRe = Regex("(?<![0-9A-Za-z])(1080|720|480|360|240)p?(?![0-9A-Za-z])")
 private val mediaRe = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)|master\\.txt")
-private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
+private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?![A-Za-z0-9_.\-/])(?:\?[^\s"'<>\\]*)?""")
 private val objRe = Regex("""\{[^{}]{1,700}\}""")
 private val fileKey = Regex("""(?:file|src|url|source)["']?\s*:\s*["']([^"']+)["']""")
 private val qualKey = Regex("""(?:label|res|quality|size|height)["']?\s*:\s*["']?(\d{3,4})""")
@@ -105,7 +105,7 @@ object AnimeResolver {
         val ref = c.referer.ifBlank { pageRef }
         val server = serverNameOf(c.label, url)
         val baseQ = if (c.quality > 0) c.quality else qualityOfText(c.label)
-        if (mediaRe.containsMatchIn(url)) return direct(url, ref, server, baseQ)
+        if (mediaRe.containsMatchIn(url)) return direct(url, ref, server, baseQ, depth)
 
         val host = rTry { URI(url).host }.orEmpty().lowercase()
         if (host.endsWith("pixeldrain.com") || host.endsWith("pixeldrain.net")) {
@@ -119,7 +119,7 @@ object AnimeResolver {
         }
 
         val html = AnimeHttp.get(url, ref)
-        if (html.contains("VIDEO_CONFIG")) {
+        if (html.contains("VIDEO_CONFIG") || html.contains("googlevideo")) {
             val b = blogger(html, server)
             if (b.isNotEmpty()) return b
         }
@@ -127,7 +127,7 @@ object AnimeResolver {
         if (found.isNotEmpty()) {
             val embedRef = hostOrigin(url)
             val out = ArrayList<AStream>()
-            for (f in found) out.addAll(direct(f.url, embedRef, server, if (f.quality > 0) f.quality else baseQ))
+            for (f in found) out.addAll(direct(f.url, embedRef, server, if (f.quality > 0) f.quality else baseQ, depth + 1))
             return out
         }
         // iframe di dalam iframe
@@ -142,9 +142,17 @@ object AnimeResolver {
     }
 
     /** Link langsung. Kalau .m3u8 master, pecah per resolusi supaya bisa dipilih 360p/480p/720p */
-    private suspend fun direct(url: String, ref: String, server: String, q0: Int): List<AStream> {
+    private suspend fun direct(url: String, ref: String, server: String, q0: Int, depth: Int = 0): List<AStream> {
         val q = if (q0 > 0) q0 else qualityOfText(url.substringBefore('?').substringAfterLast('/'))
-        if (!isHls(url)) return listOf(AStream(server, url, true, quality = q, referer = ref, server = server))
+        if (!isHls(url)) {
+            // URL berakhiran .mp4 belum tentu video (mis. halaman file-host). Cek content-type-nya dulu.
+            val pr = rTry { AnimeHttp.probe(url, ref) }
+            if (pr != null) {
+                if (pr.first.startsWith("error:")) return emptyList()
+                if (pr.first.contains("html") || pr.first.contains("text")) return fromPage(pr.second, url, server, q, depth)
+            }
+            return listOf(AStream(server, url, true, quality = q, referer = ref, server = server))
+        }
         val single = AStream(server, url, true, quality = q, referer = ref, server = server, hls = true)
         val body = rTry { AnimeHttp.get(url, ref) }
         if (body == null || !body.contains("#EXT-X-STREAM-INF")) return listOf(single)
@@ -164,15 +172,40 @@ object AnimeResolver {
         return out
     }
 
+    /** Halaman (bukan video) yang nyamar jadi link .mp4: cari link video asli di dalamnya */
+    private suspend fun fromPage(html: String, pageUrl: String, server: String, q: Int, depth: Int): List<AStream> {
+        if (depth > 2 || html.isBlank()) return emptyList()
+        val out = ArrayList<AStream>()
+        for (f in extract(html, pageUrl)) {
+            if (f.url == pageUrl) continue
+            out.addAll(direct(f.url, hostOrigin(pageUrl), server, if (f.quality > 0) f.quality else q, depth + 1))
+        }
+        return out
+    }
+
     /** Blogger: VIDEO_CONFIG berisi play_url per format (itag 18 = 360p, 22 = 720p, dst) */
     private fun blogger(html: String, server: String): List<AStream> {
         val t = html.replace("\\u003d", "=").replace("\\u0026", "&").replace("\\/", "/")
         val re = Regex("\"play_url\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\"format_id\"\\s*:\\s*(\\d+)")
         val itag = mapOf(18 to 360, 22 to 720, 37 to 1080, 59 to 480, 78 to 480, 35 to 480, 43 to 360, 34 to 360, 36 to 240, 17 to 240)
         val out = ArrayList<AStream>()
+        val seen = HashSet<Int>()
         for (m in re.findAll(t)) {
             val q = itag[m.groupValues[2].toIntOrNull() ?: 0] ?: 0
-            out.add(AStream(server, m.groupValues[1], true, quality = q, referer = "https://www.blogger.com/", server = server))
+            if (seen.add(q)) out.add(AStream(server, m.groupValues[1], true, quality = q, referer = "https://www.blogger.com/", server = server))
+        }
+        // cadangan: format JSON-nya beda -> cari langsung URL googlevideo, kualitas dari parameter itag
+        if (out.isEmpty()) {
+            val gv = Regex("https://[^\"\\\\\\s'<>]+googlevideo\\.com/videoplayback[^\"\\\\\\s'<>]*")
+            for (m in gv.findAll(t)) {
+                val tag = Regex("[?&]itag=(\\d+)").find(m.value)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val q = itag[tag] ?: 0
+                if (seen.add(q)) out.add(AStream(server, m.value, true, quality = q, referer = "https://www.blogger.com/", server = server))
+            }
+        }
+        if (out.isEmpty()) {
+            AnimeHttp.note("blogger kosong: len=${html.length} VIDEO_CONFIG=${html.contains("VIDEO_CONFIG")} play_url=${html.contains("play_url")} googlevideo=${html.contains("googlevideo")} streams=" +
+                Regex("(?is)streams.{0,160}").find(html)?.value?.replace(Regex("\\s+"), " "))
         }
         return out
     }

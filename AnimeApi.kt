@@ -114,6 +114,21 @@ object AnimeHttp {
         gate.withPermit { exec(req) }
     }
 
+    /** Intip isi sebenarnya sebuah URL "video": (content-type, isi kalau berupa halaman). "error:404" kalau udah mati. */
+    suspend fun probe(url: String, referer: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(url).header("User-Agent", UA).header("Range", "bytes=0-65535")
+        if (referer.isNotBlank()) b.header("Referer", referer)
+        gate.withPermit {
+            client.newCall(b.build()).execute().use { r ->
+                val ct = r.header("Content-Type").orEmpty().lowercase()
+                note("probe $url -> ${r.code} $ct")
+                if (r.code == 404 || r.code == 410) return@use Pair("error:${r.code}", "")
+                val isText = ct.contains("html") || ct.contains("text") || ct.contains("json")
+                Pair(ct, if (isText) r.body?.string().orEmpty().take(400_000) else "")
+            }
+        }
+    }
+
     private fun exec(req: Request): String {
         return client.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()
@@ -170,7 +185,7 @@ private fun sortEpisodes(list: List<AEpisode>): List<AEpisode> {
 
 /** Kumpulin semua kandidat pemutar dari satu halaman episode */
 private object StreamX {
-    private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
+    private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?![A-Za-z0-9_.\-/])(?:\?[^\s"'<>\\]*)?""")
     private val skipHosts = listOf("youtube.com", "youtu.be", "facebook.com", "disqus.com", "google.com/recaptcha")
 
     private fun b64(v: String): String? =
@@ -583,6 +598,15 @@ object AnimeHub {
         return l.contains(s) && s.length >= l.length * 0.75
     }
 
+    /** Cocok kalau minimal 70% kata judul yang lebih pendek ada di judul satunya */
+    private fun looseTitle(a: String, b: String): Boolean {
+        fun words(t: String) = t.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 }.toSet()
+        val x = words(a); val y = words(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        val (s, l) = if (x.size <= y.size) x to y else y to x
+        return s.count { it in l } >= s.size * 0.7 && s.size >= 2
+    }
+
     private fun sameEp(a: String, b: String): Boolean {
         if (a.isBlank() || b.isBlank()) return false
         val x = a.toDoubleOrNull(); val y = b.toDoubleOrNull()
@@ -590,12 +614,24 @@ object AnimeHub {
     }
 
     private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
-        val hits = s.search(title, 1)
-        val hit = hits.firstOrNull { sameTitle(it.title, title) } ?: return emptyList()
+        // judul panjang sering nggak ketemu di pencarian situs lain: coba judul penuh, lalu 4 kata pertama
+        val queries = listOf(title, title.split(Regex("[\\s,:]+")).take(4).joinToString(" ")).distinct()
+        var hit: Anime? = null
+        var seen = 0
+        for (q in queries) {
+            val hits = tryOrNull { s.search(q, 1) }.orEmpty()
+            seen += hits.size
+            hit = hits.firstOrNull { sameTitle(it.title, title) } ?: hits.firstOrNull { looseTitle(it.title, title) }
+            if (hit != null) break
+        }
+        if (hit == null) { AnimeHttp.note("${s.name}: $seen hasil cari, judul nggak cocok"); return emptyList() }
         val eps = s.episodes(hit)
-        val e = eps.firstOrNull { sameEp(it.num, epNum) } ?: return emptyList()
+        val e = eps.firstOrNull { sameEp(it.num, epNum) }
+        if (e == null) { AnimeHttp.note("${s.name}: ketemu \"${hit.title}\" tapi episode $epNum nggak ada (${eps.size} episode)"); return emptyList() }
         val raw = s.streams(e, hit)
-        return AnimeResolver.resolve(raw, e.url).map { it.copy(server = s.name + " · " + it.server) }
+        val res = AnimeResolver.resolve(raw, e.url)
+        AnimeHttp.note("${s.name}: ${raw.size} kandidat -> ${res.size} video")
+        return res.map { it.copy(server = s.name + " · " + it.server) }
     }
 
     /** Sumber asal nggak bisa diputar: cari judul + nomor episode yang sama di sumber lain, 4 sumber sekaligus */

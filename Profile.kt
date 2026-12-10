@@ -59,7 +59,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onNovel: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -78,7 +78,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onNovel)
         }
     }
 }
@@ -86,7 +86,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onNovel: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF3B3114), 0.3f to Bg, 1f to Bg))
@@ -102,6 +102,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
+                    MenuItem(Icons.Outlined.MenuBook, "Light Novel", "SakuraNovel · MGNovel · Reader internal") { onNovel() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() }
                 )
             }

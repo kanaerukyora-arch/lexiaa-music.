@@ -74,6 +74,7 @@ data class MPage(val items: List<Manga>, val total: Int)
 data class MQuery(
     val title: String? = null,
     val tagId: String? = null,
+    val genre: String? = null,          // slug genre Komiku (dipakai kalau sumbernya Komiku)
     val order: String = "followedCount",
     val origLang: List<String> = emptyList(),
     val createdSince: String? = null,
@@ -305,6 +306,30 @@ object MangaDex {
         val byId = HashMap<String, Manga>()
         for (i in 0 until marr.length()) runCatching { parseManga(marr.getJSONObject(i)) }.getOrNull()?.let { byId[it.id] = it }
         return ids.mapNotNull { id -> byId[id]?.let { LatestItem(it, chapters.getValue(id)) } }.take(want)
+    }
+
+    /** Semua judul (judul utama + alternatif semua bahasa) dari beberapa hasil teratas; dipakai buat pencarian lintas judul */
+    suspend fun aliases(q: String): List<List<String>> {
+        val p = ArrayList<Pair<String, String>>()
+        RATINGS.forEach { p.add("contentRating[]" to it) }
+        p.add("title" to q)
+        p.add("limit" to "5")
+        p.add("order[relevance]" to "desc")
+        val arr = get("/manga", p).optJSONArray("data") ?: JSONArray()
+        val out = ArrayList<List<String>>()
+        for (i in 0 until arr.length()) {
+            val at = arr.getJSONObject(i).optJSONObject("attributes") ?: continue
+            val names = ArrayList<String>()
+            at.optJSONObject("title")?.let { t -> t.keys().forEach { k -> t.optString(k).takeIf { it.isNotBlank() }?.let { names.add(it) } } }
+            at.optJSONArray("altTitles")?.let { alts ->
+                for (x in 0 until alts.length()) {
+                    val o = alts.optJSONObject(x) ?: continue
+                    o.keys().forEach { k -> o.optString(k).takeIf { it.isNotBlank() }?.let { names.add(it) } }
+                }
+            }
+            out.add(names.distinct())
+        }
+        return out
     }
 
     suspend fun detail(id: String): Manga {

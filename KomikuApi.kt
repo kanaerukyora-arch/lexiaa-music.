@@ -2,6 +2,9 @@ package com.lexiaa.music
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -88,12 +91,87 @@ object Komiku {
     fun norm(s: String): String =
         s.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
 
-    private fun sim(a: String, b: String): Double {
+    /** Jarak edit (Damerau-Levenshtein sederhana: salah ketik & huruf kebalik dihitung 1) */
+    private fun lev(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var p2 = IntArray(b.length + 1)
+        var p1 = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val c = if (a[i - 1] == b[j - 1]) 0 else 1
+                var v = minOf(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + c)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = minOf(v, p2[j - 2] + 1)
+                cur[j] = v
+            }
+            val t = p2; p2 = p1; p1 = cur; cur = t
+        }
+        return p1[b.length]
+    }
+
+    /** Kemiripan ketat dua judul utuh, 0..1 (dipakai buat nyocokin judul antar sumber) */
+    fun ratio(a: String, b: String): Double {
+        val x = norm(a).replace(" ", "")
+        val y = norm(b).replace(" ", "")
+        if (x.isEmpty() || y.isEmpty()) return 0.0
+        if (x == y) return 1.0
+        return 1.0 - lev(x, y).toDouble() / maxOf(x.length, y.length)
+    }
+
+    private fun tokSim(x: String, y: String): Double {
+        if (x == y) return 1.0
+        if (x.length >= 3 && y.startsWith(x)) return 0.92
+        if (x.length < 3 || y.length < 3) return 0.0
+        val d = lev(x, y)
+        val m = maxOf(x.length, y.length)
+        return if (d <= maxOf(1, m / 3)) 1.0 - d.toDouble() / m else 0.0
+    }
+
+    /** Kemiripan longgar buat pencarian: toleran salah ketik, kata kurang/lebih, dan potongan judul */
+    fun fuzzy(query: String, title: String): Double {
+        val a = norm(query)
+        val b = norm(title)
         if (a.isEmpty() || b.isEmpty()) return 0.0
-        if (a == b || a.replace(" ", "") == b.replace(" ", "")) return 1.0
-        val x = a.split(' ').toSet()
-        val y = b.split(' ').toSet()
-        return x.intersect(y).size.toDouble() / x.union(y).size
+        val sa = a.replace(" ", "")
+        val sb = b.replace(" ", "")
+        if (sa == sb) return 1.0
+        if (sa.length >= 3 && sb.contains(sa)) return 0.9 + 0.1 * sa.length / sb.length
+        val whole = 1.0 - lev(sa, sb).toDouble() / maxOf(sa.length, sb.length)
+        val qt = a.split(' ')
+        val tt = b.split(' ')
+        var sum = 0.0
+        for (x in qt) {
+            var best = 0.0
+            for (y in tt) { val sc = tokSim(x, y); if (sc > best) best = sc }
+            sum += best
+        }
+        val tok = sum / qt.size - 0.02 * minOf(5, maxOf(0, tt.size - qt.size))
+        return maxOf(whole, tok * 0.95)
+    }
+
+    fun fuzzyAny(queries: Collection<String>, titles: Collection<String>): Double {
+        var best = 0.0
+        for (q in queries) for (t in titles) { val sc = fuzzy(q, t); if (sc > best) best = sc }
+        return best
+    }
+
+    private fun isLatin(s: String) = s.isNotEmpty() && s.count { it.code < 128 } >= s.length * 0.8
+
+    /** Nama genre (Indonesia/Inggris) -> slug genre Komiku */
+    fun genreSlug(name: String): String = when (val n = name.trim().lowercase()) {
+        "aksi" -> "action"
+        "fantasi" -> "fantasy"
+        "romantis" -> "romance"
+        "komedi" -> "comedy"
+        "horor" -> "horror"
+        "misteri" -> "mystery"
+        "fiksi sains", "sci-fi" -> "sci-fi"
+        "supranatural" -> "supernatural"
+        "petualangan" -> "adventure"
+        else -> n.replace(Regex("[^a-z0-9]+"), "-").trim('-')
     }
 
     private fun mangaSlug(href: String): String? {
@@ -153,7 +231,8 @@ object Komiku {
             val m = Manga(
                 id = id, title = title, cover = imgUrl(b.selectFirst("img")),
                 desc = b.selectFirst("div.kan p")?.text()?.trim().orEmpty().take(300),
-                origLang = langOf(type), sourceId = SRC
+                origLang = langOf(type), sourceId = SRC,
+                alts = listOfNotNull(b.selectFirst("span.judul2")?.text()?.trim()?.takeIf { it.isNotBlank() })
             )
             // bab terbaru (kalau ada): link terakhir di blok .new1
             val last = b.select("div.new1 a").lastOrNull()
@@ -173,6 +252,7 @@ object Komiku {
     private fun orderBy(o: String) = when (o) {
         "latestUploadedChapter" -> "modified"
         "createdAt" -> "date"
+        "random" -> "rand"
         else -> "meta_value_num"   // populer / rating
     }
 
@@ -183,19 +263,76 @@ object Komiku {
         else -> ""
     }
 
+    /** Pencarian mentah ke situs Komiku (nggak toleran salah ketik) */
     suspend fun search(q: String): List<Manga> {
         val h = html("api", "/?post_type=manga&s=" + URLEncoder.encode(q.trim(), "UTF-8"))
         return parseList(parse(h)).map { it.manga }
     }
 
-    /** Pustaka Komiku, halaman 1..n */
-    suspend fun browse(order: String, origLang: List<String>, page: Int): List<KItem> {
-        val h = html("api", "/manga/page/$page/?orderby=${orderBy(order)}&tipe=${tipe(origLang)}")
+    /**
+     * Pencarian pintar: tetap ketemu walau salah ketik, dan bisa pakai judul lain
+     * (judul alternatif Komiku + semua judul/alias dari MangaDex).
+     */
+    suspend fun fuzzySearch(query: String, limit: Int = 30): List<Manga> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val tokens = norm(q).split(' ').filter { it.length >= 3 }.sortedByDescending { it.length }
+
+        // gelombang 1: kata kunci mentah + potongan kata (buat menjaring salah ketik) + alias MangaDex
+        val terms = LinkedHashSet<String>()
+        terms.add(q)
+        tokens.take(2).forEach { terms.add(it) }
+        tokens.take(2).filter { it.length >= 5 }.forEach { terms.add(it.take(4)) }
+
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
+        val tried = java.util.concurrent.atomic.AtomicInteger(0)
+        suspend fun fetchAll(list: Collection<String>): List<Manga> = coroutineScope {
+            list.map { t ->
+                async {
+                    tried.incrementAndGet()
+                    try { search(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed.incrementAndGet(); emptyList() }
+                }
+            }.awaitAll().flatten()
+        }
+
+        val (first, aliasJob) = coroutineScope {
+            val al = async {
+                try { MangaDex.aliases(q) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList<List<String>>() }
+            }
+            val f = fetchAll(terms.take(5))
+            f to al.await()
+        }
+
+        // semua judul yang dianggap "yang dimaksud user": ketikan + alias dari hasil MangaDex yang mirip
+        val names = LinkedHashSet<String>()
+        names.add(q)
+        for (titles in aliasJob) {
+            val lat = titles.filter { isLatin(it) }
+            if (lat.isNotEmpty() && lat.maxOf { fuzzy(q, it) } >= 0.6) lat.take(8).forEach { names.add(it) }
+        }
+
+        // gelombang 2: cari ulang pakai alias yang belum dicoba
+        val extraTerms = names.filter { it !in terms }.take(3)
+        val second = if (extraTerms.isNotEmpty()) fetchAll(extraTerms) else emptyList()
+
+        if (tried.get() > 0 && failed.get() == tried.get()) throw IOException("Komiku tidak bisa dihubungi")
+
+        val scored = (first + second).distinctBy { it.id }
+            .map { m -> m to fuzzyAny(names, listOf(m.title) + m.alts) }
+            .filter { it.second >= 0.55 }
+            .sortedWith(compareByDescending<Pair<Manga, Double>> { it.second }.thenBy { it.first.title.length })
+        return scored.take(limit).map { it.first }
+    }
+
+    /** Pustaka Komiku, halaman 1..n (genre = slug genre Komiku, opsional) */
+    suspend fun browse(order: String, origLang: List<String>, genre: String?, page: Int): List<KItem> {
+        val g = genre?.let { URLEncoder.encode(it, "UTF-8") }.orEmpty()
+        val h = html("api", "/manga/page/$page/?orderby=${orderBy(order)}&genre=$g&tipe=${tipe(origLang)}")
         return parseList(parse(h))
     }
 
     suspend fun latest(origLang: List<String>, want: Int): List<LatestItem> =
-        browse("latestUploadedChapter", origLang, 1)
+        browse("latestUploadedChapter", origLang, null, 1)
             .mapNotNull { k -> k.chapter?.let { LatestItem(k.manga, it) } }
             .take(want)
 
@@ -278,33 +415,36 @@ object Komiku {
 
     suspend fun findFor(m: Manga): String? {
         matchCache[m.id]?.let { return it.takeIf { s -> s.isNotEmpty() } }
-        val titles = (listOf(m.title) + m.alts).filter { it.isNotBlank() }.distinct().take(4)
-        val want = titles.map { norm(it) }.filter { it.isNotEmpty() }
-        if (want.isEmpty()) return null
+        val titles = (listOf(m.title) + m.alts).filter { it.isNotBlank() }.distinct().take(5)
+        if (titles.none { norm(it).isNotEmpty() }) return null
+        var ok = false
         var bestScore = 0.0
         var bestSlug: String? = null
-        var searched = false
-        for (t in titles) {
-            val res = try { search(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: continue
-            searched = true
+        val results = coroutineScope {
+            titles.take(3).map { t ->
+                async { try { search(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } }
+            }.awaitAll()
+        }
+        for (res in results) {
+            if (res == null) continue
+            ok = true
             for (k in res) {
-                val kn = norm(k.title)
-                val sc = want.maxOf { sim(it, kn) }
+                var sc = 0.0
+                for (a in titles) for (b in listOf(k.title) + k.alts) { val r = ratio(a, b); if (r > sc) sc = r }
                 if (sc > bestScore) { bestScore = sc; bestSlug = k.id.removePrefix(PREFIX) }
             }
-            if (bestScore >= 1.0) break
         }
         val slug = if (bestScore >= 0.8) bestSlug else null
-        if (searched) matchCache[m.id] = slug ?: ""
+        if (ok) matchCache[m.id] = slug ?: ""
         return slug
     }
 }
 
 // =====================================================================================
 //  MANGAHUB: satu pintu buat UI. Otomatis milih sumber, tanpa pemilih sumber.
-//   - Bahasa Indonesia: hasil MangaDex dulu, lalu dilengkapi judul dari Komiku (tanpa dobel).
+//   - Bahasa Indonesia: Komiku jadi sumber utama (beranda, jelajah, cari, bab);
+//     MangaDex melengkapi judul yang nggak ada di Komiku, dan jadi cadangan kalau Komiku gagal.
 //   - Bahasa lain: MangaDex; kalau kosong/tidak tersedia, jatuh ke Komiku.
-//   - Bab: MangaDex; kalau judul itu nggak punya bab, diambil dari Komiku.
 // =====================================================================================
 
 object MangaHub {
@@ -317,9 +457,81 @@ object MangaHub {
     private val states = ConcurrentHashMap<String, LState>()
 
     private fun key(q: MQuery, lang: String) =
-        listOf(q.title.orEmpty(), q.tagId.orEmpty(), q.order, q.origLang.joinToString(","), q.createdSince.orEmpty(), lang).joinToString("|")
+        listOf(q.title.orEmpty(), q.tagId.orEmpty(), q.genre.orEmpty(), q.order, q.origLang.joinToString(","), q.createdSince.orEmpty(), lang).joinToString("|")
 
-    suspend fun list(q: MQuery, lang: String, offset: Int = 0, limit: Int = 20): MPage {
+    /** Komiku jadi sumber utama kalau bahasa bacaan = Indonesia (Komiku hanya berbahasa Indonesia) */
+    private fun komikuFirst(q: MQuery, lang: String) = Komiku.enabled && q.tagId == null && (lang == "id" || q.genre != null)
+
+    suspend fun list(q: MQuery, lang: String, offset: Int = 0, limit: Int = 20): MPage =
+        if (komikuFirst(q, lang)) listKomiku(q, lang, offset, limit) else listDex(q, lang, offset, limit)
+
+    // ---------------------------------------------------------------- Komiku dulu, MangaDex pelengkap
+
+    private suspend fun listKomiku(q: MQuery, lang: String, offset: Int, limit: Int): MPage {
+        val k = key(q, lang)
+        if (offset == 0) states.remove(k)
+        if (states.size > 80) states.clear()
+        val st = states.getOrPut(k) { LState(0, false) }
+        val items = ArrayList<Manga>()
+        var err: Exception? = null
+
+        if (!q.title.isNullOrBlank()) {
+            // ---- cari: satu halaman hasil pintar (toleran salah ketik + semua judul)
+            if (offset > 0) return MPage(emptyList(), offset)
+            try {
+                items.addAll(Komiku.fuzzySearch(q.title))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e
+            }
+            st.kDone = true
+            // judul yang cuma ada di MangaDex (bab Indonesia) tetap ditampilkan, tanpa dobel
+            val extra = try {
+                MangaDex.list(q, lang, 0, 20).items
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            for (d in extra) {
+                val names = listOf(d.title) + d.alts
+                val dup = items.any { it.id == d.id || Komiku.fuzzyAny(names, listOf(it.title) + it.alts).let { sc -> sc >= 0.92 } }
+                if (!dup && Komiku.fuzzyAny(listOf(q.title), names) >= 0.6) items.add(d)
+            }
+            if (items.isEmpty() && err != null) throw err
+            return MPage(items, items.size)
+        }
+
+        // ---- jelajah / beranda: halaman demi halaman dari Komiku
+        var tries = 0
+        while (items.isEmpty() && !st.kDone && tries < 3) {
+            tries++
+            val raw = try {
+                Komiku.browse(q.order, q.origLang, q.genre, st.kPage).map { it.manga }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e
+                st.kDone = true
+                emptyList()
+            }
+            st.kPage++
+            if (raw.isEmpty()) st.kDone = true
+            items.addAll(raw.filter { st.seen.add(Komiku.norm(it.title)) })
+        }
+        if (items.isEmpty() && offset == 0) {
+            // Komiku gagal/kosong -> MangaDex sebagai cadangan
+            val p = try { MangaDex.list(q, lang, 0, limit) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (err == null) err = e; null }
+            if (p != null && p.items.isNotEmpty()) return p
+            if (err != null) throw err
+        }
+        return MPage(items, offset + items.size + (if (st.kDone) 0 else 1))
+    }
+
+    // ---------------------------------------------------------------- MangaDex dulu (bahasa selain Indonesia), Komiku cadangan
+
+    private suspend fun listDex(q: MQuery, lang: String, offset: Int, limit: Int): MPage {
         val k = key(q, lang)
         if (offset == 0) states.remove(k)
         if (states.size > 80) states.clear()
@@ -343,16 +555,15 @@ object MangaHub {
         val s = st ?: LState(dexTotal, dexErr != null).also { states[k] = it }
         items.forEach { s.seen.add(Komiku.norm(it.title)) }
 
-        val genre = q.tagId != null // genre MangaDex nggak ada padanannya di Komiku
-        val komikuOk = Komiku.enabled && !genre && (lang == "id" || (s.dexTotal == 0 && !s.dexFailed))
+        val komikuOk = Komiku.enabled && q.tagId == null && s.dexTotal == 0 && !s.dexFailed
         val dexDone = offset + items.size >= s.dexTotal
         if (komikuOk && dexDone && !s.kDone) {
             var tries = 0
             while (tries < 3 && !s.kDone) {
                 tries++
                 val raw = try {
-                    if (!q.title.isNullOrBlank()) Komiku.search(q.title).also { s.kDone = true }
-                    else Komiku.browse(q.order, q.origLang, s.kPage).map { it.manga }
+                    if (!q.title.isNullOrBlank()) Komiku.fuzzySearch(q.title).also { s.kDone = true }
+                    else Komiku.browse(q.order, q.origLang, q.genre, s.kPage).map { it.manga }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -371,7 +582,19 @@ object MangaHub {
         return MPage(items, total)
     }
 
+    // ---------------------------------------------------------------- update terbaru
+
     suspend fun latest(lang: String, origLang: List<String>, want: Int = 8): List<LatestItem> {
+        if (Komiku.enabled && lang == "id") {
+            val k = try {
+                Komiku.latest(origLang, want)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (k.isNotEmpty()) return k
+        }
         val dex = try {
             MangaDex.latest(lang, origLang, want)
         } catch (e: CancellationException) {
@@ -380,16 +603,15 @@ object MangaHub {
             null
         }
         val out = ArrayList<LatestItem>(dex ?: emptyList())
-        if (Komiku.enabled && out.size < want && (lang == "id" || dex?.isEmpty() == true)) {
-            val seen = out.map { Komiku.norm(it.manga.title) }.toHashSet()
+        if (Komiku.enabled && out.isEmpty() && dex != null) {
             val k = try {
-                Komiku.latest(origLang, want * 2)
+                Komiku.latest(origLang, want)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 emptyList()
             }
-            for (li in k) if (out.size < want && seen.add(Komiku.norm(li.manga.title))) out.add(li)
+            out.addAll(k)
         }
         if (out.isEmpty() && dex == null) throw IOException("Gagal memuat update")
         return out
@@ -400,11 +622,30 @@ object MangaHub {
 
     suspend fun rating(m: Manga): Double? = if (m.sourceId == Komiku.SRC) null else MangaDex.rating(m.id)
 
+    // ---------------------------------------------------------------- bab
+
+    private suspend fun komikuChaptersFor(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> {
+        val l = try {
+            Komiku.findFor(m)?.let { Komiku.chapters(it, m.id) } ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (l.isNotEmpty()) onPartial(l)
+        return l
+    }
+
     suspend fun chapters(m: Manga, lang: String, onPartial: (List<MChapter>) -> Unit): List<MChapter> {
         if (m.sourceId == Komiku.SRC) {
             val l = Komiku.chapters(m.id.removePrefix(Komiku.PREFIX), m.id)
             onPartial(l)
             return l
+        }
+        // judul asal MangaDex (pustaka/riwayat lama): bahasa Indonesia -> coba Komiku dulu
+        if (Komiku.enabled && lang == "id") {
+            val l = komikuChaptersFor(m, onPartial)
+            if (l.isNotEmpty()) return l
         }
         var err: Exception? = null
         val dex = try {
@@ -416,16 +657,9 @@ object MangaHub {
             emptyList()
         }
         if (dex.isNotEmpty()) return dex
-        // MangaDex nggak punya bab buat judul ini -> cari di Komiku
-        if (Komiku.enabled) {
-            val l = try {
-                Komiku.findFor(m)?.let { Komiku.chapters(it, m.id) } ?: emptyList()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                emptyList()
-            }
-            if (l.isNotEmpty()) { onPartial(l); return l }
+        if (Komiku.enabled && lang != "id") {
+            val l = komikuChaptersFor(m, onPartial)
+            if (l.isNotEmpty()) return l
         }
         if (err != null) throw err
         return emptyList()

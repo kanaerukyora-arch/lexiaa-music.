@@ -167,6 +167,7 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(m.tags) { t ->
                         MgChip(t, false) {
+                            if (m.sourceId == Komiku.SRC || ms.lang == "id") { nav.push(MDest.Browse(MQuery(genre = Komiku.genreSlug(t), heading = t))); return@MgChip }
                             scope.launch {
                                 val id = try { MangaDex.tags()[t.lowercase()] } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                                 if (id != null) nav.push(MDest.Browse(MQuery(tagId = id, heading = t)))

@@ -247,7 +247,8 @@ class MangaHomeData {
         key = ""; hero = null; latest = null; rows.clear(); failed = false
         val langs = MKinds[ms.kind].langs
         val lang = ms.lang
-        val defs = listOf("pop" to "followedCount", "top" to "rating", "new" to "createdAt")
+        val defs = if (lang == "id") listOf("pop" to "followedCount", "new" to "createdAt", "top" to "random")
+                   else listOf("pop" to "followedCount", "top" to "rating", "new" to "createdAt")
         coroutineScope {
             launch {
                 hero = mgTry { MangaHub.list(MQuery(order = "followedCount", origLang = langs, createdSince = MangaDex.sinceDays(90)), lang, 0, 10).items } ?: emptyList()
@@ -273,6 +274,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
     val loading = data.hero == null
 
     fun openGenre(name: String) {
+        if (ms.lang == "id") { nav.push(MDest.Browse(MQuery(genre = Komiku.genreSlug(name), origLang = langs, heading = name))); return }
         scope.launch {
             val id = mgTry { MangaDex.tags() }?.get(name.lowercase()) ?: return@launch
             nav.push(MDest.Browse(MQuery(tagId = id, origLang = langs, heading = name)))
@@ -359,7 +361,11 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 }
             }
             // ---- baris poster
-            val rowDefs = listOf(
+            val rowDefs = if (ms.lang == "id") listOf(
+                Triple("pop", tx("Populer"), "followedCount"),
+                Triple("new", tx("Baru ditambahkan"), "createdAt"),
+                Triple("top", tx("Acak buat lu"), "random")
+            ) else listOf(
                 Triple("pop", tx("Populer"), "followedCount"),
                 Triple("top", tx("Rating tertinggi"), "rating"),
                 Triple("new", tx("Baru ditambahkan"), "createdAt")

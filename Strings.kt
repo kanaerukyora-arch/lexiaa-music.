@@ -57,6 +57,7 @@ private val D: Map<String, List<String>> = mapOf(
     "Lanjut baca" to listOf("Continue reading", "Sambung baca", "Seguir leyendo", "続きを読む"),
     "Update terbaru" to listOf("Latest updates", "Kemas kini terbaru", "Últimas actualizaciones", "最新の更新"),
     "Belum ada update." to listOf("No updates yet.", "Belum ada kemas kini.", "Aún no hay actualizaciones.", "更新はまだありません。"),
+    "Acak buat lu" to listOf("Random picks", "Pilihan rawak", "Selección aleatoria", "ランダムおすすめ"),
     "Populer" to listOf("Popular", "Popular", "Popular", "人気"),
     "Populer baru" to listOf("Popular new titles", "Popular baharu", "Nuevos populares", "人気の新作"),
     "Rating tertinggi" to listOf("Top rated", "Penilaian tertinggi", "Mejor valorados", "高評価"),

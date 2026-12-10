@@ -38,7 +38,8 @@ data class Manga(
     val status: String = "",
     val year: Int? = null,
     val origLang: String = "",
-    val sourceId: String = "mangadex"
+    val sourceId: String = "mangadex",
+    val alts: List<String> = emptyList()   // judul alternatif, dipakai buat nyocokin ke Komiku
 ) {
     /** Manga / Manhwa / Manhua dari bahasa aslinya */
     val kind: String get() = when (origLang) {
@@ -60,6 +61,8 @@ data class MChapter(
     val publishAt: String,
     val mangaId: String = ""
 ) {
+    /** "mangadex" atau "komiku" (bab Komiku id-nya berawalan "kmk:") */
+    val source: String get() = if (id.startsWith(Komiku.PREFIX)) Komiku.SRC else "mangadex"
     val label: String get() = if (num != null) "Ch. $num" else "Oneshot"
 }
 
@@ -91,8 +94,8 @@ val MKinds = listOf(
 class MLang(val code: String, val name: String)
 
 val MLangs = listOf(
-    MLang("en", "English"),
     MLang("id", "Bahasa Indonesia"),
+    MLang("en", "English"),
     MLang("es-la", "Español (LATAM)"),
     MLang("es", "Español (España)"),
     MLang("pt-br", "Português (Brasil)"),
@@ -202,12 +205,21 @@ object MangaDex {
             if (n.isBlank()) continue
             if (t.optString("group") == "genre") genres.add(n) else others.add(n)
         }
+        val alts = ArrayList<String>()
+        a.optJSONArray("altTitles")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), 16)) {
+                val o = arr.optJSONObject(i) ?: continue
+                listOf("id", "en", "ja-ro", "ko-ro", "zh-ro").forEach { k -> o.optString(k).takeIf { it.isNotBlank() }?.let { alts.add(it) } }
+            }
+        }
+        a.optJSONObject("title")?.let { t -> t.keys().forEach { k -> t.optString(k).takeIf { it.isNotBlank() && it != title }?.let { alts.add(it) } } }
         return Manga(
             id = id, title = title.ifBlank { "Tanpa judul" }, cover = cover, desc = desc.trim(),
             author = author, tags = genres + others,
             status = a.optString("status"),
             year = if (a.isNull("year")) null else a.optInt("year").takeIf { it > 0 },
-            origLang = a.optString("originalLanguage")
+            origLang = a.optString("originalLanguage"),
+            alts = alts.distinct().take(8)
         )
     }
 
@@ -413,7 +425,7 @@ class MangaStore private constructor(ctx: Context) {
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // ---- pengaturan
-    var lang by mutableStateOf(sp.getString("mg_lang", "en") ?: "en"); private set
+    var lang by mutableStateOf(sp.getString("mg_lang", "id") ?: "id"); private set
     fun chooseLang(c: String) { lang = c; sp.edit().putString("mg_lang", c).apply() }
 
     /** 0 = gulir vertikal (webtoon), 1 = halaman kiri→kanan, 2 = halaman kanan→kiri (manga) */
@@ -447,13 +459,15 @@ class MangaStore private constructor(ctx: Context) {
     }
 
     private fun toJson(m: Manga) = JSONObject().put("id", m.id).put("t", m.title).put("c", m.cover ?: "").put("d", m.desc.take(600))
-        .put("a", m.author).put("g", JSONArray(m.tags.take(8))).put("s", m.status).put("y", m.year ?: 0).put("o", m.origLang)
+        .put("a", m.author).put("g", JSONArray(m.tags.take(8))).put("s", m.status).put("y", m.year ?: 0).put("o", m.origLang).put("src", m.sourceId).put("al", JSONArray(m.alts.take(6)))
 
     private fun fromJson(o: JSONObject) = Manga(
         id = o.getString("id"), title = o.optString("t"), cover = o.optString("c").ifBlank { null }, desc = o.optString("d"),
         author = o.optString("a"),
         tags = o.optJSONArray("g")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
-        status = o.optString("s"), year = o.optInt("y").takeIf { it > 0 }, origLang = o.optString("o")
+        status = o.optString("s"), year = o.optInt("y").takeIf { it > 0 }, origLang = o.optString("o"),
+        sourceId = o.optString("src").ifBlank { "mangadex" },
+        alts = o.optJSONArray("al")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
     )
 
     private fun load(key: String, into: MutableList<Manga>) {

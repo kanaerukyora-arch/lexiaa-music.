@@ -137,5 +137,6 @@ dependencies {
 
     // Ambil katalog & stream YouTube Music
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jsoup:jsoup:1.18.1") // parser HTML Komiku
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 }

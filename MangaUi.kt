@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -93,6 +94,20 @@ fun Modifier.mgGlass(shape: Shape = RoundedCornerShape(20.dp), a: Float = 0.10f)
             Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.12f))),
             shape
         )
+
+/** Model gambar untuk Coil. Gambar Komiku ditambah header Referer biar nggak ditolak CDN-nya. */
+@Composable
+fun mgImg(url: String?): Any? {
+    if (url == null) return null
+    if (!Komiku.isKomikuImage(url)) return url
+    val ctx = LocalContext.current
+    return remember(url) {
+        ImageRequest.Builder(ctx).data(url)
+            .addHeader("Referer", Komiku.REFERER)
+            .addHeader("User-Agent", Komiku.UA)
+            .build()
+    }
+}
 
 @Composable
 fun MgIcon(icon: ImageVector, size: Int = 42, tint: Color = Color.White, onClick: () -> Unit) {
@@ -142,7 +157,7 @@ fun MgSegment(options: List<String>, selected: Int, modifier: Modifier = Modifie
 fun MgCover(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(14.dp)) {
     val u = url?.let { if (Perf.low) it.replace(".512.jpg", ".256.jpg") else it }
     Box(modifier.clip(shape).background(Brush.linearGradient(listOf(Color(0xFF262D45), Color(0xFF12162A))))) {
-        if (u != null) AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (u != null) AsyncImage(model = mgImg(u), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -235,11 +250,11 @@ class MangaHomeData {
         val defs = listOf("pop" to "followedCount", "top" to "rating", "new" to "createdAt")
         coroutineScope {
             launch {
-                hero = mgTry { MangaDex.list(MQuery(order = "followedCount", origLang = langs, createdSince = MangaDex.sinceDays(90)), lang, 0, 10).items } ?: emptyList()
+                hero = mgTry { MangaHub.list(MQuery(order = "followedCount", origLang = langs, createdSince = MangaDex.sinceDays(90)), lang, 0, 10).items } ?: emptyList()
             }
-            launch { latest = mgTry { MangaDex.latest(lang, langs, 8) } ?: emptyList() }
+            launch { latest = mgTry { MangaHub.latest(lang, langs, 8) } ?: emptyList() }
             defs.forEach { (name, order) ->
-                launch { rows[name] = mgTry { MangaDex.list(MQuery(order = order, origLang = langs), lang, 0, 15).items } ?: emptyList() }
+                launch { rows[name] = mgTry { MangaHub.list(MQuery(order = order, origLang = langs), lang, 0, 15).items } ?: emptyList() }
             }
         }
         if (hero.isNullOrEmpty()) hero = rows["pop"]?.take(8) ?: emptyList()
@@ -272,7 +287,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text("Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Text("MangaDex · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
+                        Text("MangaDex + Komiku · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MgIcon(Icons.Rounded.Search) { nav.push(MDest.Browse(MQuery(origLang = langs), true)) }
@@ -364,7 +379,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
             }
             item {
                 Text(
-                    tx("Sumber: MangaDex. Bab dibaca langsung dari server MangaDex."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    tx("Sumber: MangaDex & Komiku. Bab dibaca langsung dari server sumbernya."), color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
             }
@@ -454,7 +469,7 @@ private fun HeroCard(m: Manga, index: Int, total: Int, modifier: Modifier, onCli
     Box(modifier.fillMaxWidth().height(340.dp).pressable(0.985f, onClick).clip(shape).background(Tile)) {
         if (m.cover != null) {
             AsyncImage(
-                model = m.cover, contentDescription = null, contentScale = ContentScale.Crop,
+                model = mgImg(m.cover), contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }
                     .then(if (Perf.low) Modifier else Modifier.blur(26.dp, BlurredEdgeTreatment.Unbounded))
             )
@@ -508,7 +523,7 @@ fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean) {
         if (idle) { res.clear(); total = 0; err = false; busy = false; return@LaunchedEffect }
         busy = true; err = false
         if (searchMode) delay(600)
-        val r = mgTry { MangaDex.list(query, ms.lang, 0, 24) }
+        val r = mgTry { MangaHub.list(query, ms.lang, 0, 24) }
         res.clear()
         if (r == null) err = true else { res.addAll(r.items); total = r.total }
         busy = false
@@ -518,7 +533,7 @@ fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean) {
     LaunchedEffect(nearEnd, res.size) {
         if (nearEnd && !busy && res.size < total && !idle) {
             busy = true
-            val r = mgTry { MangaDex.list(query, ms.lang, res.size, 24) }
+            val r = mgTry { MangaHub.list(query, ms.lang, res.size, 24) }
             if (r != null) res.addAll(r.items.filter { n -> res.none { it.id == n.id } }) else err = true
             busy = false
         }
@@ -677,7 +692,7 @@ fun MangaSettingsDialog(ms: MangaStore, showLang: Boolean, onDismiss: () -> Unit
                             if (i < MLangs.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = Color.White.copy(alpha = 0.06f))
                         }
                     }
-                    Text(tx("Daftar manga hanya menampilkan judul yang punya bab di bahasa ini."), color = MgMuted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(tx("Judul yang nggak ada di bahasa ini otomatis diambil dari Komiku (Indonesia)."), color = MgMuted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }

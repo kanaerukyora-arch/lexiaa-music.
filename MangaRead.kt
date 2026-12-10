@@ -74,13 +74,13 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(m0.id) {
-        try { m = MangaDex.detail(m0.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-        try { rating = MangaDex.rating(m0.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        try { m = MangaHub.detail(m0) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        try { rating = MangaHub.rating(m0) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
     LaunchedEffect(m0.id, ms.lang, retry) {
         loadingCh = true; chErr = false; chapters = emptyList()
         try {
-            chapters = MangaDex.chapters(m0.id, ms.lang) { part -> chapters = part; if (part.isNotEmpty()) loadingCh = false }
+            chapters = MangaHub.chapters(m0, ms.lang) { part -> chapters = part; if (part.isNotEmpty()) loadingCh = false }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { chErr = true }
         loadingCh = false
     }
@@ -96,7 +96,7 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
             item {
                 Box(Modifier.fillMaxWidth()) {
                     if (m.cover != null) AsyncImage(
-                        model = m.cover, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = mgImg(m.cover), contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }
                             .then(if (Perf.low) Modifier else Modifier.blur(30.dp, BlurredEdgeTreatment.Unbounded))
                     )
@@ -181,8 +181,11 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
                     Column(Modifier.weight(1f)) {
                         Text(tx("Bab"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            if (chapters.isEmpty()) (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang)
-                            else txf("{n} bab", "n" to chapters.size) + " · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang),
+                            run {
+                                val fromKomiku = chapters.firstOrNull()?.source == Komiku.SRC
+                                val langName = if (fromKomiku) "Bahasa Indonesia · Komiku" else (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang)
+                                if (chapters.isEmpty()) langName else txf("{n} bab", "n" to chapters.size) + " · " + langName
+                            },
                             color = MgMuted, fontSize = 12.sp
                         )
                     }
@@ -307,7 +310,7 @@ private fun ReaderBody(
 
     LaunchedEffect(reload) {
         urls = null; err = false
-        try { urls = MangaDex.pages(ch.id, ms.saver) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = true }
+        try { urls = MangaHub.pages(ch, ms.saver) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = true }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -431,7 +434,7 @@ private fun ReaderImage(url: String, fit: Boolean) {
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt) {
         SubcomposeAsyncImage(
-            model = url, contentDescription = null,
+            model = mgImg(url), contentDescription = null,
             contentScale = if (fit) ContentScale.Fit else ContentScale.FillWidth,
             modifier = if (fit) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
             loading = {

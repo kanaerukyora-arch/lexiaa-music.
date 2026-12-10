@@ -28,7 +28,7 @@ private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?![A-Za-z0-
 private val objRe = Regex("""\{[^{}]{1,700}\}""")
 private val fileKey = Regex("""(?:file|src|url|source)["']?\s*:\s*["']([^"']+)["']""")
 private val qualKey = Regex("""(?:label|res|quality|size|height)["']?\s*:\s*["']?(\d{3,4})""")
-private val kvRe = Regex("""(?:file|src|source|hls\d?|video_url|videoUrl|stream|url|link)["']?\s*[:=]\s*["']([^"']+)["']""")
+private val kvRe = Regex("""(?:file|src|source|hls\d?|video_url|videoUrl|stream|url|link|wurl|vurl)["']?\s*[:=]\s*["']([^"']+)["']""")
 private val packedRe = Regex("""\}\('((?:[^'\\]|\\.)*)',\s*(\d+),\s*(\d+),\s*'((?:[^'\\]|\\.)*)'\.split\('\|'\)""", RegexOption.DOT_MATCHES_ALL)
 private val genericNameRe = Regex("(?i)^(server|mirror|langsung|player|stream|video|link)?\\s*\\d*$")
 
@@ -116,6 +116,11 @@ object AnimeResolver {
         if (Regex("dood|ds2play|d0o0d|dsvplay|d-s\\.io|doply").containsMatchIn(host)) {
             val d = rTry { dood(url, server, baseQ) }.orEmpty()
             if (d.isNotEmpty()) return d
+        }
+
+        if (host.contains("streamtape") || host.contains("strtape") || host.contains("stape") || host.contains("tapecontent")) {
+            val t = rTry { streamtape(url, server, baseQ) }.orEmpty()
+            if (t.isNotEmpty()) return t
         }
 
         val html = AnimeHttp.get(url, ref)
@@ -208,6 +213,21 @@ object AnimeResolver {
                 Regex("(?is)streams.{0,160}").find(html)?.value?.replace(Regex("\\s+"), " "))
         }
         return out
+    }
+
+    /** Streamtape: link video disusun JS dari dua potongan string (potongan kedua dipotong substring(n)) */
+    private suspend fun streamtape(url: String, server: String, baseQ: Int): List<AStream> {
+        val embed = url.replace("/v/", "/e/")
+        val origin = hostOrigin(embed)
+        val html = AnimeHttp.get(embed, origin)
+        val re = Regex("""(?:robotlink|ideoooolink|norobotlink)['"]\)\.innerHTML\s*=\s*['"]([^'"]*)['"]\s*\+\s*\(?\s*['"]([^'"]*)['"]\s*\)?\.substring\((\d+)\)""")
+        val m = re.findAll(html).lastOrNull() ?: return emptyList()
+        val tail = m.groupValues[2].let { it.substring(m.groupValues[3].toInt().coerceAtMost(it.length)) }
+        var u = m.groupValues[1] + tail
+        if (u.startsWith("//")) u = "https:$u"
+        if (!u.startsWith("http")) return emptyList()
+        if (!u.contains("stream=1")) u += "&stream=1"
+        return listOf(AStream(server, u, true, quality = baseQ, referer = origin, server = server))
     }
 
     /** DoodStream: ambil base dari /pass_md5/, tempel 10 karakter acak + token */

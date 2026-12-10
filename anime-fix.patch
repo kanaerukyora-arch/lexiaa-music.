@@ -1,4 +1,4 @@
---- /tmp/AnimeApi.orig	2026-12-10 06:08:54.599318296 +0000
+--- /tmp/orig/lexiaa-music.-main/AnimeApi.kt	2026-12-10 05:36:48.000000000 +0000
 +++ AnimeApi.kt	2026-12-10 06:09:10.273024274 +0000
 @@ -55,12 +55,13 @@
      val tags: List<String> = emptyList(),
@@ -280,8 +280,8 @@
      var autoNext by mutableStateOf(sp.getBoolean("an_autonext", true)); private set
      fun chooseAutoNext(b: Boolean) { autoNext = b; sp.edit().putBoolean("an_autonext", b).apply() }
  
---- /tmp/AnimeUi.orig	2026-12-10 06:08:54.600316217 +0000
-+++ AnimeUi.kt	2026-12-10 06:09:10.273698008 +0000
+--- /tmp/orig/lexiaa-music.-main/AnimeUi.kt	2026-12-10 05:36:48.000000000 +0000
++++ AnimeUi.kt	2026-12-10 06:18:30.220251951 +0000
 @@ -190,7 +190,7 @@
  //  ROOT: tumpukan layar anime (menutupi seluruh aplikasi)
  // =====================================================================================
@@ -374,3 +374,78 @@
                  if (fresh.isEmpty()) end = true else { res.addAll(fresh); page += 1 }
              }
              busy = false
+@@ -901,7 +945,7 @@
+                 streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                     Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
+                 }
+-                allFailed || s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, onRetry = { retry++ })
++                allFailed || s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, ep.url, onRetry = { retry++ })
+                 else -> key(s.url) {
+                     AnDirectPlayer(
+                         s, ref, posRef[0], Modifier.fillMaxSize(),
+@@ -999,7 +1043,8 @@
+ }
+ 
+ @Composable
+-private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.ClipboardManager, onRetry: () -> Unit) {
++private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.ClipboardManager, pageUrl: String, onRetry: () -> Unit) {
++    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+         Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
+         Text(tx(msg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+@@ -1012,6 +1057,10 @@
+                 tx("Salin info error"), color = Color.White, fontSize = 13.sp,
+                 modifier = Modifier.pressable(0.95f) { clip.setText(androidx.compose.ui.text.AnnotatedString(AnimeHttp.dump())) }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
+             )
++            if (pageUrl.startsWith("http")) Text(
++                tx("Buka di browser"), color = Color.White, fontSize = 13.sp,
++                modifier = Modifier.pressable(0.95f) { runCatching { uri.openUri(pageUrl) } }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
++            )
+         }
+     }
+ }
+--- /tmp/orig/lexiaa-music.-main/AnimeResolver.kt	2026-12-10 05:36:48.000000000 +0000
++++ AnimeResolver.kt	2026-12-10 06:18:30.219365959 +0000
+@@ -28,7 +28,7 @@
+ private val objRe = Regex("""\{[^{}]{1,700}\}""")
+ private val fileKey = Regex("""(?:file|src|url|source)["']?\s*:\s*["']([^"']+)["']""")
+ private val qualKey = Regex("""(?:label|res|quality|size|height)["']?\s*:\s*["']?(\d{3,4})""")
+-private val kvRe = Regex("""(?:file|src|source|hls\d?|video_url|videoUrl|stream|url|link)["']?\s*[:=]\s*["']([^"']+)["']""")
++private val kvRe = Regex("""(?:file|src|source|hls\d?|video_url|videoUrl|stream|url|link|wurl|vurl)["']?\s*[:=]\s*["']([^"']+)["']""")
+ private val packedRe = Regex("""\}\('((?:[^'\\]|\\.)*)',\s*(\d+),\s*(\d+),\s*'((?:[^'\\]|\\.)*)'\.split\('\|'\)""", RegexOption.DOT_MATCHES_ALL)
+ private val genericNameRe = Regex("(?i)^(server|mirror|langsung|player|stream|video|link)?\\s*\\d*$")
+ 
+@@ -118,6 +118,11 @@
+             if (d.isNotEmpty()) return d
+         }
+ 
++        if (host.contains("streamtape") || host.contains("strtape") || host.contains("stape") || host.contains("tapecontent")) {
++            val t = rTry { streamtape(url, server, baseQ) }.orEmpty()
++            if (t.isNotEmpty()) return t
++        }
++
+         val html = AnimeHttp.get(url, ref)
+         if (html.contains("VIDEO_CONFIG") || html.contains("googlevideo")) {
+             val b = blogger(html, server)
+@@ -210,6 +215,21 @@
+         return out
+     }
+ 
++    /** Streamtape: link video disusun JS dari dua potongan string (potongan kedua dipotong substring(n)) */
++    private suspend fun streamtape(url: String, server: String, baseQ: Int): List<AStream> {
++        val embed = url.replace("/v/", "/e/")
++        val origin = hostOrigin(embed)
++        val html = AnimeHttp.get(embed, origin)
++        val re = Regex("""(?:robotlink|ideoooolink|norobotlink)['"]\)\.innerHTML\s*=\s*['"]([^'"]*)['"]\s*\+\s*\(?\s*['"]([^'"]*)['"]\s*\)?\.substring\((\d+)\)""")
++        val m = re.findAll(html).lastOrNull() ?: return emptyList()
++        val tail = m.groupValues[2].let { it.substring(m.groupValues[3].toInt().coerceAtMost(it.length)) }
++        var u = m.groupValues[1] + tail
++        if (u.startsWith("//")) u = "https:$u"
++        if (!u.startsWith("http")) return emptyList()
++        if (!u.contains("stream=1")) u += "&stream=1"
++        return listOf(AStream(server, u, true, quality = baseQ, referer = origin, server = server))
++    }
++
+     /** DoodStream: ambil base dari /pass_md5/, tempel 10 karakter acak + token */
+     private suspend fun dood(url: String, server: String, baseQ: Int): List<AStream> {
+         val embed = url.replace("/d/", "/e/")

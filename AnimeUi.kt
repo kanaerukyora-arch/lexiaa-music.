@@ -945,7 +945,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                 streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
                 }
-                allFailed || s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, onRetry = { retry++ })
+                allFailed || s == null -> AnWatchError(errMsg ?: "Nggak ada server.", clip, ep.url, onRetry = { retry++ })
                 else -> key(s.url) {
                     AnDirectPlayer(
                         s, ref, posRef[0], Modifier.fillMaxSize(),
@@ -1043,7 +1043,8 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
 }
 
 @Composable
-private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.ClipboardManager, onRetry: () -> Unit) {
+private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.ClipboardManager, pageUrl: String, onRetry: () -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
         Text(tx(msg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
@@ -1055,6 +1056,10 @@ private fun AnWatchError(msg: String?, clip: androidx.compose.ui.platform.Clipbo
             Text(
                 tx("Salin info error"), color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.pressable(0.95f) { clip.setText(androidx.compose.ui.text.AnnotatedString(AnimeHttp.dump())) }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
+            )
+            if (pageUrl.startsWith("http")) Text(
+                tx("Buka di browser"), color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.pressable(0.95f) { runCatching { uri.openUri(pageUrl) } }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
             )
         }
     }

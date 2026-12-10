@@ -2,6 +2,7 @@ plugins {
     id("com.android.application") version "8.7.3"
     id("org.jetbrains.kotlin.android") version "2.0.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    id("com.google.gms.google-services") version "4.4.2" // baca google-services.json (Firebase)
 }
 
 // build output di luar folder repo, biar source "." gak ikut nyedot file hasil build
@@ -144,4 +145,13 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1") // parser HTML Komiku
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+
+    // Akun: login Google (Credential Manager) + Firebase Auth + sinkron data ke Firestore
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 }

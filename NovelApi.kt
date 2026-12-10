@@ -324,6 +324,8 @@ class NovelStore private constructor(ctx: Context) {
     val saved = mutableStateListOf<NovelItem>()
     val history = mutableStateListOf<NovelItem>()
     init { load("saved", saved); load("history", history) }
+    /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
+    fun reload() { saved.clear(); history.clear(); load("saved", saved); load("history", history) }
     private fun json(n: NovelItem) = JSONObject().put("id", n.id).put("title", n.title).put("url", n.url).put("cover", n.cover ?: "").put("synopsis", n.synopsis).put("author", n.author).put("source", n.source).put("genres", JSONArray(n.genres))
     private fun from(o: JSONObject) = NovelItem(o.optString("id"), o.optString("title"), o.optString("url"), o.optString("cover").ifBlank { null }, o.optString("synopsis"), o.optString("author"), o.optJSONArray("genres")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(), o.optString("source", "sakura"))
     private fun load(key: String, into: MutableList<NovelItem>) { runCatching { val a = JSONArray(prefs.getString(key, "[]")); for (i in 0 until a.length()) into.add(from(a.getJSONObject(i))) } }

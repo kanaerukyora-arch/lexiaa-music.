@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         store = Store.get(applicationContext)
+        Account.init(applicationContext) // login Google + sinkron data (kalau sudah masuk)
         GameMode.sync(applicationContext)
         ctrl = PlayerController(applicationContext, store)
         ctrl.connect()

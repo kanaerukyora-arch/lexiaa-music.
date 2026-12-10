@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "638873565238",
+    "project_id": "lexiaa-music",
+    "storage_bucket": "lexiaa-music.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:638873565238:android:f2a3a3bdf462b461ecc097",
+        "android_client_info": {
+          "package_name": "com.lexiaa.music"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "638873565238-pu0kasbsauh7tv80khm3u0dcsbtjugrb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.lexiaa.music",
+            "certificate_hash": "cc9d01413d3fc0d21e7d98b01f99fb578e0e5dac"
+          }
+        },
+        {
+          "client_id": "638873565238-76mr7sfphhogrq7f5cvoki5nab509cea.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDws0IhSkWqIpS0n1AgVnyLW5v8OfqUBFw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "638873565238-76mr7sfphhogrq7f5cvoki5nab509cea.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

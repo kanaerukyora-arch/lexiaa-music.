@@ -1091,6 +1091,13 @@ class AnimeStore private constructor(ctx: Context) {
             val on = sp.getBoolean("an_en_${s.id}", !s.adult)
             s.enabled = on; enabled[s.id] = on
         }
+        loadData()
+    }
+
+    /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
+    fun reload() { library.clear(); history.clear(); progress.clear(); watched.clear(); loadData(); tick++ }
+
+    private fun loadData() {
         load("an_lib", library)
         load("an_hist", history)
         runCatching {

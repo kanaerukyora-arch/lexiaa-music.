@@ -126,7 +126,17 @@ class Store private constructor(ctx: Context) {
     private var lastPlayMs = 0L
     private val todayIds = HashSet<String>()
 
-    init {
+    init { loadData() }
+
+    /** Muat ulang semua data dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
+    fun reload() {
+        favs.clear(); history.clear(); downloads.clear(); playlists.clear(); searchPicks.clear()
+        savedAlbums.clear(); followed.clear(); skips.clear(); artistSkips.clear(); plays.clear(); todayIds.clear()
+        loadData()
+        favListeners.toList().forEach { it() }
+    }
+
+    private fun loadData() {
         loadMap("skips", skips); loadMap("askips", artistSkips); loadMap("plays", plays)
         loadStreak()
         favs.addAll(load("favs"))

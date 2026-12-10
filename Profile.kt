@@ -39,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 
 private val Muted = Color(0xFF9AA0B0)
 private val Blue = Color(0xFF2F6BFF)
@@ -98,6 +102,8 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
         ) {
             Entrance(0) { Text(tx("Profil"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(18.dp))
+            Entrance(1) { AccountCard() }
+            Spacer(Modifier.height(14.dp))
             Entrance(1) { StreakCard(store, Modifier) }
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
@@ -457,4 +463,80 @@ private fun SettingTitle(key: String) {
     Spacer(Modifier.height(18.dp))
     Text(tx(key), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(10.dp))
+}
+
+// ------------------------------------------------------------------ Akun Google (login + sinkron)
+
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun AccountCard() {
+    val ctx = LocalContext.current
+    var confirmOut by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().surfaceCard(shape).padding(16.dp)) {
+        if (Account.uid == null) {
+            Text(tx("Masuk biar data lu aman"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                tx("Lagu yang disukai, playlist, riwayat, manga, anime, dan novel tersimpan di akun Google lu dan bisa dibuka lagi di HP lain."),
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White)
+                    .pressable(0.96f) { ctx.findActivity()?.let { Account.signIn(it) } }
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("G", color = Blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (Account.busy) tx("Tunggu sebentar…") else tx("Masuk dengan Google"),
+                    color = Color(0xFF1A1F2E), fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    Account.photo, null,
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF2A3045)),
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(Account.name ?: tx("Akun Google"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(Account.email ?: "", color = Muted, fontSize = 12.sp, maxLines = 1)
+                }
+                Text(
+                    tx("Keluar"), color = Muted, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable { confirmOut = true }.padding(8.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (Account.busy) Icons.Outlined.Sync else Icons.Outlined.CloudDone, null, tint = Muted, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(Account.status ?: tx("Data tersinkron"), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (!Account.busy) Text(
+                    tx("Sinkronkan"), color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable { Account.syncNow() }.padding(6.dp)
+                )
+            }
+        }
+        if (Account.uid == null) Account.status?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = Color(0xFFFFB454), fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
+    if (confirmOut) ConfirmDialog(
+        tx("Keluar dari akun?"),
+        tx("Data di HP ini tetap ada. Perubahan baru nggak akan tersimpan ke akun sampai lu masuk lagi."),
+        tx("Keluar"),
+        { Account.signOut(); confirmOut = false }, { confirmOut = false }
+    )
 }

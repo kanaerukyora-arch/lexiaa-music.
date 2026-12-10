@@ -470,7 +470,12 @@ class MangaStore private constructor(ctx: Context) {
     private val readSet = HashSet<String>()                     // chapterId yang sudah selesai
     var tick by mutableIntStateOf(0); private set                // naik tiap progres berubah, biar UI ikut segar
 
-    init {
+    init { loadData() }
+
+    /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
+    fun reload() { library.clear(); history.clear(); progress.clear(); readSet.clear(); loadData(); tick++ }
+
+    private fun loadData() {
         load("mg_lib", library)
         load("mg_hist", history)
         runCatching {

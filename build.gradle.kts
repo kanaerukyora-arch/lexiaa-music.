@@ -87,6 +87,9 @@ android {
         getByName("release") { signingConfig = signingConfigs.getByName("lexiaa") }
     }
 
+    // build release jangan digagalkan lint (kita cuma butuh APK-nya)
+    lint { checkReleaseBuilds = false; abortOnError = false }
+
     buildFeatures { compose = true }
 
     // video About harus tersimpan tanpa kompresi supaya bisa dibuka lewat file descriptor

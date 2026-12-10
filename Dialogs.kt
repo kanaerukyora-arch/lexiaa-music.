@@ -1,11 +1,12 @@
 package com.lexiaa.music
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -90,6 +91,23 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
         text = { Text(message, color = Muted) },
         confirmButton = { PinkButton(confirm, onConfirm) },
         dismissButton = { GhostButton(tx("Batal"), onDismiss) }
+    )
+}
+
+/** Pop-up sementara buat menu Light Novel: fitur baca novel lagi ditutup. */
+@Composable
+fun NovelClosedDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Tile, shape = RoundedCornerShape(24.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(22.dp).aspectRatio(810f / 646f))
+                Spacer(Modifier.width(10.dp))
+                Text("Lexiaa Musik", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        text = { Text("Sementara baca novel sedang tidak bisa dibuka. Gw males perbaiki, paling nanti aja.", color = Muted) },
+        confirmButton = { PinkButton("OK", onDismiss) }
     )
 }
 

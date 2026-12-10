@@ -190,7 +190,7 @@ private fun SourceStatusNote() {
 //  ROOT: tumpukan layar anime (menutupi seluruh aplikasi)
 // =====================================================================================
 
-class AQuery(val only: String? = null, val heading: String = "")
+class AQuery(val only: String? = null, val heading: String = "", val genre: String? = null, val nsfw: Boolean = false)
 
 sealed class ADest {
     data class Browse(val q: AQuery, val search: Boolean = false) : ADest()
@@ -262,6 +262,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
     var settings by remember { mutableStateOf(false) }
     val feed = data.items
     val only: String? = null // semua sumber digabung
+    var nsfwAsk by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -293,6 +294,22 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                 }
             }
             item { SourceStatusNote() }
+            // ---- genre (+ NSFW khusus sumber 18+)
+            item {
+                AnSectionHeader(tx("Genre"))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AnimeGenres.list.size) { i ->
+                        val (slug, label) = AnimeGenres.list[i]
+                        MgChip(label, false) { nav.push(ADest.Browse(AQuery(null, label, genre = slug))) }
+                    }
+                    item {
+                        MgChip("NSFW 18+", false) {
+                            if (st.nsfwOk) nav.push(ADest.Browse(AQuery(null, "NSFW 18+", nsfw = true))) else nsfwAsk = true
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
             // ---- lanjut nonton
             if (st.history.isNotEmpty()) {
                 item { AnSectionHeader(tx("Lanjut nonton")) }
@@ -346,6 +363,27 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
         }
     }
     if (settings) AnimeSettingsDialog(st) { settings = false }
+    if (nsfwAsk) Dialog(onDismissRequest = { nsfwAsk = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
+                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(tx("Konten 18+"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                tx("Bagian ini berisi anime dewasa (NSFW) dari sumber NekoPoi. Lanjut hanya kalau umur lu 18 tahun ke atas."),
+                color = Color(0xFFC9CEDB), fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp)
+            )
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MgChip(tx("Batal"), false) { nsfwAsk = false }
+                MgChip(tx("Umur gue 18+"), true) {
+                    st.confirmNsfw(); nsfwAsk = false
+                    nav.push(ADest.Browse(AQuery(null, "NSFW 18+", nsfw = true)))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -450,7 +488,12 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
     val idle = searchMode && text.isBlank()
 
     suspend fun fetch(p: Int): List<Anime>? = anTry {
-        if (searchMode) AnimeHub.search(start.only, text.trim(), p) else AnimeHub.latest(start.only, p)
+        when {
+            searchMode -> AnimeHub.search(start.only, text.trim(), p)
+            start.nsfw -> AnimeHub.nsfw(p)
+            start.genre != null -> AnimeHub.genre(start.genre, p)
+            else -> AnimeHub.latest(start.only, p)
+        }
     }
 
     LaunchedEffect(text, loadKey) {
@@ -469,7 +512,8 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
             val r = fetch(page + 1)
             if (r == null) err = true
             else {
-                val fresh = r.filter { n -> res.none { it.id == n.id } }
+                val seenKeys = res.map { titleKey(it.title) }.toHashSet()
+                val fresh = r.filter { n -> seenKeys.add(titleKey(n.title)) }
                 if (fresh.isEmpty()) end = true else { res.addAll(fresh); page += 1 }
             }
             busy = false

@@ -287,7 +287,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                 Entrance(1) {
                     if (feed == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
                     else {
-                        val hero = feed.filter { it.cover != null }.take(8)
+                        val hero = feed.filter { it.cover != null }.take(6)
                         if (hero.isNotEmpty()) AnimeHero(hero) { nav.push(ADest.Detail(it)) }
                         else AnError("Gagal memuat anime", "Sumber nggak bisa dibuka dari aplikasi. Cek internet, atau coba sumber lain.") { scope.launch { data.key = ""; data.load(st) } }
                     }
@@ -326,7 +326,8 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     repeat(5) { Skeleton(Modifier.fillMaxWidth().height(62.dp), RoundedCornerShape(14.dp)) }
                 } else if (feed.isEmpty()) Text(tx("Belum ada update."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
                 else Entrance(0) {
-                    val top = feed.take(8)
+                    val heroIds = feed.filter { it.cover != null }.take(6).map { it.id }.toSet()
+                    val top = feed.filter { it.id !in heroIds }.take(8)
                     Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f)) {
                         top.forEachIndexed { i, a ->
                             Row(
@@ -345,9 +346,14 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                 }
             }
             // ---- semua anime: grid cover langsung (3 kolom), sumber digabung
-            if (feed != null && feed.size > 8) {
+            val shownIds = feed?.let { f ->
+                val h = f.filter { it.cover != null }.take(6).map { it.id }.toSet()
+                h + f.filter { it.id !in h }.take(8).map { it.id }
+            }.orEmpty()
+            val rest = feed?.filter { it.id !in shownIds }.orEmpty()
+            if (feed != null && rest.isNotEmpty()) {
                 item { AnSectionHeader(tx("Semua anime")) { nav.push(ADest.Browse(AQuery(null, tx("Semua anime")))) } }
-                items(feed.drop(8).chunked(3)) { row ->
+                items(rest.chunked(3)) { row ->
                     Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { a -> AnPoster(a, Modifier.weight(1f)) { nav.push(ADest.Detail(a)) } }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -743,9 +749,11 @@ private fun AnWindowEffect(full: Boolean) {
 @Composable
 private fun AnDirectPlayer(
     s: AStream, fallbackReferer: String, startMs: Long, modifier: Modifier,
-    onPos: (Long) -> Unit, onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit
+    onPos: (Long) -> Unit, onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit,
+    onVideoHeight: (Int) -> Unit = {}
 ) {
     val ctx = LocalContext.current
+    val vh by rememberUpdatedState(onVideoHeight)
     val url = s.url
     val referer = s.referer.ifBlank { fallbackReferer }
     val pos by rememberUpdatedState(onPos)
@@ -767,6 +775,7 @@ private fun AnDirectPlayer(
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (videoSize.height > 0) vh(videoSize.height) }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 AnimeHttp.note("exoplayer error ${error.errorCodeName} url=$url")
                 failed()
@@ -819,10 +828,25 @@ private fun pickQuality(list: List<AStream>, pref: Int): AStream? {
 
 private fun qLabel(q: Int) = if (q == 0) "Auto" else "${q}p"
 
+private fun servers0(l: List<AStream>) = l.groupBy { it.server }.toList()
+
+/** Seberapa jauh grup server ini dari kualitas yang diinginkan (0 = pas) */
+private fun qGap(g: List<AStream>, pref: Int): Int {
+    if (pref == 0) return if (g.any { it.quality == 0 }) 0 else 1
+    val known = g.map { it.quality }.filter { it > 0 }
+    if (known.isEmpty()) return 10_000
+    return known.minOf { kotlin.math.abs(it - pref) }
+}
+
+/** Server yang paling pas dengan kualitas favorit; yang gagal dilewati */
+private fun bestServer(servers: List<Pair<String, List<AStream>>>, pref: Int, failed: List<String>): Int {
+    val ok = servers.indices.filter { servers[it].first !in failed }
+    return ok.minByOrNull { qGap(servers[it].second, pref) } ?: 0
+}
+
 /** Baris pilihan kualitas: Auto, 360p, 480p, 720p (+1080p kalau ada). Yang nggak tersedia di server ini diredupkan. */
 @Composable
-private fun AnQualityRow(group: List<AStream>, pref: Int, current: AStream?, onPick: (Int) -> Unit) {
-    val have = group.map { it.quality }.toSet()
+private fun AnQualityRow(have: Set<Int>, current: AStream?, onPick: (Int) -> Unit) {
     val all = (listOf(0).filter { it in have } + listOf(360, 480, 720) + listOf(1080).filter { it in have } + have.filter { it > 0 && it !in listOf(360, 480, 720, 1080) }).distinct().sorted()
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(all.size) { i ->
@@ -857,8 +881,8 @@ private fun AnPlayerSettings(
                 MgIcon(Icons.Rounded.Close, 36, onClick = onDismiss)
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
-                servers.getOrNull(srvIdx)?.second?.let { AnQualityRow(it, pref, current, onQuality) }
-                Text(tx("Kalau kualitas yang dipilih nggak ada di server ini, dipakai yang paling dekat."), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                AnQualityRow(servers.flatMap { it.second }.map { it.quality }.toSet(), current, onQuality)
+                Text(tx("Kualitas yang redup nggak tersedia di semua server episode ini. Pilih kualitas, server yang punya otomatis dipakai."), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 if (servers.size > 1) {
                     Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -883,6 +907,9 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     var elsewhereTried by remember(ep.url) { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     val failed = remember(ep.url) { mutableStateListOf<String>() }
+    val actualH = remember(ep.url) { mutableStateMapOf<String, Int>() } // resolusi SEBENARNYA yang diputar, per URL
+    var upgrading by remember(ep.url) { mutableStateOf(false) }
+    var upgradeTried by remember(ep.url) { mutableStateOf(false) }
     val ref = refOf(a)
 
     AnWindowEffect(full)
@@ -897,6 +924,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
         try {
             val r = AnimeHub.streams(ep, a)
             streams = r
+            if (r.isNotEmpty()) srvIdx = bestServer(r.groupBy { it.server }.toList(), st.quality, emptyList())
             if (r.isEmpty()) errMsg = "Nggak nemu video yang bisa diputar dari sumber ini."
         } catch (e: CancellationException) { throw e }
         catch (e: AnimeBlockedException) { streams = emptyList(); errMsg = "Sumber ini diblokir proteksi anti-bot." }
@@ -917,7 +945,33 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
         }
     }
 
+    // video jalan tapi cuma kualitas rendah (<720p): cari server yang sama di sumber lain buat nambah pilihan kualitas
+    LaunchedEffect(ep.url, streams, allFailed) {
+        val cur = streams
+        if (cur != null && cur.isNotEmpty() && !upgradeTried && !allFailed && !searching && cur.maxOf { it.quality } < 720) {
+            upgradeTried = true; upgrading = true
+            val extra = anTry { AnimeHub.streamsElsewhere(ep, a, gatherAll = true) }.orEmpty()
+            upgrading = false
+            if (extra.isNotEmpty()) {
+                val merged = (cur + extra).distinctBy { it.url }
+                val oldGap = servers0(cur).let { g -> qGap(g.getOrNull(srvIdx)?.second.orEmpty(), st.quality) }
+                streams = merged
+                val g = servers0(merged)
+                val b = bestServer(g, st.quality, failed)
+                if (qGap(g[b].second, st.quality) < oldGap) srvIdx = b
+            }
+        }
+    }
+
     val servers = remember(streams) { streams.orEmpty().groupBy { it.server }.toList() }
+    val allQ = remember(streams) { streams.orEmpty().map { it.quality }.toSet() }
+    // pilih kualitas: server yang sekarang dipakai kalau punya, kalau nggak pindah ke server yang punya
+    fun pickQ(q: Int) {
+        st.chooseQuality(q)
+        if (servers.getOrNull(srvIdx)?.second?.any { it.quality == q } == true) return
+        val i = servers.indices.firstOrNull { servers[it].first !in failed && servers[it].second.any { x -> x.quality == q } }
+        if (i != null) { allFailed = false; srvIdx = i }
+    }
     val group = servers.getOrNull(srvIdx)?.second
     val s = group?.let { pickQuality(it, st.quality) }
 
@@ -959,7 +1013,8 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                             if (st.autoNext && idx < eps.lastIndex) go(idx + 1)
                         },
                         onFullscreen = { setFull(!full) },
-                        onError = { failover() }
+                        onError = { failover() },
+                        onVideoHeight = { actualH[s.url] = it }
                     )
                 }
             }
@@ -974,7 +1029,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text(qLabel(s.quality), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+                    Text(actualH[s.url]?.let { "${it}p" } ?: qLabel(s.quality), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
@@ -998,7 +1053,9 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
                 if (group != null) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.padding(top = 14.dp)) {
                         Text(tx("Kualitas"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                        AnQualityRow(group, st.quality, s) { st.chooseQuality(it) }
+                        AnQualityRow(allQ, s) { pickQ(it) }
+                        if (upgrading) Text(tx("Mencari kualitas lebih tinggi di sumber lain…"), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                        else if (s != null && actualH[s.url] != null) Text(txf("Resolusi video yang sedang diputar: {n}p", "n" to (actualH[s.url] ?: 0)), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
                 if (servers.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1037,7 +1094,7 @@ fun AnimeWatch(a: Anime, eps: List<AEpisode>, startIndex: Int, st: AnimeStore, c
     if (settingsOpen) AnPlayerSettings(
         servers, srvIdx, st.quality, s,
         onServer = { allFailed = false; srvIdx = it },
-        onQuality = { st.chooseQuality(it) },
+        onQuality = { pickQ(it) },
         onDismiss = { settingsOpen = false }
     )
 }

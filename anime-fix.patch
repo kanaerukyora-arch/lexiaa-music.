@@ -1,5 +1,5 @@
 --- /tmp/orig/lexiaa-music.-main/AnimeApi.kt	2026-12-10 05:36:48.000000000 +0000
-+++ AnimeApi.kt	2026-12-10 06:09:10.273024274 +0000
++++ AnimeApi.kt	2026-12-10 06:34:57.722138759 +0000
 @@ -55,12 +55,13 @@
      val tags: List<String> = emptyList(),
      val status: String = "",
@@ -16,20 +16,30 @@
      val label: String get() = if (num.isNotBlank()) "Eps $num" else "Episode"
  }
  
-@@ -168,6 +169,12 @@
+@@ -168,6 +169,22 @@
  private fun animeKey(src: String, title: String) =
      src + ":" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
  
 +/** Kunci judul buat nyamain anime yang sama di banyak sumber ("Judul X Sub Indo" == "judul x") */
 +fun titleKey(t: String): String = t.lowercase()
 +    .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
-+    .replace(Regex("(?i)\\b(subtitle indonesia|sub indonesia|sub indo|batch|bd|tv)\\b"), " ")
++    .replace(Regex("(?i)\\b(subtitle indonesia|sub indonesia|sub indo|batch|bd|tv|season|musim|part|cour)\\b"), " ")
++    .replace(Regex("(?i)\\b(\\d+)(st|nd|rd|th)\\b"), "$1")
 +    .replace(Regex("[^a-z0-9]+"), "")
++
++/** Kunci gambar sampul: nama file tanpa ukuran (-300x400) & query, biar cover yang sama dari judul beda ketahuan */
++fun coverKey(u: String?): String? {
++    if (u.isNullOrBlank()) return null
++    val f = u.substringBefore('?').substringAfterLast('/').lowercase()
++        .replace(Regex("-\\d+x\\d+(?=\\.)"), "").replace(Regex("\\.(jpe?g|png|webp)$"), "")
++    if (Regex("(?i)no-?image|placeholder|default|blank|lazy|loading|logo|poster-?not").containsMatchIn(f)) return null
++    return f.takeIf { it.length >= 8 }
++}
 +
  private fun epNumOf(text: String): String {
      Regex("(?i)(?:episode|eps?)[\\s._-]*(\\d+(?:\\.\\d+)?)").find(text)?.let { return it.groupValues[1] }
      return Regex("(\\d+(?:\\.\\d+)?)").findAll(text).lastOrNull()?.groupValues?.get(1).orEmpty()
-@@ -258,6 +265,9 @@
+@@ -258,6 +275,9 @@
      abstract suspend fun detail(a: Anime): Anime
      abstract suspend fun episodes(a: Anime): List<AEpisode>
  
@@ -39,7 +49,38 @@
      /** Daftar server buat satu episode. Default: baca iframe/video/link langsung di halaman episodenya. */
      open suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
          val (d, html) = docRaw(ep.url)
-@@ -322,6 +332,15 @@
+@@ -309,6 +329,30 @@
+             val c = card(id, raw, url, e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
+             out.putIfAbsent(c.id, c)
+         }
++        if (out.isEmpty()) return parseGeneric(doc)
++        return out.values.toList()
++    }
++
++    /**
++     * Cadangan kalau tema situs beda dari yang umum: ambil tiap blok yang punya link + gambar + judul.
++     * Cuma link ke host yang sama dan bukan halaman navigasi (kategori, tag, page, dll).
++     */
++    protected fun parseGeneric(doc: Document): List<Anime> {
++        val out = LinkedHashMap<String, Anime>()
++        val host = doc.location().substringAfter("://").substringBefore('/')
++        val skip = Regex("(?i)/(category|tag|genre|genres|page|author|wp-|feed|search|contact|dmca|privacy|about|hentai-list|list)(/|$|\\?)")
++        for (e in doc.select("article, .eropost, .post, .item, .card, li")) {
++            val img = e.selectFirst("img") ?: continue
++            val a = e.select("a[href]").firstOrNull { l ->
++                val u = l.absUrl("href")
++                u.contains(host) && !skip.containsMatchIn(u.substringAfter(host)) && u.substringAfter(host).trim('/').isNotEmpty()
++            } ?: continue
++            val raw = e.selectFirst("h1, h2, h3, h4, .title, .tt")?.text().orEmpty()
++                .ifBlank { a.attr("title") }.ifBlank { img.attr("alt") }.ifBlank { a.text() }
++            val ep = epNumOf(if (a.absUrl("href").contains("episode", true)) raw else "")
++            val c = card(id, raw, a.absUrl("href"), e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
++            out.putIfAbsent(c.id, c)
++        }
+         return out.values.toList()
+     }
+ 
+@@ -322,6 +366,15 @@
      override suspend fun search(q: String, page: Int): List<Anime> =
          parseCards(doc(if (page <= 1) "/?s=${enc(q)}" else "/page/$page/?s=${enc(q)}"))
  
@@ -55,7 +96,7 @@
      /** Halaman seri: kalau yang dikasih halaman episode, cari link "semua episode"-nya dulu */
      private suspend fun series(a: Anime): Document {
          val d = doc(a.url)
-@@ -383,6 +402,18 @@
+@@ -383,6 +436,18 @@
  
      override suspend fun latest(page: Int) = parseVenz(doc(if (page <= 1) "/ongoing-anime/" else "/ongoing-anime/page/$page/"))
  
@@ -74,7 +115,7 @@
      override suspend fun search(q: String, page: Int): List<Anime> =
          if (page > 1) emptyList() else parseVenz(doc("/?s=${enc(q)}&post_type=anime"))
  
-@@ -477,6 +508,9 @@
+@@ -477,6 +542,9 @@
      override suspend fun search(q: String, page: Int) =
          parseItems(doc("/anime?search=${enc(q)}&order_by=oldest&page=${page.coerceAtLeast(1)}"))
  
@@ -84,10 +125,31 @@
      override suspend fun detail(a: Anime): Anime {
          val d = doc(a.url)
          val tags = d.select(".anime__details__widget a[href*=genre], a[href*=/properties/genre]").map { it.text().trim().trimEnd(',') }.filter { it.isNotBlank() }.distinct()
-@@ -527,6 +561,18 @@
- /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
- object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true)
+@@ -525,7 +593,37 @@
+ object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
  
+ /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
+-object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true)
++object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true) {
++    // Situs ini bukan tema Themesia: tiap postingan = satu episode. Dicoba beberapa halaman daftar + parser generik.
++    override suspend fun latest(page: Int): List<Anime> {
++        val pg = if (page <= 1) "" else "page/$page/"
++        for (path in listOf("/$pg", "/category/hentai/$pg", "/hentai/$pg")) {
++            val r = tryOrNull { parseCards(doc(path)) }.orEmpty()
++            if (r.isNotEmpty()) return r
++        }
++        AnimeHttp.note("nekopoi: semua halaman daftar kosong / gagal diurai")
++        return emptyList()
++    }
++
++    override suspend fun episodes(a: Anime): List<AEpisode> {
++        val r = tryOrNull { super.episodes(a) }.orEmpty()
++        if (r.isNotEmpty()) return r
++        // halaman yang dibuka memang halaman episode: putar itu sendiri
++        return listOf(AEpisode(a.url, epNumOf(a.url.substringAfterLast("episode", a.latestEp)).ifBlank { "1" }, "", ""))
++    }
++}
++
 +/** Daftar genre buat chip di layar Anime. slug = dipakai di URL situs sumber. */
 +object AnimeGenres {
 +    val list: List<Pair<String, String>> = listOf(
@@ -99,11 +161,10 @@
 +        "seinen" to "Seinen", "magic" to "Magic", "demons" to "Demons", "historical" to "Historical"
 +    )
 +}
-+
+ 
  // =====================================================================================
  //  HUB: gabung semua sumber
- // =====================================================================================
-@@ -543,8 +589,9 @@
+@@ -543,8 +641,9 @@
  
      fun byId(id: String): AnimeSource? = sources.firstOrNull { it.id == id }
  
@@ -114,7 +175,7 @@
  
      private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
          try {
-@@ -563,7 +610,25 @@
+@@ -563,7 +662,30 @@
          return out
      }
  
@@ -125,8 +186,13 @@
 +     */
 +    private fun dedupe(list: List<Anime>): List<Anime> {
 +        val map = LinkedHashMap<String, Anime>()
++        val byCover = HashMap<String, String>() // kunci cover -> kunci judul pertama yang memakainya
 +        for (a in list) {
-+            val k = titleKey(a.title).ifBlank { a.id }
++            var k = titleKey(a.title).ifBlank { a.id }
++            val ck = coverKey(a.cover)
++            // judul beda tulisan tapi gambar sampulnya sama = anime yang sama
++            if (!map.containsKey(k) && ck != null) byCover[ck]?.let { m -> if (map[m]?.source != a.source) k = m } // cover sama dari SUMBER LAIN saja
++            if (ck != null) byCover.putIfAbsent(ck, k)
 +            val cur = map[k]
 +            if (cur == null) { map[k] = a; continue }
 +            if (cur.source == a.source || cur.alts.any { it.source == a.source }) continue
@@ -141,7 +207,7 @@
  
      suspend fun latest(only: String?, page: Int): List<Anime> = coroutineScope {
          val lists = pick(only).map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-@@ -575,15 +640,42 @@
+@@ -575,15 +697,42 @@
          dedupe(interleave(lists))
      }
  
@@ -186,7 +252,7 @@
          val raw = src.streams(ep, a)
          return AnimeResolver.resolve(raw, ep.url)
      }
-@@ -613,6 +705,17 @@
+@@ -613,6 +762,17 @@
          return if (x != null && y != null) x == y else a == b
      }
  
@@ -204,7 +270,7 @@
      private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
          // judul panjang sering nggak ketemu di pencarian situs lain: coba judul penuh, lalu 4 kata pertama
          val queries = listOf(title, title.split(Regex("[\\s,:]+")).take(4).joinToString(" ")).distinct()
-@@ -621,33 +724,41 @@
+@@ -621,33 +781,46 @@
          for (q in queries) {
              val hits = tryOrNull { s.search(q, 1) }.orEmpty()
              seen += hits.size
@@ -224,11 +290,7 @@
      }
  
 -    /** Sumber asal nggak bisa diputar: cari judul + nomor episode yang sama di sumber lain, 4 sumber sekaligus */
-+    /**
-+     * Sumber asal nggak bisa diputar: coba dulu sumber yang SUDAH ketahuan punya judul ini (a.alts, tanpa cari ulang),
-+     * baru cari judul + nomor episode yang sama di sumber lain. 4 sumber sekaligus, berhenti di batch pertama yang dapat video.
-+     */
-     suspend fun streamsElsewhere(ep: AEpisode, a: Anime): List<AStream> = coroutineScope {
+-    suspend fun streamsElsewhere(ep: AEpisode, a: Anime): List<AStream> = coroutineScope {
 -        val others = sources.filter { it.enabled && it.id != a.source }
 -        for (chunk in others.chunked(4)) {
 -            val found = chunk.map { s ->
@@ -239,6 +301,11 @@
 -                }
 -            }.awaitAll().flatten()
 -            if (found.isNotEmpty()) return@coroutineScope found
++    /**
++     * Sumber asal nggak bisa diputar: coba dulu sumber yang SUDAH ketahuan punya judul ini (a.alts, tanpa cari ulang),
++     * baru cari judul + nomor episode yang sama di sumber lain. 4 sumber sekaligus, berhenti di batch pertama yang dapat video.
++     */
++    suspend fun streamsElsewhere(ep: AEpisode, a: Anime, gatherAll: Boolean = false): List<AStream> = coroutineScope {
 +        val curId = ep.source.ifBlank { a.source }
 +        val adult = byId(curId)?.adult ?: false // 18+ cuma dicari di sumber 18+, dan sebaliknya
 +        val pool = sources.filter { it.enabled && it.id != curId && it.adult == adult }
@@ -246,6 +313,7 @@
 +        val knownIds = known.map { it.first.id }.toSet()
 +
 +        suspend fun run(jobs: List<suspend () -> List<AStream>>): List<AStream> {
++            val acc = ArrayList<AStream>()
 +            for (chunk in jobs.chunked(4)) {
 +                val found = chunk.map { j ->
 +                    async {
@@ -254,19 +322,23 @@
 +                        catch (e: Exception) { AnimeHttp.note("cari di sumber lain gagal: ${e.message}"); emptyList<AStream>() }
 +                    }
 +                }.awaitAll().flatten()
-+                if (found.isNotEmpty()) return found
++                acc.addAll(found)
++                if (acc.isNotEmpty() && !gatherAll) break
 +            }
-+            return emptyList()
++            return acc.distinctBy { it.url }
          }
 -        emptyList()
 +
 +        val first = run(known.map { (s, h) -> suspend { episodeOnHit(s, h, ep.num) } })
-+        if (first.isNotEmpty()) return@coroutineScope first
-+        run(pool.filter { it.id !in knownIds }.map { s -> suspend { episodeOn(s, a.title, ep.num) } })
++        if (first.isNotEmpty() && !gatherAll) return@coroutineScope first
++        // gatherAll (cari kualitas lebih tinggi): kalau sumber yang sudah dikenal belum ada yang >=720p, cari di maksimal 8 sumber lain
++        if (gatherAll && first.any { it.quality >= 720 }) return@coroutineScope first
++        val more = run(pool.filter { it.id !in knownIds }.take(if (gatherAll) 8 else Int.MAX_VALUE).map { s -> suspend { episodeOn(s, a.title, ep.num) } })
++        (first + more).distinctBy { it.url }
      }
  }
  
-@@ -681,6 +792,13 @@
+@@ -681,6 +854,13 @@
      var quality by mutableIntStateOf(sp.getInt("an_quality", 720)); private set
      fun chooseQuality(q: Int) { quality = q; sp.edit().putInt("an_quality", q).apply() }
  
@@ -281,7 +353,7 @@
      fun chooseAutoNext(b: Boolean) { autoNext = b; sp.edit().putBoolean("an_autonext", b).apply() }
  
 --- /tmp/orig/lexiaa-music.-main/AnimeUi.kt	2026-12-10 05:36:48.000000000 +0000
-+++ AnimeUi.kt	2026-12-10 06:18:30.220251951 +0000
++++ AnimeUi.kt	2026-12-10 06:34:22.662063801 +0000
 @@ -190,7 +190,7 @@
  //  ROOT: tumpukan layar anime (menutupi seluruh aplikasi)
  // =====================================================================================
@@ -299,7 +371,15 @@
  
      Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
          LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
-@@ -293,6 +294,22 @@
+@@ -286,13 +287,29 @@
+                 Entrance(1) {
+                     if (feed == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
+                     else {
+-                        val hero = feed.filter { it.cover != null }.take(8)
++                        val hero = feed.filter { it.cover != null }.take(6)
+                         if (hero.isNotEmpty()) AnimeHero(hero) { nav.push(ADest.Detail(it)) }
+                         else AnError("Gagal memuat anime", "Sumber nggak bisa dibuka dari aplikasi. Cek internet, atau coba sumber lain.") { scope.launch { data.key = ""; data.load(st) } }
+                     }
                  }
              }
              item { SourceStatusNote() }
@@ -322,7 +402,34 @@
              // ---- lanjut nonton
              if (st.history.isNotEmpty()) {
                  item { AnSectionHeader(tx("Lanjut nonton")) }
-@@ -346,6 +363,27 @@
+@@ -309,7 +326,8 @@
+                     repeat(5) { Skeleton(Modifier.fillMaxWidth().height(62.dp), RoundedCornerShape(14.dp)) }
+                 } else if (feed.isEmpty()) Text(tx("Belum ada update."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                 else Entrance(0) {
+-                    val top = feed.take(8)
++                    val heroIds = feed.filter { it.cover != null }.take(6).map { it.id }.toSet()
++                    val top = feed.filter { it.id !in heroIds }.take(8)
+                     Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f)) {
+                         top.forEachIndexed { i, a ->
+                             Row(
+@@ -328,9 +346,14 @@
+                 }
+             }
+             // ---- semua anime: grid cover langsung (3 kolom), sumber digabung
+-            if (feed != null && feed.size > 8) {
++            val shownIds = feed?.let { f ->
++                val h = f.filter { it.cover != null }.take(6).map { it.id }.toSet()
++                h + f.filter { it.id !in h }.take(8).map { it.id }
++            }.orEmpty()
++            val rest = feed?.filter { it.id !in shownIds }.orEmpty()
++            if (feed != null && rest.isNotEmpty()) {
+                 item { AnSectionHeader(tx("Semua anime")) { nav.push(ADest.Browse(AQuery(null, tx("Semua anime")))) } }
+-                items(feed.drop(8).chunked(3)) { row ->
++                items(rest.chunked(3)) { row ->
+                     Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                         row.forEach { a -> AnPoster(a, Modifier.weight(1f)) { nav.push(ADest.Detail(a)) } }
+                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+@@ -346,6 +369,27 @@
          }
      }
      if (settings) AnimeSettingsDialog(st) { settings = false }
@@ -350,7 +457,7 @@
  }
  
  @Composable
-@@ -450,7 +488,12 @@
+@@ -450,7 +494,12 @@
      val idle = searchMode && text.isBlank()
  
      suspend fun fetch(p: Int): List<Anime>? = anTry {
@@ -364,7 +471,7 @@
      }
  
      LaunchedEffect(text, loadKey) {
-@@ -469,7 +512,8 @@
+@@ -469,7 +518,8 @@
              val r = fetch(page + 1)
              if (r == null) err = true
              else {
@@ -374,7 +481,119 @@
                  if (fresh.isEmpty()) end = true else { res.addAll(fresh); page += 1 }
              }
              busy = false
-@@ -901,7 +945,7 @@
+@@ -699,9 +749,11 @@
+ @Composable
+ private fun AnDirectPlayer(
+     s: AStream, fallbackReferer: String, startMs: Long, modifier: Modifier,
+-    onPos: (Long) -> Unit, onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit
++    onPos: (Long) -> Unit, onTick: (Long, Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit,
++    onVideoHeight: (Int) -> Unit = {}
+ ) {
+     val ctx = LocalContext.current
++    val vh by rememberUpdatedState(onVideoHeight)
+     val url = s.url
+     val referer = s.referer.ifBlank { fallbackReferer }
+     val pos by rememberUpdatedState(onPos)
+@@ -723,6 +775,7 @@
+     DisposableEffect(player) {
+         val l = object : Player.Listener {
+             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
++            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (videoSize.height > 0) vh(videoSize.height) }
+             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                 AnimeHttp.note("exoplayer error ${error.errorCodeName} url=$url")
+                 failed()
+@@ -775,10 +828,25 @@
+ 
+ private fun qLabel(q: Int) = if (q == 0) "Auto" else "${q}p"
+ 
++private fun servers0(l: List<AStream>) = l.groupBy { it.server }.toList()
++
++/** Seberapa jauh grup server ini dari kualitas yang diinginkan (0 = pas) */
++private fun qGap(g: List<AStream>, pref: Int): Int {
++    if (pref == 0) return if (g.any { it.quality == 0 }) 0 else 1
++    val known = g.map { it.quality }.filter { it > 0 }
++    if (known.isEmpty()) return 10_000
++    return known.minOf { kotlin.math.abs(it - pref) }
++}
++
++/** Server yang paling pas dengan kualitas favorit; yang gagal dilewati */
++private fun bestServer(servers: List<Pair<String, List<AStream>>>, pref: Int, failed: List<String>): Int {
++    val ok = servers.indices.filter { servers[it].first !in failed }
++    return ok.minByOrNull { qGap(servers[it].second, pref) } ?: 0
++}
++
+ /** Baris pilihan kualitas: Auto, 360p, 480p, 720p (+1080p kalau ada). Yang nggak tersedia di server ini diredupkan. */
+ @Composable
+-private fun AnQualityRow(group: List<AStream>, pref: Int, current: AStream?, onPick: (Int) -> Unit) {
+-    val have = group.map { it.quality }.toSet()
++private fun AnQualityRow(have: Set<Int>, current: AStream?, onPick: (Int) -> Unit) {
+     val all = (listOf(0).filter { it in have } + listOf(360, 480, 720) + listOf(1080).filter { it in have } + have.filter { it > 0 && it !in listOf(360, 480, 720, 1080) }).distinct().sorted()
+     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+         items(all.size) { i ->
+@@ -813,8 +881,8 @@
+                 MgIcon(Icons.Rounded.Close, 36, onClick = onDismiss)
+             }
+             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
+-                servers.getOrNull(srvIdx)?.second?.let { AnQualityRow(it, pref, current, onQuality) }
+-                Text(tx("Kalau kualitas yang dipilih nggak ada di server ini, dipakai yang paling dekat."), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
++                AnQualityRow(servers.flatMap { it.second }.map { it.quality }.toSet(), current, onQuality)
++                Text(tx("Kualitas yang redup nggak tersedia di semua server episode ini. Pilih kualitas, server yang punya otomatis dipakai."), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                 if (servers.size > 1) {
+                     Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -839,6 +907,9 @@
+     var elsewhereTried by remember(ep.url) { mutableStateOf(false) }
+     var settingsOpen by remember { mutableStateOf(false) }
+     val failed = remember(ep.url) { mutableStateListOf<String>() }
++    val actualH = remember(ep.url) { mutableStateMapOf<String, Int>() } // resolusi SEBENARNYA yang diputar, per URL
++    var upgrading by remember(ep.url) { mutableStateOf(false) }
++    var upgradeTried by remember(ep.url) { mutableStateOf(false) }
+     val ref = refOf(a)
+ 
+     AnWindowEffect(full)
+@@ -853,6 +924,7 @@
+         try {
+             val r = AnimeHub.streams(ep, a)
+             streams = r
++            if (r.isNotEmpty()) srvIdx = bestServer(r.groupBy { it.server }.toList(), st.quality, emptyList())
+             if (r.isEmpty()) errMsg = "Nggak nemu video yang bisa diputar dari sumber ini."
+         } catch (e: CancellationException) { throw e }
+         catch (e: AnimeBlockedException) { streams = emptyList(); errMsg = "Sumber ini diblokir proteksi anti-bot." }
+@@ -873,7 +945,33 @@
+         }
+     }
+ 
++    // video jalan tapi cuma kualitas rendah (<720p): cari server yang sama di sumber lain buat nambah pilihan kualitas
++    LaunchedEffect(ep.url, streams, allFailed) {
++        val cur = streams
++        if (cur != null && cur.isNotEmpty() && !upgradeTried && !allFailed && !searching && cur.maxOf { it.quality } < 720) {
++            upgradeTried = true; upgrading = true
++            val extra = anTry { AnimeHub.streamsElsewhere(ep, a, gatherAll = true) }.orEmpty()
++            upgrading = false
++            if (extra.isNotEmpty()) {
++                val merged = (cur + extra).distinctBy { it.url }
++                val oldGap = servers0(cur).let { g -> qGap(g.getOrNull(srvIdx)?.second.orEmpty(), st.quality) }
++                streams = merged
++                val g = servers0(merged)
++                val b = bestServer(g, st.quality, failed)
++                if (qGap(g[b].second, st.quality) < oldGap) srvIdx = b
++            }
++        }
++    }
++
+     val servers = remember(streams) { streams.orEmpty().groupBy { it.server }.toList() }
++    val allQ = remember(streams) { streams.orEmpty().map { it.quality }.toSet() }
++    // pilih kualitas: server yang sekarang dipakai kalau punya, kalau nggak pindah ke server yang punya
++    fun pickQ(q: Int) {
++        st.chooseQuality(q)
++        if (servers.getOrNull(srvIdx)?.second?.any { it.quality == q } == true) return
++        val i = servers.indices.firstOrNull { servers[it].first !in failed && servers[it].second.any { x -> x.quality == q } }
++        if (i != null) { allFailed = false; srvIdx = i }
++    }
+     val group = servers.getOrNull(srvIdx)?.second
+     val s = group?.let { pickQuality(it, st.quality) }
+ 
+@@ -901,7 +999,7 @@
                  streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                      Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
                  }
@@ -383,7 +602,44 @@
                  else -> key(s.url) {
                      AnDirectPlayer(
                          s, ref, posRef[0], Modifier.fillMaxSize(),
-@@ -999,7 +1043,8 @@
+@@ -915,7 +1013,8 @@
+                             if (st.autoNext && idx < eps.lastIndex) go(idx + 1)
+                         },
+                         onFullscreen = { setFull(!full) },
+-                        onError = { failover() }
++                        onError = { failover() },
++                        onVideoHeight = { actualH[s.url] = it }
+                     )
+                 }
+             }
+@@ -930,7 +1029,7 @@
+                     verticalAlignment = Alignment.CenterVertically
+                 ) {
+                     Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
+-                    Text(qLabel(s.quality), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
++                    Text(actualH[s.url]?.let { "${it}p" } ?: qLabel(s.quality), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+                 }
+             }
+         }
+@@ -954,7 +1053,9 @@
+                 if (group != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                     Column(Modifier.padding(top = 14.dp)) {
+                         Text(tx("Kualitas"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+-                        AnQualityRow(group, st.quality, s) { st.chooseQuality(it) }
++                        AnQualityRow(allQ, s) { pickQ(it) }
++                        if (upgrading) Text(tx("Mencari kualitas lebih tinggi di sumber lain…"), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
++                        else if (s != null && actualH[s.url] != null) Text(txf("Resolusi video yang sedang diputar: {n}p", "n" to (actualH[s.url] ?: 0)), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                     }
+                 }
+                 if (servers.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
+@@ -993,13 +1094,14 @@
+     if (settingsOpen) AnPlayerSettings(
+         servers, srvIdx, st.quality, s,
+         onServer = { allFailed = false; srvIdx = it },
+-        onQuality = { st.chooseQuality(it) },
++        onQuality = { pickQ(it) },
+         onDismiss = { settingsOpen = false }
+     )
  }
  
  @Composable
@@ -393,7 +649,7 @@
      Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
          Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
          Text(tx(msg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-@@ -1012,6 +1057,10 @@
+@@ -1012,6 +1114,10 @@
                  tx("Salin info error"), color = Color.White, fontSize = 13.sp,
                  modifier = Modifier.pressable(0.95f) { clip.setText(androidx.compose.ui.text.AnnotatedString(AnimeHttp.dump())) }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
              )

@@ -172,8 +172,18 @@ private fun animeKey(src: String, title: String) =
 /** Kunci judul buat nyamain anime yang sama di banyak sumber ("Judul X Sub Indo" == "judul x") */
 fun titleKey(t: String): String = t.lowercase()
     .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
-    .replace(Regex("(?i)\\b(subtitle indonesia|sub indonesia|sub indo|batch|bd|tv)\\b"), " ")
+    .replace(Regex("(?i)\\b(subtitle indonesia|sub indonesia|sub indo|batch|bd|tv|season|musim|part|cour)\\b"), " ")
+    .replace(Regex("(?i)\\b(\\d+)(st|nd|rd|th)\\b"), "$1")
     .replace(Regex("[^a-z0-9]+"), "")
+
+/** Kunci gambar sampul: nama file tanpa ukuran (-300x400) & query, biar cover yang sama dari judul beda ketahuan */
+fun coverKey(u: String?): String? {
+    if (u.isNullOrBlank()) return null
+    val f = u.substringBefore('?').substringAfterLast('/').lowercase()
+        .replace(Regex("-\\d+x\\d+(?=\\.)"), "").replace(Regex("\\.(jpe?g|png|webp)$"), "")
+    if (Regex("(?i)no-?image|placeholder|default|blank|lazy|loading|logo|poster-?not").containsMatchIn(f)) return null
+    return f.takeIf { it.length >= 8 }
+}
 
 private fun epNumOf(text: String): String {
     Regex("(?i)(?:episode|eps?)[\\s._-]*(\\d+(?:\\.\\d+)?)").find(text)?.let { return it.groupValues[1] }
@@ -317,6 +327,30 @@ open class ThemesiaSource(id: String, name: String, hosts: List<String>, adult: 
             val epText = e.selectFirst(".epx, .epz, .dtla .lftinfo, .ep")?.text().orEmpty()
             val ep = epNumOf(epText.ifBlank { if (url.contains("episode")) e.text() else "" })
             val c = card(id, raw, url, e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
+            out.putIfAbsent(c.id, c)
+        }
+        if (out.isEmpty()) return parseGeneric(doc)
+        return out.values.toList()
+    }
+
+    /**
+     * Cadangan kalau tema situs beda dari yang umum: ambil tiap blok yang punya link + gambar + judul.
+     * Cuma link ke host yang sama dan bukan halaman navigasi (kategori, tag, page, dll).
+     */
+    protected fun parseGeneric(doc: Document): List<Anime> {
+        val out = LinkedHashMap<String, Anime>()
+        val host = doc.location().substringAfter("://").substringBefore('/')
+        val skip = Regex("(?i)/(category|tag|genre|genres|page|author|wp-|feed|search|contact|dmca|privacy|about|hentai-list|list)(/|$|\\?)")
+        for (e in doc.select("article, .eropost, .post, .item, .card, li")) {
+            val img = e.selectFirst("img") ?: continue
+            val a = e.select("a[href]").firstOrNull { l ->
+                val u = l.absUrl("href")
+                u.contains(host) && !skip.containsMatchIn(u.substringAfter(host)) && u.substringAfter(host).trim('/').isNotEmpty()
+            } ?: continue
+            val raw = e.selectFirst("h1, h2, h3, h4, .title, .tt")?.text().orEmpty()
+                .ifBlank { a.attr("title") }.ifBlank { img.attr("alt") }.ifBlank { a.text() }
+            val ep = epNumOf(if (a.absUrl("href").contains("episode", true)) raw else "")
+            val c = card(id, raw, a.absUrl("href"), e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
             out.putIfAbsent(c.id, c)
         }
         return out.values.toList()
@@ -559,7 +593,25 @@ object NontonAnimeID : ThemesiaSource("nontonanimeid", "NontonAnimeID", listOf("
 object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
 
 /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
-object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true)
+object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true) {
+    // Situs ini bukan tema Themesia: tiap postingan = satu episode. Dicoba beberapa halaman daftar + parser generik.
+    override suspend fun latest(page: Int): List<Anime> {
+        val pg = if (page <= 1) "" else "page/$page/"
+        for (path in listOf("/$pg", "/category/hentai/$pg", "/hentai/$pg")) {
+            val r = tryOrNull { parseCards(doc(path)) }.orEmpty()
+            if (r.isNotEmpty()) return r
+        }
+        AnimeHttp.note("nekopoi: semua halaman daftar kosong / gagal diurai")
+        return emptyList()
+    }
+
+    override suspend fun episodes(a: Anime): List<AEpisode> {
+        val r = tryOrNull { super.episodes(a) }.orEmpty()
+        if (r.isNotEmpty()) return r
+        // halaman yang dibuka memang halaman episode: putar itu sendiri
+        return listOf(AEpisode(a.url, epNumOf(a.url.substringAfterLast("episode", a.latestEp)).ifBlank { "1" }, "", ""))
+    }
+}
 
 /** Daftar genre buat chip di layar Anime. slug = dipakai di URL situs sumber. */
 object AnimeGenres {
@@ -616,8 +668,13 @@ object AnimeHub {
      */
     private fun dedupe(list: List<Anime>): List<Anime> {
         val map = LinkedHashMap<String, Anime>()
+        val byCover = HashMap<String, String>() // kunci cover -> kunci judul pertama yang memakainya
         for (a in list) {
-            val k = titleKey(a.title).ifBlank { a.id }
+            var k = titleKey(a.title).ifBlank { a.id }
+            val ck = coverKey(a.cover)
+            // judul beda tulisan tapi gambar sampulnya sama = anime yang sama
+            if (!map.containsKey(k) && ck != null) byCover[ck]?.let { m -> if (map[m]?.source != a.source) k = m } // cover sama dari SUMBER LAIN saja
+            if (ck != null) byCover.putIfAbsent(ck, k)
             val cur = map[k]
             if (cur == null) { map[k] = a; continue }
             if (cur.source == a.source || cur.alts.any { it.source == a.source }) continue
@@ -735,7 +792,7 @@ object AnimeHub {
      * Sumber asal nggak bisa diputar: coba dulu sumber yang SUDAH ketahuan punya judul ini (a.alts, tanpa cari ulang),
      * baru cari judul + nomor episode yang sama di sumber lain. 4 sumber sekaligus, berhenti di batch pertama yang dapat video.
      */
-    suspend fun streamsElsewhere(ep: AEpisode, a: Anime): List<AStream> = coroutineScope {
+    suspend fun streamsElsewhere(ep: AEpisode, a: Anime, gatherAll: Boolean = false): List<AStream> = coroutineScope {
         val curId = ep.source.ifBlank { a.source }
         val adult = byId(curId)?.adult ?: false // 18+ cuma dicari di sumber 18+, dan sebaliknya
         val pool = sources.filter { it.enabled && it.id != curId && it.adult == adult }
@@ -743,6 +800,7 @@ object AnimeHub {
         val knownIds = known.map { it.first.id }.toSet()
 
         suspend fun run(jobs: List<suspend () -> List<AStream>>): List<AStream> {
+            val acc = ArrayList<AStream>()
             for (chunk in jobs.chunked(4)) {
                 val found = chunk.map { j ->
                     async {
@@ -751,14 +809,18 @@ object AnimeHub {
                         catch (e: Exception) { AnimeHttp.note("cari di sumber lain gagal: ${e.message}"); emptyList<AStream>() }
                     }
                 }.awaitAll().flatten()
-                if (found.isNotEmpty()) return found
+                acc.addAll(found)
+                if (acc.isNotEmpty() && !gatherAll) break
             }
-            return emptyList()
+            return acc.distinctBy { it.url }
         }
 
         val first = run(known.map { (s, h) -> suspend { episodeOnHit(s, h, ep.num) } })
-        if (first.isNotEmpty()) return@coroutineScope first
-        run(pool.filter { it.id !in knownIds }.map { s -> suspend { episodeOn(s, a.title, ep.num) } })
+        if (first.isNotEmpty() && !gatherAll) return@coroutineScope first
+        // gatherAll (cari kualitas lebih tinggi): kalau sumber yang sudah dikenal belum ada yang >=720p, cari di maksimal 8 sumber lain
+        if (gatherAll && first.any { it.quality >= 720 }) return@coroutineScope first
+        val more = run(pool.filter { it.id !in knownIds }.take(if (gatherAll) 8 else Int.MAX_VALUE).map { s -> suspend { episodeOn(s, a.title, ep.num) } })
+        (first + more).distinctBy { it.url }
     }
 }
 

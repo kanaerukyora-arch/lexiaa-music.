@@ -1,6 +1,28 @@
 --- /tmp/orig/lexiaa-music.-main/AnimeApi.kt	2026-12-10 05:36:48.000000000 +0000
-+++ AnimeApi.kt	2026-12-10 12:55:11.195013219 +0000
-@@ -55,12 +55,13 @@
++++ AnimeApi.kt	2026-12-10 13:21:54.966790555 +0000
+@@ -9,8 +9,13 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
+ import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.async
++import kotlinx.coroutines.launch
+ import kotlinx.coroutines.awaitAll
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.sync.Semaphore
+@@ -25,6 +30,7 @@
+ import org.jsoup.Jsoup
+ import org.jsoup.nodes.Document
+ import org.jsoup.nodes.Element
++import java.io.File
+ import java.io.IOException
+ import java.net.URLEncoder
+ import java.util.concurrent.ConcurrentHashMap
+@@ -55,12 +61,13 @@
      val tags: List<String> = emptyList(),
      val status: String = "",
      val score: String = "",
@@ -16,7 +38,16 @@
      val label: String get() = if (num.isNotBlank()) "Eps $num" else "Episode"
  }
  
-@@ -160,14 +161,45 @@
+@@ -88,7 +95,7 @@
+         .readTimeout(25, TimeUnit.SECONDS)
+         .followRedirects(true)
+         .build()
+-    private val gate = Semaphore(4)
++    private val gate = Semaphore(10)
+     private val cache = ConcurrentHashMap<String, Pair<Long, String>>()
+ 
+     /** Catatan singkat request terakhir, buat disalin user saat ada yang gagal (tanpa isi halaman) */
+@@ -160,14 +167,45 @@
      return null
  }
  
@@ -64,7 +95,7 @@
  private fun epNumOf(text: String): String {
      Regex("(?i)(?:episode|eps?)[\\s._-]*(\\d+(?:\\.\\d+)?)").find(text)?.let { return it.groupValues[1] }
      return Regex("(\\d+(?:\\.\\d+)?)").findAll(text).lastOrNull()?.groupValues?.get(1).orEmpty()
-@@ -258,6 +290,9 @@
+@@ -258,6 +296,9 @@
      abstract suspend fun detail(a: Anime): Anime
      abstract suspend fun episodes(a: Anime): List<AEpisode>
  
@@ -74,7 +105,7 @@
      /** Daftar server buat satu episode. Default: baca iframe/video/link langsung di halaman episodenya. */
      open suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
          val (d, html) = docRaw(ep.url)
-@@ -309,6 +344,30 @@
+@@ -309,6 +350,30 @@
              val c = card(id, raw, url, e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
              out.putIfAbsent(c.id, c)
          }
@@ -105,7 +136,7 @@
          return out.values.toList()
      }
  
-@@ -322,6 +381,15 @@
+@@ -322,6 +387,15 @@
      override suspend fun search(q: String, page: Int): List<Anime> =
          parseCards(doc(if (page <= 1) "/?s=${enc(q)}" else "/page/$page/?s=${enc(q)}"))
  
@@ -121,7 +152,7 @@
      /** Halaman seri: kalau yang dikasih halaman episode, cari link "semua episode"-nya dulu */
      private suspend fun series(a: Anime): Document {
          val d = doc(a.url)
-@@ -383,6 +451,18 @@
+@@ -383,6 +457,18 @@
  
      override suspend fun latest(page: Int) = parseVenz(doc(if (page <= 1) "/ongoing-anime/" else "/ongoing-anime/page/$page/"))
  
@@ -140,7 +171,7 @@
      override suspend fun search(q: String, page: Int): List<Anime> =
          if (page > 1) emptyList() else parseVenz(doc("/?s=${enc(q)}&post_type=anime"))
  
-@@ -477,6 +557,9 @@
+@@ -477,6 +563,9 @@
      override suspend fun search(q: String, page: Int) =
          parseItems(doc("/anime?search=${enc(q)}&order_by=oldest&page=${page.coerceAtLeast(1)}"))
  
@@ -150,7 +181,7 @@
      override suspend fun detail(a: Anime): Anime {
          val d = doc(a.url)
          val tags = d.select(".anime__details__widget a[href*=genre], a[href*=/properties/genre]").map { it.text().trim().trimEnd(',') }.filter { it.isNotBlank() }.distinct()
-@@ -523,9 +606,128 @@
+@@ -523,9 +612,128 @@
  object Nimegami : ThemesiaSource("nimegami", "Nimegami", listOf("nimegami.id"))
  object NontonAnimeID : ThemesiaSource("nontonanimeid", "NontonAnimeID", listOf("nontonanimeid.boats", "s9.nontonanimeid.boats"))
  object Winbu : ThemesiaSource("winbu", "Winbu", listOf("winbu.net"))
@@ -280,7 +311,7 @@
  
  // =====================================================================================
  //  HUB: gabung semua sumber
-@@ -535,7 +737,7 @@
+@@ -535,7 +743,7 @@
      val sources: List<AnimeSource> = listOf(
          Samehadaku, Anoboy, Otakudesu, Kuramanime,
          Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
@@ -289,7 +320,7 @@
      )
  
      /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */
-@@ -543,8 +745,9 @@
+@@ -543,17 +751,131 @@
  
      fun byId(id: String): AnimeSource? = sources.firstOrNull { it.id == id }
  
@@ -298,13 +329,144 @@
 -        if (only.isNullOrBlank()) sources.filter { it.enabled } else listOfNotNull(byId(only)).filter { it.enabled }
 +        if (only.isNullOrBlank()) sources.filter { it.enabled && !it.adult } else listOfNotNull(byId(only)).filter { it.enabled }
  
-     private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
+-    private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
++    /** null = gagal beneran (timeout/error/diblokir); list kosong = sumbernya jalan tapi memang nggak ada hasil */
++    private suspend fun <T> guardedN(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T>? =
          try {
-@@ -563,7 +766,30 @@
+-            val r = withTimeoutOrNull(14_000) { block() }
+-            if (r == null) { status[s.id] = "error"; emptyList() }
++            val r = withTimeoutOrNull(9_000) { block() }
++            if (r == null) { status[s.id] = "error"; null }
+             else r.also { if (it.isNotEmpty()) status[s.id] = "ok" else if (warnEmpty) status[s.id] = "error" }
+         } catch (e: CancellationException) { throw e }
+-        catch (e: AnimeBlockedException) { status[s.id] = "blocked"; emptyList() }
+-        catch (e: Exception) { status[s.id] = "error"; emptyList() }
++        catch (e: AnimeBlockedException) { status[s.id] = "blocked"; null }
++        catch (e: Exception) { status[s.id] = "error"; null }
++
++    private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
++        guardedN(s, warnEmpty, block) ?: emptyList()
++
++    // ---------------- CACHE + KESEHATAN SUMBER ----------------
++    // Tiap (sumber, jenis daftar, halaman) disimpan di memori & disk. Masih segar (<8 mnt) = nggak usah ke jaringan.
++    // Sumber yang sering gagal "diistirahatkan" sementara (circuit breaker) dan daftarnya diambil dari cache lama,
++    // jadi satu situs mati nggak bikin beranda lama atau anime-nya hilang.
++    private val hubScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    private val mem = ConcurrentHashMap<String, Pair<Long, List<Anime>>>()
++    private var cacheDir: File? = null
++    private const val FRESH_MS = 8 * 60_000L
++    private const val KEEP_MS = 3 * 24 * 3_600_000L
++    private val fails = ConcurrentHashMap<String, Int>()
++    private val restUntil = ConcurrentHashMap<String, Long>()
++
++    fun initCache(dir: File) {
++        if (cacheDir != null) return
++        val d = File(dir, "anime_lists").also { it.mkdirs() }
++        cacheDir = d
++        hubScope.launch { d.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > KEEP_MS) it.delete() } }
++    }
++
++    private fun fileOf(key: String): File? {
++        val h = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
++        return cacheDir?.let { File(it, h) }
++    }
++
++    private fun toJson(l: List<Anime>) = JSONArray().also { arr ->
++        l.forEach { a ->
++            arr.put(JSONObject().put("i", a.id).put("t", a.title).put("c", a.cover ?: "").put("u", a.url).put("s", a.source).put("d", a.desc).put("e", a.latestEp))
++        }
++    }
++
++    private fun fromJson(arr: JSONArray): List<Anime> = (0 until arr.length()).mapNotNull { k ->
++        val o = arr.optJSONObject(k) ?: return@mapNotNull null
++        Anime(o.optString("i"), o.optString("t"), o.optString("c").ifBlank { null }, o.optString("u"), o.optString("s"), o.optString("d"), latestEp = o.optString("e"))
++    }
++
++    private fun cacheGet(key: String): Pair<Long, List<Anime>>? {
++        mem[key]?.let { return it }
++        val f = fileOf(key)?.takeIf { it.exists() } ?: return null
++        return try {
++            val o = JSONObject(f.readText())
++            (o.getLong("t") to fromJson(o.getJSONArray("a"))).also { mem[key] = it }
++        } catch (e: Exception) { null }
++    }
++
++    private fun cachePut(key: String, l: List<Anime>) {
++        val now = System.currentTimeMillis()
++        mem[key] = now to l
++        val f = fileOf(key) ?: return
++        hubScope.launch { try { f.writeText(JSONObject().put("t", now).put("a", toJson(l)).toString()) } catch (_: Exception) {} }
++    }
++
++    private fun resting(id: String) = (restUntil[id] ?: 0L) > System.currentTimeMillis()
++    private fun markOk(id: String) { fails.remove(id); restUntil.remove(id) }
++    private fun markFail(id: String) {
++        val n = (fails[id] ?: 0) + 1
++        fails[id] = n
++        restUntil[id] = System.currentTimeMillis() + minOf(20 * 60_000L, 45_000L shl minOf(n - 1, 6))
++    }
++
++    /** Pemakai minta coba ulang semua sumber (mis. habis ganti jaringan) */
++    fun resetHealth() { fails.clear(); restUntil.clear() }
++
++    private fun ck(s: AnimeSource, kind: String, key: String, page: Int) = "${s.id}|$kind|$key|$page"
++
++    private suspend fun srcList(s: AnimeSource, kind: String, key: String, page: Int, warn: Boolean, fetch: suspend () -> List<Anime>): List<Anime> {
++        val k = ck(s, kind, key, page)
++        val c = cacheGet(k)
++        val age = c?.let { System.currentTimeMillis() - it.first } ?: Long.MAX_VALUE
++        if (c != null && c.second.isNotEmpty() && age < FRESH_MS) return c.second          // masih segar
++        if (resting(s.id) && c != null) return c.second                                    // lagi diistirahatkan: pakai yang lama
++        val r = guardedN(s, warn && c == null, fetch)
++        return when {
++            r == null -> { markFail(s.id); c?.second ?: emptyList() }
++            r.isNotEmpty() -> { markOk(s.id); cachePut(k, r); r }
++            else -> { markOk(s.id); if (kind == "search") r else (c?.second ?: r) }
++        }
++    }
++
++    /** Tunggu sumber yang cepat aja: berhenti kalau udah cukup banyak yang jawab; yang telat dipakai cache lamanya */
++    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
++    private suspend fun gather(jobs: List<Pair<AnimeSource, Deferred<List<Anime>>>>, stale: (AnimeSource) -> List<Anime>): List<List<Anime>> {
++        val t0 = System.currentTimeMillis()
++        while (true) {
++            val el = System.currentTimeMillis() - t0
++            val done = jobs.count { it.second.isCompleted }
++            val ok = jobs.count { d -> d.second.isCompleted && !d.second.isCancelled && runCatching { d.second.getCompleted().isNotEmpty() }.getOrDefault(false) }
++            if (done == jobs.size || el >= 9_000 || (ok >= 3 && el >= 3_000) || (ok >= 1 && el >= 6_000)) break
++            delay(60)
++        }
++        return jobs.map { (s, d) ->
++            if (d.isCompleted && !d.isCancelled) runCatching { d.getCompleted() }.getOrDefault(emptyList()) else stale(s)
++        }
++    }
++
++    private suspend fun aggregate(kind: String, key: String, page: Int, srcs: List<AnimeSource>, warn: Boolean, fetch: suspend (AnimeSource) -> List<Anime>): List<Anime> {
++        val jobs = srcs.map { s -> s to hubScope.async { srcList(s, kind, key, page, warn) { fetch(s) } } }
++        val lists = gather(jobs) { s -> cacheGet(ck(s, kind, key, page))?.second.orEmpty() }
++        // semua gagal barengan = kemungkinan besar internet lagi putus, bukan sumbernya: jangan diistirahatkan
++        if (srcs.size >= 3 && lists.all { it.isEmpty() }) srcs.forEach { markOk(it.id) }
++        return dedupe(interleave(lists))
++    }
++
++    /** Isi cache yang ada (tanpa jaringan) biar layar langsung terisi; kosong kalau belum pernah dimuat */
++    private fun peek(kind: String, key: String, page: Int, srcs: List<AnimeSource>): List<Anime> =
++        dedupe(interleave(srcs.map { cacheGet(ck(it, kind, key, page))?.second.orEmpty() }))
++    fun peekLatest(only: String?, page: Int) = peek("latest", "", page, pick(only))
++    fun peekGenre(slug: String, page: Int) = peek("genre", slug, page, pick(null))
++    fun peekNsfw(page: Int) = peek("nsfw", "", page, sources.filter { it.adult && it.enabled })
+ 
+     /** Gabung bergiliran antar sumber biar nggak didominasi satu situs */
+     private fun <T> interleave(lists: List<List<T>>): List<T> {
+@@ -563,27 +885,69 @@
          return out
      }
  
 -    private fun dedupe(list: List<Anime>) = list.distinctBy { it.id }
+-
+-    suspend fun latest(only: String?, page: Int): List<Anime> = coroutineScope {
+-        val lists = pick(only).map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
+-        dedupe(interleave(lists))
 +    /**
 +     * Judul yang sama dari banyak sumber digabung jadi SATU kartu. Sumber lain disimpan di `alts`
 +     * dan dipakai sebagai cadangan kalau sumber utama nggak punya episode / videonya nggak bisa diputar.
@@ -328,26 +490,26 @@
 +            )
 +        }
 +        return map.values.toList()
-+    }
- 
-     suspend fun latest(only: String?, page: Int): List<Anime> = coroutineScope {
-         val lists = pick(only).map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-@@ -575,15 +801,42 @@
-         dedupe(interleave(lists))
      }
  
+-    suspend fun search(only: String?, q: String, page: Int): List<Anime> = coroutineScope {
+-        val lists = pick(only).map { s -> async { guarded(s) { s.search(q, page) } } }.awaitAll()
+-        dedupe(interleave(lists))
+-    }
++    suspend fun search(only: String?, q: String, page: Int): List<Anime> =
++        aggregate("search", q.trim().lowercase(), page, pick(only), false) { it.search(q, page) }
++
++    suspend fun latest(only: String?, page: Int): List<Anime> =
++        aggregate("latest", "", page, pick(only), page <= 1) { it.latest(page) }
++
 +    /** Daftar anime per genre, semua sumber (non-18+) digabung & judul kembar disatukan */
-+    suspend fun genre(slug: String, page: Int): List<Anime> = coroutineScope {
-+        val lists = pick(null).map { s -> async { guarded(s) { s.genre(slug, page) } } }.awaitAll()
-+        dedupe(interleave(lists))
-+    }
++    suspend fun genre(slug: String, page: Int): List<Anime> =
++        aggregate("genre", slug, page, pick(null), false) { it.genre(slug, page) }
 +
 +    /** Layar NSFW: cuma sumber 18+ yang udah dinyalakan user */
-+    suspend fun nsfw(page: Int): List<Anime> = coroutineScope {
-+        val lists = sources.filter { it.adult && it.enabled }.map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-+        dedupe(interleave(lists))
-+    }
-+
++    suspend fun nsfw(page: Int): List<Anime> =
++        aggregate("nsfw", "", page, sources.filter { it.adult && it.enabled }, page <= 1) { it.latest(page) }
+ 
      suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
 -    suspend fun episodes(a: Anime): List<AEpisode> = byId(a.source)?.episodes(a) ?: emptyList()
 +
@@ -377,7 +539,7 @@
          val raw = src.streams(ep, a)
          return AnimeResolver.resolve(raw, ep.url)
      }
-@@ -613,6 +866,17 @@
+@@ -613,6 +977,17 @@
          return if (x != null && y != null) x == y else a == b
      }
  
@@ -395,7 +557,7 @@
      private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
          // judul panjang sering nggak ketemu di pencarian situs lain: coba judul penuh, lalu 4 kata pertama
          val queries = listOf(title, title.split(Regex("[\\s,:]+")).take(4).joinToString(" ")).distinct()
-@@ -621,33 +885,46 @@
+@@ -621,33 +996,46 @@
          for (q in queries) {
              val hits = tryOrNull { s.search(q, 1) }.orEmpty()
              seen += hits.size
@@ -463,7 +625,15 @@
      }
  }
  
-@@ -681,6 +958,13 @@
+@@ -664,6 +1052,7 @@
+     }
+ 
+     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++    init { AnimeHub.initCache(ctx.cacheDir) }
+ 
+     /** "" = semua sumber */
+     var source by mutableStateOf(sp.getString("an_src", "") ?: ""); private set
+@@ -681,6 +1070,13 @@
      var quality by mutableIntStateOf(sp.getInt("an_quality", 720)); private set
      fun chooseQuality(q: Int) { quality = q; sp.edit().putInt("an_quality", q).apply() }
  
@@ -478,7 +648,7 @@
      fun chooseAutoNext(b: Boolean) { autoNext = b; sp.edit().putBoolean("an_autonext", b).apply() }
  
 --- /tmp/orig/lexiaa-music.-main/AnimeUi.kt	2026-12-10 05:36:48.000000000 +0000
-+++ AnimeUi.kt	2026-12-10 06:34:22.662063801 +0000
++++ AnimeUi.kt	2026-12-10 13:22:00.348486577 +0000
 @@ -190,7 +190,7 @@
  //  ROOT: tumpukan layar anime (menutupi seluruh aplikasi)
  // =====================================================================================
@@ -488,7 +658,22 @@
  
  sealed class ADest {
      data class Browse(val q: AQuery, val search: Boolean = false) : ADest()
-@@ -262,6 +262,7 @@
+@@ -250,8 +250,13 @@
+     suspend fun load(st: AnimeStore) {
+         val k = "${st.source}|" + st.enabled.entries.joinToString { "${it.key}${it.value}" }
+         if (k == key && !items.isNullOrEmpty()) return
++        if (items != null && items!!.isEmpty()) AnimeHub.resetHealth() // "Coba lagi" habis gagal: semua sumber dicoba lagi
+         key = ""; items = null
+-        items = anTry { AnimeHub.latest(null, 1) } ?: emptyList()
++        // cache dulu (langsung muncul), baru segarkan di belakang; kalau yang baru lebih sedikit, pakai yang lama
++        val cached = AnimeHub.peekLatest(null, 1)
++        if (cached.isNotEmpty()) items = cached
++        val fresh = anTry { AnimeHub.latest(null, 1) }.orEmpty()
++        items = if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached
+         key = k
+     }
+ }
+@@ -262,6 +267,7 @@
      var settings by remember { mutableStateOf(false) }
      val feed = data.items
      val only: String? = null // semua sumber digabung
@@ -496,7 +681,7 @@
  
      Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
          LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
-@@ -286,13 +287,29 @@
+@@ -286,13 +292,29 @@
                  Entrance(1) {
                      if (feed == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
                      else {
@@ -527,7 +712,7 @@
              // ---- lanjut nonton
              if (st.history.isNotEmpty()) {
                  item { AnSectionHeader(tx("Lanjut nonton")) }
-@@ -309,7 +326,8 @@
+@@ -309,7 +331,8 @@
                      repeat(5) { Skeleton(Modifier.fillMaxWidth().height(62.dp), RoundedCornerShape(14.dp)) }
                  } else if (feed.isEmpty()) Text(tx("Belum ada update."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
                  else Entrance(0) {
@@ -537,7 +722,7 @@
                      Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f)) {
                          top.forEachIndexed { i, a ->
                              Row(
-@@ -328,9 +346,14 @@
+@@ -328,9 +351,14 @@
                  }
              }
              // ---- semua anime: grid cover langsung (3 kolom), sumber digabung
@@ -554,7 +739,7 @@
                      Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                          row.forEach { a -> AnPoster(a, Modifier.weight(1f)) { nav.push(ADest.Detail(a)) } }
                          repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-@@ -346,6 +369,27 @@
+@@ -346,6 +374,27 @@
          }
      }
      if (settings) AnimeSettingsDialog(st) { settings = false }
@@ -582,7 +767,7 @@
  }
  
  @Composable
-@@ -450,7 +494,12 @@
+@@ -450,16 +499,29 @@
      val idle = searchMode && text.isBlank()
  
      suspend fun fetch(p: Int): List<Anime>? = anTry {
@@ -596,7 +781,26 @@
      }
  
      LaunchedEffect(text, loadKey) {
-@@ -469,7 +518,8 @@
+         if (idle) { res.clear(); page = 1; end = false; err = false; busy = false; return@LaunchedEffect }
+         busy = true; err = false; end = false; page = 1
+         if (searchMode) delay(600)
++        if (!searchMode) {
++            val c = when {
++                start.nsfw -> AnimeHub.peekNsfw(1)
++                start.genre != null -> AnimeHub.peekGenre(start.genre, 1)
++                else -> AnimeHub.peekLatest(start.only, 1)
++            }
++            if (c.isNotEmpty()) { res.clear(); res.addAll(c) } // langsung tampil, lalu diganti yang terbaru
++        }
+         val r = fetch(1)
+-        res.clear()
+-        if (r == null) err = true else { res.addAll(r); if (r.isEmpty()) end = true }
++        if (r == null) { if (res.isEmpty()) err = true }
++        else { res.clear(); res.addAll(r); if (r.isEmpty()) end = true }
+         busy = false
+     }
+     val nearEnd by remember { derivedStateOf { val l = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; res.isNotEmpty() && l >= res.size - 6 } }
+@@ -469,7 +531,8 @@
              val r = fetch(page + 1)
              if (r == null) err = true
              else {
@@ -606,7 +810,7 @@
                  if (fresh.isEmpty()) end = true else { res.addAll(fresh); page += 1 }
              }
              busy = false
-@@ -699,9 +749,11 @@
+@@ -699,9 +762,11 @@
  @Composable
  private fun AnDirectPlayer(
      s: AStream, fallbackReferer: String, startMs: Long, modifier: Modifier,
@@ -619,7 +823,7 @@
      val url = s.url
      val referer = s.referer.ifBlank { fallbackReferer }
      val pos by rememberUpdatedState(onPos)
-@@ -723,6 +775,7 @@
+@@ -723,6 +788,7 @@
      DisposableEffect(player) {
          val l = object : Player.Listener {
              override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
@@ -627,7 +831,7 @@
              override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                  AnimeHttp.note("exoplayer error ${error.errorCodeName} url=$url")
                  failed()
-@@ -775,10 +828,25 @@
+@@ -775,10 +841,25 @@
  
  private fun qLabel(q: Int) = if (q == 0) "Auto" else "${q}p"
  
@@ -655,7 +859,7 @@
      val all = (listOf(0).filter { it in have } + listOf(360, 480, 720) + listOf(1080).filter { it in have } + have.filter { it > 0 && it !in listOf(360, 480, 720, 1080) }).distinct().sorted()
      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
          items(all.size) { i ->
-@@ -813,8 +881,8 @@
+@@ -813,8 +894,8 @@
                  MgIcon(Icons.Rounded.Close, 36, onClick = onDismiss)
              }
              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
@@ -666,7 +870,7 @@
                  if (servers.size > 1) {
                      Text(tx("Server"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
                      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-@@ -839,6 +907,9 @@
+@@ -839,6 +920,9 @@
      var elsewhereTried by remember(ep.url) { mutableStateOf(false) }
      var settingsOpen by remember { mutableStateOf(false) }
      val failed = remember(ep.url) { mutableStateListOf<String>() }
@@ -676,7 +880,7 @@
      val ref = refOf(a)
  
      AnWindowEffect(full)
-@@ -853,6 +924,7 @@
+@@ -853,6 +937,7 @@
          try {
              val r = AnimeHub.streams(ep, a)
              streams = r
@@ -684,7 +888,7 @@
              if (r.isEmpty()) errMsg = "Nggak nemu video yang bisa diputar dari sumber ini."
          } catch (e: CancellationException) { throw e }
          catch (e: AnimeBlockedException) { streams = emptyList(); errMsg = "Sumber ini diblokir proteksi anti-bot." }
-@@ -873,7 +945,33 @@
+@@ -873,7 +958,33 @@
          }
      }
  
@@ -718,7 +922,7 @@
      val group = servers.getOrNull(srvIdx)?.second
      val s = group?.let { pickQuality(it, st.quality) }
  
-@@ -901,7 +999,7 @@
+@@ -901,7 +1012,7 @@
                  streams == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                      Skeleton(Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
                  }
@@ -727,7 +931,7 @@
                  else -> key(s.url) {
                      AnDirectPlayer(
                          s, ref, posRef[0], Modifier.fillMaxSize(),
-@@ -915,7 +1013,8 @@
+@@ -915,7 +1026,8 @@
                              if (st.autoNext && idx < eps.lastIndex) go(idx + 1)
                          },
                          onFullscreen = { setFull(!full) },
@@ -737,7 +941,7 @@
                      )
                  }
              }
-@@ -930,7 +1029,7 @@
+@@ -930,7 +1042,7 @@
                      verticalAlignment = Alignment.CenterVertically
                  ) {
                      Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -746,7 +950,7 @@
                  }
              }
          }
-@@ -954,7 +1053,9 @@
+@@ -954,7 +1066,9 @@
                  if (group != null) item(span = { GridItemSpan(maxLineSpan) }) {
                      Column(Modifier.padding(top = 14.dp)) {
                          Text(tx("Kualitas"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
@@ -757,7 +961,7 @@
                      }
                  }
                  if (servers.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
-@@ -993,13 +1094,14 @@
+@@ -993,13 +1107,14 @@
      if (settingsOpen) AnPlayerSettings(
          servers, srvIdx, st.quality, s,
          onServer = { allFailed = false; srvIdx = it },
@@ -774,7 +978,7 @@
      Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
          Icon(Icons.Rounded.ErrorOutline, null, tint = MgMuted, modifier = Modifier.size(34.dp))
          Text(tx(msg ?: "Nggak ada server."), color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-@@ -1012,6 +1114,10 @@
+@@ -1012,6 +1127,10 @@
                  tx("Salin info error"), color = Color.White, fontSize = 13.sp,
                  modifier = Modifier.pressable(0.95f) { clip.setText(androidx.compose.ui.text.AnnotatedString(AnimeHttp.dump())) }.mgGlass(CircleShape, 0.1f).padding(horizontal = 18.dp, vertical = 8.dp)
              )

@@ -250,8 +250,13 @@ class AnimeHomeData {
     suspend fun load(st: AnimeStore) {
         val k = "${st.source}|" + st.enabled.entries.joinToString { "${it.key}${it.value}" }
         if (k == key && !items.isNullOrEmpty()) return
+        if (items != null && items!!.isEmpty()) AnimeHub.resetHealth() // "Coba lagi" habis gagal: semua sumber dicoba lagi
         key = ""; items = null
-        items = anTry { AnimeHub.latest(null, 1) } ?: emptyList()
+        // cache dulu (langsung muncul), baru segarkan di belakang; kalau yang baru lebih sedikit, pakai yang lama
+        val cached = AnimeHub.peekLatest(null, 1)
+        if (cached.isNotEmpty()) items = cached
+        val fresh = anTry { AnimeHub.latest(null, 1) }.orEmpty()
+        items = if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached
         key = k
     }
 }
@@ -506,9 +511,17 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
         if (idle) { res.clear(); page = 1; end = false; err = false; busy = false; return@LaunchedEffect }
         busy = true; err = false; end = false; page = 1
         if (searchMode) delay(600)
+        if (!searchMode) {
+            val c = when {
+                start.nsfw -> AnimeHub.peekNsfw(1)
+                start.genre != null -> AnimeHub.peekGenre(start.genre, 1)
+                else -> AnimeHub.peekLatest(start.only, 1)
+            }
+            if (c.isNotEmpty()) { res.clear(); res.addAll(c) } // langsung tampil, lalu diganti yang terbaru
+        }
         val r = fetch(1)
-        res.clear()
-        if (r == null) err = true else { res.addAll(r); if (r.isEmpty()) end = true }
+        if (r == null) { if (res.isEmpty()) err = true }
+        else { res.clear(); res.addAll(r); if (r.isEmpty()) end = true }
         busy = false
     }
     val nearEnd by remember { derivedStateOf { val l = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; res.isNotEmpty() && l >= res.size - 6 } }

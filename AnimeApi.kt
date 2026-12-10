@@ -9,8 +9,13 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -25,6 +30,7 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -89,7 +95,7 @@ object AnimeHttp {
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
-    private val gate = Semaphore(4)
+    private val gate = Semaphore(10)
     private val cache = ConcurrentHashMap<String, Pair<Long, String>>()
 
     /** Catatan singkat request terakhir, buat disalin user saat ada yang gagal (tanpa isi halaman) */
@@ -749,14 +755,127 @@ object AnimeHub {
     private fun pick(only: String?): List<AnimeSource> =
         if (only.isNullOrBlank()) sources.filter { it.enabled && !it.adult } else listOfNotNull(byId(only)).filter { it.enabled }
 
-    private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
+    /** null = gagal beneran (timeout/error/diblokir); list kosong = sumbernya jalan tapi memang nggak ada hasil */
+    private suspend fun <T> guardedN(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T>? =
         try {
-            val r = withTimeoutOrNull(14_000) { block() }
-            if (r == null) { status[s.id] = "error"; emptyList() }
+            val r = withTimeoutOrNull(9_000) { block() }
+            if (r == null) { status[s.id] = "error"; null }
             else r.also { if (it.isNotEmpty()) status[s.id] = "ok" else if (warnEmpty) status[s.id] = "error" }
         } catch (e: CancellationException) { throw e }
-        catch (e: AnimeBlockedException) { status[s.id] = "blocked"; emptyList() }
-        catch (e: Exception) { status[s.id] = "error"; emptyList() }
+        catch (e: AnimeBlockedException) { status[s.id] = "blocked"; null }
+        catch (e: Exception) { status[s.id] = "error"; null }
+
+    private suspend fun <T> guarded(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T> =
+        guardedN(s, warnEmpty, block) ?: emptyList()
+
+    // ---------------- CACHE + KESEHATAN SUMBER ----------------
+    // Tiap (sumber, jenis daftar, halaman) disimpan di memori & disk. Masih segar (<8 mnt) = nggak usah ke jaringan.
+    // Sumber yang sering gagal "diistirahatkan" sementara (circuit breaker) dan daftarnya diambil dari cache lama,
+    // jadi satu situs mati nggak bikin beranda lama atau anime-nya hilang.
+    private val hubScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mem = ConcurrentHashMap<String, Pair<Long, List<Anime>>>()
+    private var cacheDir: File? = null
+    private const val FRESH_MS = 8 * 60_000L
+    private const val KEEP_MS = 3 * 24 * 3_600_000L
+    private val fails = ConcurrentHashMap<String, Int>()
+    private val restUntil = ConcurrentHashMap<String, Long>()
+
+    fun initCache(dir: File) {
+        if (cacheDir != null) return
+        val d = File(dir, "anime_lists").also { it.mkdirs() }
+        cacheDir = d
+        hubScope.launch { d.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > KEEP_MS) it.delete() } }
+    }
+
+    private fun fileOf(key: String): File? {
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+        return cacheDir?.let { File(it, h) }
+    }
+
+    private fun toJson(l: List<Anime>) = JSONArray().also { arr ->
+        l.forEach { a ->
+            arr.put(JSONObject().put("i", a.id).put("t", a.title).put("c", a.cover ?: "").put("u", a.url).put("s", a.source).put("d", a.desc).put("e", a.latestEp))
+        }
+    }
+
+    private fun fromJson(arr: JSONArray): List<Anime> = (0 until arr.length()).mapNotNull { k ->
+        val o = arr.optJSONObject(k) ?: return@mapNotNull null
+        Anime(o.optString("i"), o.optString("t"), o.optString("c").ifBlank { null }, o.optString("u"), o.optString("s"), o.optString("d"), latestEp = o.optString("e"))
+    }
+
+    private fun cacheGet(key: String): Pair<Long, List<Anime>>? {
+        mem[key]?.let { return it }
+        val f = fileOf(key)?.takeIf { it.exists() } ?: return null
+        return try {
+            val o = JSONObject(f.readText())
+            (o.getLong("t") to fromJson(o.getJSONArray("a"))).also { mem[key] = it }
+        } catch (e: Exception) { null }
+    }
+
+    private fun cachePut(key: String, l: List<Anime>) {
+        val now = System.currentTimeMillis()
+        mem[key] = now to l
+        val f = fileOf(key) ?: return
+        hubScope.launch { try { f.writeText(JSONObject().put("t", now).put("a", toJson(l)).toString()) } catch (_: Exception) {} }
+    }
+
+    private fun resting(id: String) = (restUntil[id] ?: 0L) > System.currentTimeMillis()
+    private fun markOk(id: String) { fails.remove(id); restUntil.remove(id) }
+    private fun markFail(id: String) {
+        val n = (fails[id] ?: 0) + 1
+        fails[id] = n
+        restUntil[id] = System.currentTimeMillis() + minOf(20 * 60_000L, 45_000L shl minOf(n - 1, 6))
+    }
+
+    /** Pemakai minta coba ulang semua sumber (mis. habis ganti jaringan) */
+    fun resetHealth() { fails.clear(); restUntil.clear() }
+
+    private fun ck(s: AnimeSource, kind: String, key: String, page: Int) = "${s.id}|$kind|$key|$page"
+
+    private suspend fun srcList(s: AnimeSource, kind: String, key: String, page: Int, warn: Boolean, fetch: suspend () -> List<Anime>): List<Anime> {
+        val k = ck(s, kind, key, page)
+        val c = cacheGet(k)
+        val age = c?.let { System.currentTimeMillis() - it.first } ?: Long.MAX_VALUE
+        if (c != null && c.second.isNotEmpty() && age < FRESH_MS) return c.second          // masih segar
+        if (resting(s.id) && c != null) return c.second                                    // lagi diistirahatkan: pakai yang lama
+        val r = guardedN(s, warn && c == null, fetch)
+        return when {
+            r == null -> { markFail(s.id); c?.second ?: emptyList() }
+            r.isNotEmpty() -> { markOk(s.id); cachePut(k, r); r }
+            else -> { markOk(s.id); if (kind == "search") r else (c?.second ?: r) }
+        }
+    }
+
+    /** Tunggu sumber yang cepat aja: berhenti kalau udah cukup banyak yang jawab; yang telat dipakai cache lamanya */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private suspend fun gather(jobs: List<Pair<AnimeSource, Deferred<List<Anime>>>>, stale: (AnimeSource) -> List<Anime>): List<List<Anime>> {
+        val t0 = System.currentTimeMillis()
+        while (true) {
+            val el = System.currentTimeMillis() - t0
+            val done = jobs.count { it.second.isCompleted }
+            val ok = jobs.count { d -> d.second.isCompleted && !d.second.isCancelled && runCatching { d.second.getCompleted().isNotEmpty() }.getOrDefault(false) }
+            if (done == jobs.size || el >= 9_000 || (ok >= 3 && el >= 3_000) || (ok >= 1 && el >= 6_000)) break
+            delay(60)
+        }
+        return jobs.map { (s, d) ->
+            if (d.isCompleted && !d.isCancelled) runCatching { d.getCompleted() }.getOrDefault(emptyList()) else stale(s)
+        }
+    }
+
+    private suspend fun aggregate(kind: String, key: String, page: Int, srcs: List<AnimeSource>, warn: Boolean, fetch: suspend (AnimeSource) -> List<Anime>): List<Anime> {
+        val jobs = srcs.map { s -> s to hubScope.async { srcList(s, kind, key, page, warn) { fetch(s) } } }
+        val lists = gather(jobs) { s -> cacheGet(ck(s, kind, key, page))?.second.orEmpty() }
+        // semua gagal barengan = kemungkinan besar internet lagi putus, bukan sumbernya: jangan diistirahatkan
+        if (srcs.size >= 3 && lists.all { it.isEmpty() }) srcs.forEach { markOk(it.id) }
+        return dedupe(interleave(lists))
+    }
+
+    /** Isi cache yang ada (tanpa jaringan) biar layar langsung terisi; kosong kalau belum pernah dimuat */
+    private fun peek(kind: String, key: String, page: Int, srcs: List<AnimeSource>): List<Anime> =
+        dedupe(interleave(srcs.map { cacheGet(ck(it, kind, key, page))?.second.orEmpty() }))
+    fun peekLatest(only: String?, page: Int) = peek("latest", "", page, pick(only))
+    fun peekGenre(slug: String, page: Int) = peek("genre", slug, page, pick(null))
+    fun peekNsfw(page: Int) = peek("nsfw", "", page, sources.filter { it.adult && it.enabled })
 
     /** Gabung bergiliran antar sumber biar nggak didominasi satu situs */
     private fun <T> interleave(lists: List<List<T>>): List<T> {
@@ -791,27 +910,19 @@ object AnimeHub {
         return map.values.toList()
     }
 
-    suspend fun latest(only: String?, page: Int): List<Anime> = coroutineScope {
-        val lists = pick(only).map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-        dedupe(interleave(lists))
-    }
+    suspend fun search(only: String?, q: String, page: Int): List<Anime> =
+        aggregate("search", q.trim().lowercase(), page, pick(only), false) { it.search(q, page) }
 
-    suspend fun search(only: String?, q: String, page: Int): List<Anime> = coroutineScope {
-        val lists = pick(only).map { s -> async { guarded(s) { s.search(q, page) } } }.awaitAll()
-        dedupe(interleave(lists))
-    }
+    suspend fun latest(only: String?, page: Int): List<Anime> =
+        aggregate("latest", "", page, pick(only), page <= 1) { it.latest(page) }
 
     /** Daftar anime per genre, semua sumber (non-18+) digabung & judul kembar disatukan */
-    suspend fun genre(slug: String, page: Int): List<Anime> = coroutineScope {
-        val lists = pick(null).map { s -> async { guarded(s) { s.genre(slug, page) } } }.awaitAll()
-        dedupe(interleave(lists))
-    }
+    suspend fun genre(slug: String, page: Int): List<Anime> =
+        aggregate("genre", slug, page, pick(null), false) { it.genre(slug, page) }
 
     /** Layar NSFW: cuma sumber 18+ yang udah dinyalakan user */
-    suspend fun nsfw(page: Int): List<Anime> = coroutineScope {
-        val lists = sources.filter { it.adult && it.enabled }.map { s -> async { guarded(s, page <= 1) { s.latest(page) } } }.awaitAll()
-        dedupe(interleave(lists))
-    }
+    suspend fun nsfw(page: Int): List<Anime> =
+        aggregate("nsfw", "", page, sources.filter { it.adult && it.enabled }, page <= 1) { it.latest(page) }
 
     suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
 
@@ -941,6 +1052,7 @@ class AnimeStore private constructor(ctx: Context) {
     }
 
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    init { AnimeHub.initCache(ctx.cacheDir) }
 
     /** "" = semua sumber */
     var source by mutableStateOf(sp.getString("an_src", "") ?: ""); private set

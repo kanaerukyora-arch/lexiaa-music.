@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -192,8 +193,28 @@ private fun SourceStatusNote() {
 
 class AQuery(val only: String? = null, val heading: String = "", val genre: String? = null, val nsfw: Boolean = false)
 
+/**
+ * State halaman Jelajah/Cari. Disimpan di ADest.Browse (bukan di dalam composable) supaya waktu kita buka
+ * detail lalu tekan back, teks pencarian, hasil, dan posisi scroll-nya tetap ada.
+ */
+class ABrowseState {
+    var text by mutableStateOf("")
+    val res = mutableStateListOf<Anime>()
+    var page by mutableIntStateOf(1)
+    var end by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var err by mutableStateOf(false)
+    var loadKey by mutableIntStateOf(0)
+    var sig: String? = null          // "teks|loadKey" yang hasilnya sudah termuat di res
+    var focused = false              // keyboard cukup dibuka sekali, jangan muncul lagi pas balik dari detail
+    val sugg = mutableStateListOf<Anime>() // cover rekomendasi waktu kolom cari masih kosong
+    var suggBusy by mutableStateOf(false)
+    val grid = LazyGridState()
+    val suggGrid = LazyGridState()
+}
+
 sealed class ADest {
-    data class Browse(val q: AQuery, val search: Boolean = false) : ADest()
+    data class Browse(val q: AQuery, val search: Boolean = false, val s: ABrowseState = ABrowseState()) : ADest()
     data class Detail(val a: Anime) : ADest()
     data class Watch(val a: Anime, val eps: List<AEpisode>, val index: Int) : ADest()
     object Library : ADest()
@@ -227,7 +248,7 @@ fun AnimeApp(ctrl: PlayerController, onClose: () -> Unit) {
         ) { d ->
             when (d) {
                 null -> AnimeHome(st, home, homeList, nav, onClose)
-                is ADest.Browse -> AnimeBrowse(st, nav, d.q, d.search)
+                is ADest.Browse -> AnimeBrowse(st, nav, d.q, d.search, d.s)
                 is ADest.Detail -> AnimeDetail(d.a, st, nav)
                 is ADest.Watch -> AnimeWatch(d.a, d.eps, d.index, st, ctrl, watchFull, { watchFull = it }, nav.back)
                 ADest.Library -> AnimeLibrary(st, nav)
@@ -275,7 +296,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(tx("Anime"), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text("Lexianime", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                         Text(tx("Sub Indo · update tiap hari"), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -485,31 +506,30 @@ private fun AnHeroCard(a: Anime, index: Int, total: Int, modifier: Modifier, onC
 // =====================================================================================
 
 @Composable
-fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
-    var text by remember { mutableStateOf("") }
-    val res = remember { mutableStateListOf<Anime>() }
-    var page by remember { mutableIntStateOf(1) }
-    var end by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf(false) }
-    var loadKey by remember { mutableIntStateOf(0) }
-    val grid = rememberLazyGridState()
+fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean, s: ABrowseState) {
+    val res = s.res
+    val grid = s.grid
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
-    val idle = searchMode && text.isBlank()
+    val idle = searchMode && s.text.isBlank()
 
     suspend fun fetch(p: Int): List<Anime>? = anTry {
         when {
-            searchMode -> AnimeHub.search(start.only, text.trim(), p)
+            searchMode -> AnimeHub.search(start.only, s.text.trim(), p)
             start.nsfw -> AnimeHub.nsfw(p)
             start.genre != null -> AnimeHub.genre(start.genre, p)
             else -> AnimeHub.latest(start.only, p)
         }
     }
 
-    LaunchedEffect(text, loadKey) {
-        if (idle) { res.clear(); page = 1; end = false; err = false; busy = false; return@LaunchedEffect }
-        busy = true; err = false; end = false; page = 1
+    // layar ini keluar dari komposisi (mis. buka detail): pemuatan yang terputus jangan bikin busy nyangkut
+    DisposableEffect(Unit) { onDispose { s.busy = false; s.suggBusy = false } }
+
+    LaunchedEffect(s.text, s.loadKey) {
+        val sig = "${s.text}|${s.loadKey}"
+        if (idle) { res.clear(); s.page = 1; s.end = false; s.err = false; s.busy = false; s.sig = null; return@LaunchedEffect }
+        if (s.sig == sig && res.isNotEmpty()) return@LaunchedEffect // balik dari detail: pakai hasil & posisi scroll tadi
+        s.busy = true; s.err = false; s.end = false; s.page = 1
         if (searchMode) delay(600)
         if (!searchMode) {
             val c = when {
@@ -520,25 +540,35 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
             if (c.isNotEmpty()) { res.clear(); res.addAll(c) } // langsung tampil, lalu diganti yang terbaru
         }
         val r = fetch(1)
-        if (r == null) { if (res.isEmpty()) err = true }
-        else { res.clear(); res.addAll(r); if (r.isEmpty()) end = true }
-        busy = false
+        if (r == null) { if (res.isEmpty()) s.err = true }
+        else { res.clear(); res.addAll(r); if (r.isEmpty()) s.end = true; s.sig = sig }
+        s.busy = false
+    }
+    // kolom cari masih kosong: tampilkan cover anime terbaru sebagai rekomendasi
+    LaunchedEffect(idle) {
+        if (!idle || s.sugg.isNotEmpty()) return@LaunchedEffect
+        s.suggBusy = true
+        val c = AnimeHub.peekLatest(start.only, 1)
+        if (c.isNotEmpty()) s.sugg.addAll(c)
+        val r = anTry { AnimeHub.latest(start.only, 1) }
+        if (!r.isNullOrEmpty()) { s.sugg.clear(); s.sugg.addAll(r) }
+        s.suggBusy = false
     }
     val nearEnd by remember { derivedStateOf { val l = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; res.isNotEmpty() && l >= res.size - 6 } }
     LaunchedEffect(nearEnd, res.size) {
-        if (nearEnd && !busy && !end && !idle) {
-            busy = true
-            val r = fetch(page + 1)
-            if (r == null) err = true
+        if (nearEnd && !s.busy && !s.end && !idle) {
+            s.busy = true
+            val r = fetch(s.page + 1)
+            if (r == null) s.err = true
             else {
                 val seenKeys = res.map { titleKey(it.title) }.toHashSet()
                 val fresh = r.filter { n -> seenKeys.add(titleKey(n.title)) }
-                if (fresh.isEmpty()) end = true else { res.addAll(fresh); page += 1 }
+                if (fresh.isEmpty()) s.end = true else { res.addAll(fresh); s.page += 1 }
             }
-            busy = false
+            s.busy = false
         }
     }
-    if (searchMode) LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
+    if (searchMode && !s.focused) LaunchedEffect(Unit) { s.focused = true; delay(150); runCatching { focus.requestFocus() } }
 
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.3f to Bg, 1f to Bg)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -550,33 +580,41 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean) {
                 ) {
                     Icon(Icons.Rounded.Search, null, tint = MgMuted, modifier = Modifier.size(20.dp))
                     Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        if (text.isEmpty()) Text(tx("Cari judul anime…"), color = MgMuted, fontSize = 15.sp, maxLines = 1)
+                        if (s.text.isEmpty()) Text(tx("Cari judul anime…"), color = MgMuted, fontSize = 15.sp, maxLines = 1)
                         BasicTextField(
-                            value = text, onValueChange = { text = it }, singleLine = true,
+                            value = s.text, onValueChange = { s.text = it }, singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
                             cursorBrush = SolidColor(Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { fm.clearFocus(); loadKey++ }),
+                            keyboardActions = KeyboardActions(onSearch = { fm.clearFocus(); s.loadKey++ }),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         )
                     }
-                    if (text.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = MgMuted, modifier = Modifier.size(20.dp).pressable(0.8f) { text = "" })
+                    if (s.text.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = MgMuted, modifier = Modifier.size(20.dp).pressable(0.8f) { s.text = "" })
                 }
             } else {
                 Text(start.heading, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
             }
         }
         when {
-            idle -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 120.dp)) {
-                    Icon(Icons.Rounded.Movie, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.size(56.dp))
-                    Text(tx("Ketik judul buat mulai nyari"), color = MgMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+            idle -> LazyVerticalGrid(
+                GridCells.Fixed(3), Modifier.fillMaxSize(), state = s.suggGrid,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(tx("Update terbaru"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                }
+                if (s.sugg.isEmpty() && s.suggBusy) {
+                    items(12) { Skeleton(Modifier.fillMaxWidth().aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
+                } else {
+                    items(s.sugg, key = { it.id }) { a -> AnPoster(a, Modifier.fillMaxWidth()) { nav.push(ADest.Detail(a)) } }
                 }
             }
-            res.isEmpty() && busy -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            res.isEmpty() && s.busy -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(12) { Skeleton(Modifier.fillMaxWidth().aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
             }
-            res.isEmpty() && err -> Box(Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) { AnError("Gagal memuat anime", "Cek internet lu dulu, lalu coba lagi.") { loadKey++ } }
+            res.isEmpty() && s.err -> Box(Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) { AnError("Gagal memuat anime", "Cek internet lu dulu, lalu coba lagi.") { s.loadKey++ } }
             res.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 120.dp)) {
                     Text(tx("Nggak ada hasil"), color = MgMuted, fontSize = 14.sp)

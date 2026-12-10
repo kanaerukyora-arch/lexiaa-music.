@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -185,8 +186,24 @@ private suspend fun <T> mgTry(block: suspend () -> T): T? =
 //  ROOT: tumpukan layar manga (menutupi seluruh aplikasi, musik tetap jalan di latar)
 // =====================================================================================
 
+/** State halaman Jelajah/Cari manga; disimpan di MDest.Browse biar tetap ada pas balik dari detail. */
+class MBrowseState {
+    var text by mutableStateOf("")
+    val res = mutableStateListOf<Manga>()
+    var total by mutableIntStateOf(0)
+    var busy by mutableStateOf(false)
+    var err by mutableStateOf(false)
+    var loadKey by mutableIntStateOf(0)
+    var sig: String? = null
+    var focused = false
+    val sugg = mutableStateListOf<Manga>()
+    var suggBusy by mutableStateOf(false)
+    val grid = LazyGridState()
+    val suggGrid = LazyGridState()
+}
+
 sealed class MDest {
-    data class Browse(val q: MQuery, val search: Boolean = false) : MDest()
+    data class Browse(val q: MQuery, val search: Boolean = false, val s: MBrowseState = MBrowseState()) : MDest()
     data class Detail(val m: Manga) : MDest()
     data class Read(val m: Manga, val chapters: List<MChapter>, val index: Int) : MDest()
     object Library : MDest()
@@ -219,7 +236,7 @@ fun MangaApp(onClose: () -> Unit) {
         ) { d ->
             when (d) {
                 null -> MangaHome(ms, home, homeList, nav, onClose)
-                is MDest.Browse -> MangaBrowse(ms, nav, d.q, d.search)
+                is MDest.Browse -> MangaBrowse(ms, nav, d.q, d.search, d.s)
                 is MDest.Detail -> MangaDetail(d.m, ms, nav)
                 is MDest.Read -> MangaReader(d.m, d.chapters, d.index, ms, nav)
                 MDest.Library -> MangaLibrary(ms, nav)
@@ -288,7 +305,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text("Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text("Lexiaa Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                         Text("MangaDex + Komiku · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -511,40 +528,48 @@ private fun HeroCard(m: Manga, index: Int, total: Int, modifier: Modifier, onCli
 // =====================================================================================
 
 @Composable
-fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean) {
-    var text by remember { mutableStateOf("") }
-    val res = remember { mutableStateListOf<Manga>() }
-    var total by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf(false) }
-    var loadKey by remember { mutableIntStateOf(0) }
-    val grid = rememberLazyGridState()
+fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean, s: MBrowseState) {
+    val res = s.res
+    val grid = s.grid
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
-    val query = if (searchMode) start.copy(title = text) else start
-    val idle = searchMode && text.isBlank()
+    val query = if (searchMode) start.copy(title = s.text) else start
+    val idle = searchMode && s.text.isBlank()
+
+    // layar ini keluar dari komposisi (mis. buka detail): pemuatan yang terputus jangan bikin busy nyangkut
+    DisposableEffect(Unit) { onDispose { s.busy = false; s.suggBusy = false } }
 
     // muat halaman pertama (cari: tunggu berhenti ngetik 0,6 dtk)
-    LaunchedEffect(text, ms.lang, loadKey) {
-        if (idle) { res.clear(); total = 0; err = false; busy = false; return@LaunchedEffect }
-        busy = true; err = false
+    LaunchedEffect(s.text, ms.lang, s.loadKey) {
+        val sig = "${s.text}|${ms.lang}|${s.loadKey}"
+        if (idle) { res.clear(); s.total = 0; s.err = false; s.busy = false; s.sig = null; return@LaunchedEffect }
+        if (s.sig == sig && res.isNotEmpty()) return@LaunchedEffect // balik dari detail: pakai hasil & posisi scroll tadi
+        s.busy = true; s.err = false
         if (searchMode) delay(600)
         val r = mgTry { MangaHub.list(query, ms.lang, 0, 24) }
         res.clear()
-        if (r == null) err = true else { res.addAll(r.items); total = r.total }
-        busy = false
+        if (r == null) s.err = true else { res.addAll(r.items); s.total = r.total; s.sig = sig }
+        s.busy = false
+    }
+    // kolom cari masih kosong: tampilkan cover manga populer sebagai rekomendasi
+    LaunchedEffect(idle, ms.lang) {
+        if (!idle || s.sugg.isNotEmpty()) return@LaunchedEffect
+        s.suggBusy = true
+        val r = mgTry { MangaHub.list(MQuery(order = "followedCount", origLang = start.origLang), ms.lang, 0, 24) }
+        if (r != null) { s.sugg.clear(); s.sugg.addAll(r.items) }
+        s.suggBusy = false
     }
     // muat halaman berikutnya saat mendekati ujung
     val nearEnd by remember { derivedStateOf { val l = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; res.isNotEmpty() && l >= res.size - 6 } }
     LaunchedEffect(nearEnd, res.size) {
-        if (nearEnd && !busy && res.size < total && !idle) {
-            busy = true
+        if (nearEnd && !s.busy && res.size < s.total && !idle) {
+            s.busy = true
             val r = mgTry { MangaHub.list(query, ms.lang, res.size, 24) }
-            if (r != null) res.addAll(r.items.filter { n -> res.none { it.id == n.id } }) else err = true
-            busy = false
+            if (r != null) res.addAll(r.items.filter { n -> res.none { it.id == n.id } }) else s.err = true
+            s.busy = false
         }
     }
-    if (searchMode) LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
+    if (searchMode && !s.focused) LaunchedEffect(Unit) { s.focused = true; delay(150); runCatching { focus.requestFocus() } }
 
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.3f to Bg, 1f to Bg)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -556,17 +581,17 @@ fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean) {
                 ) {
                     Icon(Icons.Rounded.Search, null, tint = MgMuted, modifier = Modifier.size(20.dp))
                     Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        if (text.isEmpty()) Text(tx("Cari manga, manhwa, manhua…"), color = MgMuted, fontSize = 15.sp, maxLines = 1)
+                        if (s.text.isEmpty()) Text(tx("Cari manga, manhwa, manhua…"), color = MgMuted, fontSize = 15.sp, maxLines = 1)
                         BasicTextField(
-                            value = text, onValueChange = { text = it }, singleLine = true,
+                            value = s.text, onValueChange = { s.text = it }, singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
                             cursorBrush = SolidColor(Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { fm.clearFocus(); loadKey++ }),
+                            keyboardActions = KeyboardActions(onSearch = { fm.clearFocus(); s.loadKey++ }),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         )
                     }
-                    if (text.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = MgMuted, modifier = Modifier.size(20.dp).pressable(0.8f) { text = "" })
+                    if (s.text.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = MgMuted, modifier = Modifier.size(20.dp).pressable(0.8f) { s.text = "" })
                 }
             } else {
                 Text(start.heading, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
@@ -574,16 +599,24 @@ fun MangaBrowse(ms: MangaStore, nav: MNav, start: MQuery, searchMode: Boolean) {
         }
 
         when {
-            idle -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 120.dp)) {
-                    Icon(Icons.Rounded.AutoStories, null, tint = Color.White.copy(alpha = 0.25f), modifier = Modifier.size(56.dp))
-                    Text(tx("Ketik judul buat mulai nyari"), color = MgMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+            idle -> LazyVerticalGrid(
+                GridCells.Fixed(3), Modifier.fillMaxSize(), state = s.suggGrid,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(tx("Populer"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                }
+                if (s.sugg.isEmpty() && s.suggBusy) {
+                    items(12) { Skeleton(Modifier.fillMaxWidth().aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
+                } else {
+                    items(s.sugg, key = { it.id }) { m -> MgPoster(m, Modifier.fillMaxWidth(), ms.kind == 0) { nav.push(MDest.Detail(m)) } }
                 }
             }
-            res.isEmpty() && busy -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            res.isEmpty() && s.busy -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(12) { Skeleton(Modifier.fillMaxWidth().aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
             }
-            res.isEmpty() && err -> Box(Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) { MangaError { loadKey++ } }
+            res.isEmpty() && s.err -> Box(Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) { MangaError { s.loadKey++ } }
             res.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(tx("Nggak ada hasil"), color = MgMuted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 120.dp))
             }

@@ -65,12 +65,18 @@ const val ACTION_LIKE = "com.lexiaa.music.LIKE"
 
 const val PREFS_NAME = "lexiaa"
 const val KEY_AUDIO_MODE = "audio_quality" // performa LAGU: 0 = hemat data, 1 = standar (bawaan), 2 = tinggi
+const val KEY_VIDEO_H = "video_height"      // kualitas VIDEO YouTube (tinggi px)
+val VideoHeights = listOf(240, 360, 480, 720, 1080)
 const val KEY_APP_PERF = "app_perf"         // performa APLIKASI: 0 = rendah, 1 = standar (bawaan), 2 = tinggi
 private const val CACHE_BYTES = 300L * 1024 * 1024
 
 /** Kualitas audio pilihan user (manual): 0 hemat, 1 standar, 2 tinggi. Belum diatur = standar, di Wi-Fi maupun data. */
 fun audioQuality(ctx: Context): Int =
     ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)
+
+/** Kualitas video pilihan user: 240/360/480/720/1080. Belum diatur = 720p. */
+fun videoHeight(ctx: Context): Int =
+    ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_VIDEO_H, 720).let { if (it in VideoHeights) it else 720 }
 
 private val cacheLock = Any()
 private var audioCacheInstance: SimpleCache? = null
@@ -141,7 +147,7 @@ class PlaybackService : MediaSessionService() {
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
                 // video YouTube = 2 bagian digabung pemutar: part=video (gambar) + part=audio (suara)
                 if (spec.uri.getQueryParameter(VIDEO_FLAG) != null && spec.uri.getQueryParameter("part") != "audio")
-                    prepare(spec, Uri.parse(Yt.videoUrl(id, audioQuality(appCtx))))
+                    prepare(spec, Uri.parse(Yt.videoUrl(id, videoHeight(appCtx))))
                 else prepare(spec, Uri.parse(Yt.streamUrl(id, audioQuality(appCtx))))
             } else spec
         })
@@ -151,7 +157,12 @@ class PlaybackService : MediaSessionService() {
             .setCache(getAudioCache(appCtx))
             .setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { spec ->
-                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) "v" + spec.uri.getQueryParameter("part") else ""}${audioQuality(appCtx)}"
+                val vid = spec.uri.getQueryParameter("v") ?: spec.uri.toString()
+                if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) {
+                    val part = spec.uri.getQueryParameter("part")
+                    // gambar: kunci ikut resolusi pilihan; suara: ikut kualitas audio
+                    "$vid:v$part:" + (if (part == "video") videoHeight(appCtx) else audioQuality(appCtx))
+                } else "$vid:${audioQuality(appCtx)}"
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -170,6 +181,12 @@ class PlaybackService : MediaSessionService() {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(), true
+            )
+            // mulai putar lebih cepat (1,5 dtk data cukup) + buffer lebih lega biar video nggak gampang muter
+            .setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(30_000, 60_000, 1_500, 4_000)
+                    .build()
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

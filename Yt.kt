@@ -68,41 +68,53 @@ object Yt {
         inited = true
     }
 
-    /** Info lengkap satu video (judul, deskripsi, video terkait, stream). Di-cache 10 menit. BLOCKING. */
+    private val infoLocks = ConcurrentHashMap<String, Any>()
+
+    private fun freshInfo(id: String): StreamInfo? =
+        infoCache[id]?.takeIf { System.currentTimeMillis() - it.second < 10 * 60 * 1000L }?.first
+
+    /**
+     * Info lengkap satu video (judul, deskripsi, video terkait, stream). Di-cache 10 menit. BLOCKING.
+     * Satu video cuma diambil SEKALI walau diminta barengan (stream gambar, stream suara, halaman detail).
+     * Dulu ketiganya jalan paralel dan masing-masing ngambil sendiri -> awal video lama / muter terus.
+     */
     fun info(id: String): StreamInfo {
-        infoCache[id]?.let { if (System.currentTimeMillis() - it.second < 10 * 60 * 1000L) return it.first }
-        ensureInit()
-        val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
-        catch (e: IOException) { throw e }
-        catch (e: Exception) { throw IOException("Gagal ngambil video: ${e.message}", e) }
-        if (infoCache.size > 30) infoCache.clear()
-        infoCache[id] = i to System.currentTimeMillis()
-        return i
+        freshInfo(id)?.let { return it }
+        synchronized(infoLocks.getOrPut(id) { Any() }) {
+            freshInfo(id)?.let { return it }
+            ensureInit()
+            val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
+            catch (e: IOException) { throw e }
+            catch (e: Exception) { throw IOException("Gagal ngambil video: ${e.message}", e) }
+            if (infoCache.size > 30) infoCache.clear()
+            infoCache[id] = i to System.currentTimeMillis()
+            return i
+        }
     }
 
     /**
      * URL bagian GAMBAR video (tanpa suara). Suaranya diambil terpisah lewat streamUrl lalu digabung pemutar
-     * (cara yang sama dipakai NewPipe / PureTube), jadi video resolusi tinggi yang nggak punya stream gabungan tetap bisa diputar.
-     * Urutan pilihan: video-only (utamakan H.264/MP4 sampai 720p, paling kompatibel) -> kalau nggak ada, stream gabungan.
-     * Kualitas 0 (hemat data) = resolusi terkecil. Di-cache 90 menit.
+     * (cara yang sama dipakai NewPipe / PureTube).
+     * height = kualitas pilihan user (240/360/480/720/1080). Diambil resolusi tertinggi yang <= height;
+     * kalau video itu nggak punya yang sekecil itu, diambil yang terkecil. Utamakan H.264/MP4 (paling kompatibel).
+     * Di-cache 90 menit.
      */
-    fun videoUrl(id: String, quality: Int = 1): String {
-        val key = "$id:v$quality"
+    fun videoUrl(id: String, height: Int = 720): String {
+        val key = "$id:v$height"
         val hit = cache[key]
         if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
         val i = info(id)
         fun ok(s: org.schabi.newpipe.extractor.stream.VideoStream) = s.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && s.isUrl
-        val only = i.videoOnlyStreams.filter { ok(it) }
-        val muxed = i.videoStreams.filter { !it.isVideoOnly && ok(it) }
-        val best = if (only.isNotEmpty()) {
-            if (quality == 0) only.minByOrNull { it.height }
-            else {
-                val capped = only.filter { it.height in 1..720 }.ifEmpty { only }
-                val h264 = capped.filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
-                (h264.ifEmpty { capped }).maxByOrNull { it.height }
-            }
-        } else if (quality == 0) muxed.minByOrNull { it.height }
-        else (muxed.filter { it.height in 1..720 }.ifEmpty { muxed }).maxByOrNull { it.height }
+        fun pick(list: List<org.schabi.newpipe.extractor.stream.VideoStream>): org.schabi.newpipe.extractor.stream.VideoStream? {
+            if (list.isEmpty()) return null
+            val pool = list.filter { it.height in 1..height }
+            if (pool.isEmpty()) return list.minByOrNull { it.height }
+            val top = pool.maxOf { it.height }
+            val atTop = pool.filter { it.height == top }
+            return atTop.firstOrNull { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 } ?: atTop.first()
+        }
+        val best = pick(i.videoOnlyStreams.filter { ok(it) })
+            ?: pick(i.videoStreams.filter { !it.isVideoOnly && ok(it) })
         val url = best?.content ?: throw IOException("Video ini nggak punya stream yang bisa diputar")
         cache[key] = url to System.currentTimeMillis()
         return url
@@ -210,8 +222,7 @@ object Yt {
         if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
         ensureInit()
         try {
-            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-            val streams = info.audioStreams
+            val streams = info(id).audioStreams
                 .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
             val known = streams.filter { it.averageBitrate > 0 }
             val picked = when (quality) {

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -140,12 +141,13 @@ fun PlayerMenu(ctrl: PlayerController, store: Store, song: Song, onArtist: () ->
     }
 }
 
-@Composable private fun PickDialog(
+@Composable internal fun PickDialog(
     title: String, options: List<Pair<String, String>>, selected: Int, onDismiss: () -> Unit,
     family: (Int) -> FontFamily? = { null }, onPick: (Int) -> Unit
 ) = GlassDialog(onDismiss) {
     GlassTitle(title)
-    Column(Modifier.padding(top = 10.dp).heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+    val maxH = (LocalConfiguration.current.screenHeightDp - 200).coerceIn(120, 430).dp
+    Column(Modifier.padding(top = 10.dp).heightIn(max = maxH).verticalScroll(rememberScrollState())) {
         options.forEachIndexed { i, (name, desc) ->
             Row(Modifier.fillMaxWidth().pressable(0.98f) { onPick(i) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(30.dp)) { if (i == selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
@@ -159,7 +161,7 @@ fun PlayerMenu(ctrl: PlayerController, store: Store, song: Song, onArtist: () ->
     GlassActions { GlassPrimary("Oke", onDismiss) }
 }
 
-@Composable private fun TimerDialog(left: String, onDismiss: () -> Unit) = GlassDialog(onDismiss) {
+@Composable internal fun TimerDialog(left: String, onDismiss: () -> Unit) = GlassDialog(onDismiss) {
     var input by remember { mutableStateOf("") }
     GlassTitle("Timer tidur")
     GlassBody(if (left.isEmpty()) "Musik mati otomatis setelah waktunya habis." else "Mati dalam $left", Modifier.padding(vertical = 10.dp))

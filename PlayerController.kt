@@ -65,6 +65,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     var queue by mutableStateOf<List<Song>>(emptyList()); private set
     var queueIndex by mutableIntStateOf(0); private set
     var speed by mutableFloatStateOf(1f); private set
+    var videoH by mutableIntStateOf(videoHeight(ctx)); private set
 
     var style by mutableStateOf(SoundStyle.entries.getOrElse(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_STYLE, 0)) { SoundStyle.NORMAL }); private set
 
@@ -76,6 +77,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
 
     private var future: ListenableFuture<MediaController>? = null
     private var lastStarted: String? = null
+    private var videoRepeat = false // repeat-satu yang dinyalain dari menu video
 
     private val listener = object : Player.Listener {
         override fun onEvents(p: Player, events: Player.Events) {
@@ -200,6 +202,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
             p.repeatMode = Player.REPEAT_MODE_OFF
             prefs.edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         }
+        if (videoRepeat) { videoRepeat = false; p.repeatMode = Player.REPEAT_MODE_OFF }
         p.setMediaItems(list.map { it.toItem() }, idx, 0L)
         p.prepare()
         p.play()
@@ -210,6 +213,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         val p = player ?: return toast("Pemutarnya belum siap, coba lagi bentar")
         if (song.id.isEmpty()) return
         fillSeed = null; lastAttempt = 0L
+        videoRepeat = false
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.setMediaItems(listOf(song.copy(video = true).toItem()), 0, 0L)
         p.prepare()
@@ -223,6 +227,29 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         val have = queue.map { it.id }.toSet()
         val add = vids.filter { it.id.isNotEmpty() && it.id !in have }.map { it.copy(video = true).toItem() }
         if (add.isNotEmpty()) p.addMediaItems(add)
+    }
+
+    /** Ganti kualitas video (tinggi px). Video yang lagi jalan dimuat ulang dari posisi yang sama. */
+    fun changeVideoQuality(h: Int) {
+        if (h !in VideoHeights) return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt(KEY_VIDEO_H, h).apply()
+        videoH = h
+        val p = player ?: return
+        val cur = current?.takeIf { it.video } ?: return
+        val i = p.currentMediaItemIndex
+        val pos = p.currentPosition
+        val wasPlaying = p.playWhenReady
+        p.replaceMediaItem(i, cur.copy(video = true).toItem())
+        p.seekTo(i, pos)
+        p.prepare()
+        p.playWhenReady = wasPlaying
+    }
+
+    /** Ulangi video terus-terusan (true) atau balik normal (false) */
+    fun setRepeatOne(on: Boolean) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
+        videoRepeat = on
+        player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     /** Nyalain/matiin gambar video. Dimatikan saat app di latar atau layar mati: suara lanjut, data & baterai hemat. */

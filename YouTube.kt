@@ -537,6 +537,8 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
     var details by remember { mutableStateOf<YtDetails?>(null) }
     var loadErr by remember { mutableStateOf(false) }
     var descOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var ctrlShown by remember { mutableStateOf(true) }
 
     // gambar video nyala selama halaman ini kelihatan; app ke latar / layar mati -> gambar dimatikan, suara lanjut
     LaunchedEffect(ctrl.player) { ctrl.setVideoEnabled(true) }
@@ -598,14 +600,30 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                         setBackgroundColor(AColor.BLACK)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        setFullscreenButtonClickListener { nav.full = !nav.full }
+                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> ctrlShown = v == android.view.View.VISIBLE })
                     }
                 },
                 update = { if (it.player !== ctrl.player) it.player = ctrl.player },
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
+            // tombol layar penuh + titik tiga: ikut muncul/hilang bareng kontrol pemutar
+            if (cur != null && ctrlShown) Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf<Pair<androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>(
+                    (if (nav.full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen) to { nav.full = !nav.full },
+                    Icons.Rounded.MoreVert to { menuOpen = true }
+                ).forEach { (ic, act) ->
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Color(0x99000000)).pressable(0.85f) { act() },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                }
+            }
         }
+        if (menuOpen) VideoMenu(ctrl, nav.full, { nav.full = !nav.full }, { menuOpen = false })
         if (nav.full) return@Column
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {

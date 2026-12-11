@@ -25,6 +25,7 @@ val prepareIconRes = tasks.register("prepareIconRes") {
         // aset Splash + About Lexiaa (flat di root repo, disusun jadi res saat build)
         put("lexiaa_symbol.png", "drawable-nodpi", "lexiaa_symbol.png")
         put("lexiaa_wordmark.png", "drawable-nodpi", "lexiaa_wordmark.png")
+        put("lexiaa_tube.png", "drawable-nodpi", "lexiaa_tube.png") // logo menu Lexiaa Tube
         put("ic_stat_lexiaa.png", "drawable-nodpi", "ic_stat_lexiaa.png") // ikon kecil notifikasi pemutar
         // ikon love di notifikasi pemutar (putih; warna diatur sistem)
         val dr = File(out, "drawable"); dr.mkdirs()

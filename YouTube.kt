@@ -12,7 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -270,20 +271,14 @@ private val Chips = listOf(
 //  UI
 // =====================================================================================
 
-/** Logo ala YouTube: kotak merah membulat + segitiga putih */
+/** Logo Lexiaa Tube (gambar lexiaa_tube.png, rasio 384:279) */
 @Composable
 fun YtLogo(width: Dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(width, width * 0.7f)) {
-        val w = size.width; val h = size.height
-        drawRoundRect(YtRed, cornerRadius = CornerRadius(h * 0.28f, h * 0.28f))
-        val tri = Path().apply {
-            moveTo(w * 0.40f, h * 0.30f)
-            lineTo(w * 0.40f, h * 0.70f)
-            lineTo(w * 0.66f, h * 0.50f)
-            close()
-        }
-        drawPath(tri, Color.White)
-    }
+    Image(
+        painterResource(R.drawable.lexiaa_tube), null,
+        modifier = modifier.size(width, width * 279f / 384f),
+        contentScale = ContentScale.Fit
+    )
 }
 
 /** Menu YouTube: layar penuh di atas aplikasi. Isinya halaman cari/rekomendasi + halaman nonton. */
@@ -342,7 +337,7 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
             if (v.isEmpty()) err = tx("Nggak ada hasil")
             list.scrollToItem(0)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            err = "Gagal memuat YouTube: ${e.message}"
+            err = "Gagal memuat Lexiaa Tube: ${e.message}"
         } finally { busy = false }
     }
 
@@ -379,13 +374,13 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
             }
             YtLogo(30.dp)
             Spacer(Modifier.width(8.dp))
-            Text("YouTube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            Text("Lexiaa Tube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
         }
         // kolom cari khusus YouTube
         val barShape = RoundedCornerShape(28.dp)
         TextField(
             value = nav.q, onValueChange = { nav.q = it },
-            placeholder = { Text(tx("Cari di YouTube…"), color = YtMuted) },
+            placeholder = { Text(tx("Cari di Lexiaa Tube…"), color = YtMuted) },
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = YtMuted) },
             trailingIcon = {
                 if (nav.q.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = YtMuted, modifier = Modifier.pressable(0.8f) {
@@ -587,7 +582,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                 }
                 YtLogo(24.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("YouTube", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Lexiaa Tube", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
         }
         val pm = if (nav.full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)

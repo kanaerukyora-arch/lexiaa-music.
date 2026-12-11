@@ -140,8 +140,8 @@ class PlaybackService : MediaSessionService() {
         SoundFx.style = SoundStyle.entries.getOrElse(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_STYLE, 0)) { SoundStyle.NORMAL }
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor())).build()
+                BeatSink(androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor())).build())
         }
         val player = ExoPlayer.Builder(this, renderers)
             // lagu yang sudah diunduh dibaca langsung dari file (scheme file://), sisanya lewat cache + stream

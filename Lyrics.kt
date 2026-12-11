@@ -277,9 +277,7 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
                     val beat = if (i == cur) 1f + 0.18f * kotlin.math.sin(pos / 220f) else 1f
                     Text("♪", color = color, style = style, modifier = Modifier.graphicsLayer { scaleX = beat; scaleY = beat })
                 } else if (store.lyricKaraoke && res.synced && i == cur) {
-                    // LRCLIB cuma kasih waktu per baris: waktu tiap kata dikira-kira dari panjangnya
-                    val dur = minOf(gap * 0.95f, l.text.length * 120f + 500f).coerceAtLeast(1f)
-                    KaraokeLine(l.text, (pos + 120 - l.ms) / dur, style)
+                    KaraokeLine(ctrl, l.ms, gap, l.text, style)
                 } else Text(l.text, color = color, style = style)
                 if (l.tr.isNotBlank()) Text(
                     l.tr, color = trColor, fontSize = 15.sp, lineHeight = 20.sp,
@@ -290,35 +288,41 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
     }
 }
 
-/** Nyala nyapu huruf demi huruf; kata yang lagi dinyanyiin naik dan membesar dikit, lalu turun lagi. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Satu kalimat menonjol, nyalanya ngalir ikut irama: nada panjang = pelan, ada ketukan = maju. */
 @Composable
-private fun KaraokeLine(text: String, progress: Float, style: TextStyle) {
-    val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
-    val total = words.sumOf { it.length + 1 }
-    val head = progress.coerceIn(0f, 1f) * total
-    var start = 0
-    FlowRow {
-        words.forEach { w ->
-            val p = ((head - start) / (w.length + 1)).coerceIn(0f, 1f)
-            start += w.length + 1
-            val singing = p > 0f && p < 1f
-            val lift by animateFloatAsState(if (singing) 1f else 0f, tween(180), label = "lift")
-            val dim = Color(0x66FFFFFF)
-            val paint = when {
-                p <= 0f -> style.copy(color = dim)
-                p >= 1f -> style.copy(color = Color.White)
-                else -> {
-                    val e = p * 1.2f
-                    style.copy(brush = Brush.horizontalGradient(
-                        0f to Color.White, (e - 0.2f).coerceIn(0f, 1f) to Color.White, e.coerceIn(0f, 1f) to dim, 1f to dim
-                    ))
+private fun KaraokeLine(ctrl: PlayerController, startMs: Long, gap: Long, text: String, style: TextStyle) {
+    var progress by remember(startMs) { mutableFloatStateOf(0f) }
+    var glow by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(startMs, gap) {
+        val dur = (gap * 0.94f).coerceAtLeast(300f) // dibentang selama kalimatnya, biar nggak buru-buru
+        var last = 0L
+        var first = true
+        while (true) {
+            androidx.compose.runtime.withFrameMillis { now ->
+                val dt = if (last == 0L) 0L else now - last
+                last = now
+                val t = (((ctrl.player?.currentPosition ?: 0L) - startMs) / dur).coerceIn(0f, 1f)
+                if (first) { progress = t; first = false }
+                if (ctrl.isPlaying) {
+                    val next = progress + dt / dur * (0.45f + 3f * Beat.pulse + 0.4f * Beat.level)
+                    val room = 0.16f * (1f - t) // nggak boleh kejauhan dari waktu lagunya
+                    progress = next.coerceIn((t - room).coerceAtLeast(0f), (t + room).coerceAtMost(1f))
                 }
+                glow += (Beat.level - glow) * 0.12f
             }
-            Text(
-                "$w ", style = if (singing) paint.copy(shadow = Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 18f)) else paint,
-                modifier = Modifier.graphicsLayer { scaleX = 1f + 0.07f * lift; scaleY = 1f + 0.07f * lift; translationY = -3.dp.toPx() * lift }
-            )
         }
     }
+    val soft = 4f // lebar tepi nyala, dalam huruf
+    val head = progress * (text.length + soft)
+    val shown = androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        text.indices.forEach { i ->
+            val a = ((head - i) / soft).coerceIn(0f, 1f)
+            addStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.4f + 0.6f * a)), i, i + 1)
+        }
+    }
+    Text(
+        shown, style = style.copy(shadow = Shadow(Color.White.copy(alpha = 0.15f + 0.35f * glow), blurRadius = 8f + 16f * glow)),
+        modifier = Modifier.graphicsLayer { val z = 1f + 0.02f * glow; scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, 0.5f) }
+    )
 }

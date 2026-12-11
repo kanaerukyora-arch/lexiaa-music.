@@ -129,6 +129,7 @@ private fun bigArt(song: Song): String? {
 }
 
 /** Layar pemutar penuh: cover memenuhi layar, latar ngikut warna cover; lirik & antrean tampil di atas cover yang diburamkan */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit = {}, onClose: () -> Unit) {
     val song = ctrl.current
@@ -284,7 +285,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
             ) {
                 BarIcon(Icons.Rounded.Lyrics, showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
-                BarIcon(Icons.AutoMirrored.Rounded.QueueMusic, showQueue) { showQueue = !showQueue; if (showQueue) showLyrics = false }
+                BarIcon(Icons.Rounded.QueueMusic, showQueue) { showQueue = !showQueue; if (showQueue) showLyrics = false }
                 Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { DownloadButton(song, store, appCtx, 26.dp) }
                 BarIcon(Icons.Rounded.Speed, ctrl.speed != 1f) { showSpeed = true }
             }

@@ -298,12 +298,10 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         }
     }
 
-    if (showMore) Dialog(onDismissRequest = { showMore = false }) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(DialogBg).padding(vertical = 8.dp)) {
-            MoreRow(Icons.AutoMirrored.Rounded.PlaylistAdd, tx("Tambah ke playlist")) { showMore = false; store.addTarget = song }
-            MoreRow(Icons.Rounded.Speed, tx("Kecepatan") + " · " + speedLabel(ctrl.speed)) { showMore = false; showSpeed = true }
-            MoreRow(Icons.Rounded.Person, song.artist) { showMore = false; onArtist(song.artist) }
-        }
+    if (showMore) GlassDialog({ showMore = false }, maxWidth = 320.dp) {
+        MoreRow(Icons.AutoMirrored.Rounded.PlaylistAdd, tx("Tambah ke playlist")) { showMore = false; store.addTarget = song }
+        MoreRow(Icons.Rounded.Speed, tx("Kecepatan") + " · " + speedLabel(ctrl.speed)) { showMore = false; showSpeed = true }
+        MoreRow(Icons.Rounded.Person, song.artist) { showMore = false; onArtist(song.artist) }
     }
     if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
 }
@@ -329,7 +327,7 @@ private fun BarIcon(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun MoreRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().pressable(0.99f, onClick).padding(horizontal = 20.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().pressable(0.99f, onClick).padding(vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))

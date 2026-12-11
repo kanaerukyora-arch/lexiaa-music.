@@ -32,8 +32,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -203,9 +201,9 @@ private fun Toolbar(v: LibView) {
                         Icon(Icons.Outlined.ArrowDownward, null, tint = Color.White, modifier = Modifier.size(16.dp).rotate(if (v.reversed) 180f else 0f))
                     }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(tx("Tanggal ditambahkan")) }, onClick = { v.sort = 0; menu = false })
-                    DropdownMenuItem(text = { Text(tx("Judul")) }, onClick = { v.sort = 1; menu = false })
+                GlassMenu(menu, { menu = false }) {
+                    GlassMenuItem(tx("Tanggal ditambahkan"), v.sort == 0) { v.sort = 0; menu = false }
+                    GlassMenuItem(tx("Judul"), v.sort == 1) { v.sort = 1; menu = false }
                 }
             }
             Spacer(Modifier.weight(1f))

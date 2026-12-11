@@ -183,6 +183,7 @@ private val D: Map<String, List<String>> = mapOf(
     "lagu unduhan tidak ikut terhapus" to listOf("downloaded songs are kept", "lagu dimuat turun dikekalkan", "las descargas se conservan", "ダウンロード済みの曲は残ります"),
     "Cache lagu dihapus" to listOf("Song cache cleared", "Cache lagu dipadam", "Caché de canciones borrada", "曲のキャッシュを削除しました"),
     "Cache lirik dihapus" to listOf("Lyrics cache cleared", "Cache lirik dipadam", "Caché de letras borrada", "歌詞のキャッシュを削除しました"),
+    "Kaca bening yang memantulkan cahaya." to listOf("Clear glass that reflects light.", "Kaca jernih yang memantulkan cahaya.", "Cristal transparente que refleja la luz.", "光を反射する透明なガラス。"),
     "Lagi muter" to listOf("Now playing", "Sedang dimainkan", "Reproduciendo", "再生中"),
     "Belum ada lagu yang muter nih" to listOf("Nothing is playing yet", "Belum ada lagu dimainkan", "No hay nada en reproducción", "再生中の曲はありません"),
     // ---- dialog ----

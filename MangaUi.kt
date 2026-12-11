@@ -82,15 +82,7 @@ val MgTop = Color(0xFF1B2547)
 
 /** Efek kaca: dasar gelap tembus pandang + kilau tipis + garis tepi gradasi. Mode performa Rendah: solid biasa. */
 fun Modifier.mgGlass(shape: Shape = RoundedCornerShape(20.dp), a: Float = 0.10f): Modifier =
-    if (Perf.low) this.clip(shape).background(Color(0xF01A1F2E)).border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-    else this.clip(shape)
-        .background(Color(0x99121726))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = a + 0.05f), Color.White.copy(alpha = a * 0.4f))))
-        .border(
-            1.dp,
-            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.12f))),
-            shape
-        )
+    this.liquidGlass(shape, strength = (0.55f + a * 4.5f).coerceIn(0.6f, 1f), base = Color(0x8C121726))
 
 /** Model gambar untuk Coil. Gambar Komiku ditambah header Referer biar nggak ditolak CDN-nya. */
 @Composable
@@ -683,10 +675,10 @@ fun MangaLibrary(ms: MangaStore, nav: MNav) {
 @Composable
 fun MangaSettingsDialog(ms: MangaStore, showLang: Boolean, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogWindowFx()
         Column(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 600.dp)
-                .clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

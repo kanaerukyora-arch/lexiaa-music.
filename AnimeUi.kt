@@ -392,9 +392,9 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
     }
     if (settings) AnimeSettingsDialog(st) { settings = false }
     if (nsfwAsk) Dialog(onDismissRequest = { nsfwAsk = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogWindowFx()
         Column(
-            Modifier.padding(horizontal = 28.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -917,10 +917,10 @@ private fun AnPlayerSettings(
     onServer: (Int) -> Unit, onQuality: (Int) -> Unit, onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogWindowFx()
         Column(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 520.dp)
-                .clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1235,10 +1235,10 @@ fun AnimeLibrary(st: AnimeStore, nav: ANav) {
 @Composable
 fun AnimeSettingsDialog(st: AnimeStore, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogWindowFx()
         Column(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 600.dp)
-                .clip(RoundedCornerShape(28.dp)).background(Color(0xF2121828))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(28.dp))
+                .liquidGlass(RoundedCornerShape(28.dp))
                 .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

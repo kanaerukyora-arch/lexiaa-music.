@@ -846,12 +846,12 @@ class GameModeService : Service() {
     }
 
     // ---------- pop up ----------
-    private fun showPopup(game: String, first: Boolean) {
+    private fun showPopup(game: String, first: Boolean, autoBoost: Boolean = true) {
         if (!Settings.canDrawOverlays(this)) return
         removeHud()
         removeOverlay(false)
         popupGame = game
-        if (first && !boosting) lastBoost = null
+        if (first && autoBoost && !boosting) lastBoost = null
         val ctx: Context = this
         val dm = resources.displayMetrics
         val land = dm.widthPixels > dm.heightPixels
@@ -1092,7 +1092,7 @@ class GameModeService : Service() {
                 .setInterpolator(OvershootInterpolator(0.7f)).start()
             stagger.forEachIndexed { i, v -> enter(v, 110L + i * 55L) }
             // booster otomatis jalan begitu pop up kelihatan
-            if (prefs().getBoolean(GameMode.KEY_AUTOBOOST, true)) {
+            if (autoBoost && prefs().getBoolean(GameMode.KEY_AUTOBOOST, true)) {
                 main.postDelayed({ if (overlay === root) runBoost() }, 650L)
             }
         }
@@ -1131,6 +1131,10 @@ class GameModeService : Service() {
             setPadding(dp(11), dp(6), dp(12), dp(6))
             background = glass(14, 0xCC0B0F1A.toInt(), 0x22FFFFFF, 0x08FFFFFF, 0x26FFFFFF)
         }
+        // tap overlay = buka lagi pop up (ganti mode musik / boost ulang); sentuhan di luar pill tetap tembus ke game
+        row.isClickable = true
+        row.setOnClickListener { val g = curGame ?: sessionGame; if (g != null) showPopup(g, true, false) }
+        row.pressFx(0.92f)
         val dot = View(ctx).apply { background = circle(C_GOOD) }
         row.addView(dot, LinearLayout.LayoutParams(dp(6), dp(6)))
         val f = t(); val p = t(); val tm = t()
@@ -1138,13 +1142,12 @@ class GameModeService : Service() {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(10); y = dp(6)
-            alpha = 0.8f // <= 0,8 biar sentuhan ke game tetap tembus (aturan Android 12+)
+            alpha = 0.8f // <= 0,8 sesuai aturan sentuhan overlay Android 12+
         }
         try { wm().addView(row, lp) } catch (e: Exception) { return }
         hud = row

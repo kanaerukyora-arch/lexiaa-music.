@@ -15,7 +15,7 @@ object Resume {
         val list = JSONArray()
         for (i in 0 until p.mediaItemCount) {
             val s = p.getMediaItemAt(i).toSong()
-            list.put(JSONObject().put("id", s.id).put("t", s.title).put("a", s.artist).put("u", s.artUrl ?: "").put("d", s.durationSec))
+            list.put(JSONObject().put("id", s.id).put("t", s.title).put("a", s.artist).put("u", s.artUrl ?: "").put("d", s.durationSec).put("v", s.video))
         }
         val o = JSONObject().put("q", list).put("i", p.currentMediaItemIndex).put("p", p.currentPosition)
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
@@ -30,10 +30,10 @@ object Resume {
             val items = (0 until q.length()).map { i ->
                 val j = q.getJSONObject(i)
                 val s = Song(title = j.getString("t"), artist = j.getString("a"), id = j.getString("id"),
-                    artUrl = j.optString("u").ifBlank { null }, durationSec = j.optInt("d"))
+                    artUrl = j.optString("u").ifBlank { null }, durationSec = j.optInt("d"), video = j.optBoolean("v"))
                 val local = Downloads.file(ctx, s.id)
                 val item = s.toItem()
-                if (local.exists() && local.length() > 0) item.buildUpon().setUri(Uri.fromFile(local)).build() else item
+                if (!s.video && local.exists() && local.length() > 0) item.buildUpon().setUri(Uri.fromFile(local)).build() else item
             }
             p.setMediaItems(items, o.getInt("i").coerceIn(0, items.size - 1), o.getLong("p"))
         }

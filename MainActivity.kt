@@ -95,6 +95,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var tab by remember { mutableIntStateOf(0) } // 0 Beranda, 1 Cari, 2 Koleksi, 3 Profil, 4 Tentang
     val libNav = remember { LibNav() }
     val profNav = remember { ProfNav() }
+    val yt = remember { YtNav() } // menu YouTube (dibuka dari sidebar)
     var showPlayer by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
@@ -163,10 +164,15 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             BottomBar(tab) { go(it) }
         }
 
-        SideRail(tab) { go(it) }
+        SideRail(tab, onSelect = { go(it) }, onYoutube = { yt.open = true })
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })
+        }
+
+        // Menu YouTube: layar penuh di atas aplikasi. Video diputar lewat service pemutar, jadi suara tetap jalan di latar / layar mati.
+        AnimatedVisibility(yt.open, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            YtApp(ctrl, yt)
         }
 
         // Baca Manga: layar penuh di atas semuanya (musik tetap jalan di latar)
@@ -197,4 +203,5 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
+    BackHandler(yt.open) { yt.back() } // YouTube: layar penuh -> nonton -> cari -> tutup menu
 }

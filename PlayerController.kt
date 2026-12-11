@@ -21,15 +21,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.common.util.concurrent.ListenableFuture
 
+/** Penanda di URI: layanan pemutar tahu ini video YouTube biasa (ambil stream gambar+suara), bukan audio YT Music */
+const val VIDEO_FLAG = "lexv"
+
 fun Song.toItem(): MediaItem = MediaItem.Builder()
     .setMediaId(id)
-    .setUri("https://music.youtube.com/watch?v=$id")
+    .setUri(if (video) "https://www.youtube.com/watch?v=$id&$VIDEO_FLAG=1" else "https://music.youtube.com/watch?v=$id")
     .setMediaMetadata(
         MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setArtworkUri(artUrl?.let { Uri.parse(it) })
-            .setExtras(Bundle().apply { putInt("dur", durationSec) })
+            .setExtras(Bundle().apply { putInt("dur", durationSec); putBoolean("vid", video) })
             .build()
     ).build()
 
@@ -38,7 +41,8 @@ fun MediaItem.toSong() = Song(
     artist = mediaMetadata.artist?.toString() ?: "",
     id = mediaId,
     artUrl = mediaMetadata.artworkUri?.toString(),
-    durationSec = mediaMetadata.extras?.getInt("dur") ?: 0
+    durationSec = mediaMetadata.extras?.getInt("dur") ?: 0,
+    video = mediaMetadata.extras?.getBoolean("vid") ?: false
 )
 
 const val KEY_SPEED = "play_speed"
@@ -78,7 +82,13 @@ class PlayerController(private val ctx: Context, private val store: Store) {
             sync(p)
             maybeRefill(p)
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                current?.let { if (it.id != lastStarted) { lastStarted = it.id; store.addHistory(it); store.onSongPlayed(it.id) } }
+                current?.let {
+                    if (it.id != lastStarted) {
+                        lastStarted = it.id
+                        // video YouTube punya riwayat sendiri (terpisah dari riwayat & statistik lagu)
+                        if (it.video) YtTube.addHistory(ctx, it) else { store.addHistory(it); store.onSongPlayed(it.id) }
+                    }
+                }
             }
         }
 
@@ -96,6 +106,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     /** Antrean tinggal <=2 lagu: isi otomatis pakai Smart Queue (Balanced) berdasarkan lagu yang sedang diputar */
     private fun maybeRefill(p: Player) {
         val cur = current ?: return
+        if (cur.video) return // antrean video diisi video terkait (appendVideos), bukan Smart Queue lagu
         if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0) return
         val ahead = p.mediaItemCount - p.currentMediaItemIndex - 1
         if (ahead > 2 || filling || fillSeed == cur.id) return
@@ -192,6 +203,35 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         p.setMediaItems(list.map { it.toItem() }, idx, 0L)
         p.prepare()
         p.play()
+    }
+
+    /** Putar satu video YouTube (menu YouTube). Antreannya diisi video terkait lewat appendVideos. */
+    fun playVideo(song: Song) {
+        val p = player ?: return toast("Pemutarnya belum siap, coba lagi bentar")
+        if (song.id.isEmpty()) return
+        fillSeed = null; lastAttempt = 0L
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        p.setMediaItems(listOf(song.copy(video = true).toItem()), 0, 0L)
+        p.prepare()
+        p.play()
+    }
+
+    /** Tambah video terkait ke belakang antrean (autoplay), hanya kalau video itu masih yang diputar */
+    fun appendVideos(afterId: String, vids: List<Song>) {
+        val p = player ?: return
+        if (current?.id != afterId) return
+        val have = queue.map { it.id }.toSet()
+        val add = vids.filter { it.id.isNotEmpty() && it.id !in have }.map { it.copy(video = true).toItem() }
+        if (add.isNotEmpty()) p.addMediaItems(add)
+    }
+
+    /** Nyalain/matiin gambar video. Dimatikan saat app di latar atau layar mati: suara lanjut, data & baterai hemat. */
+    fun setVideoEnabled(on: Boolean) {
+        val p = player ?: return
+        runCatching {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !on).build()
+        }
     }
 
     /** Putar satu lagu; sisa antrean diisi otomatis (Smart Queue) */

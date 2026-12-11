@@ -124,7 +124,8 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec ->
             val id = spec.uri.getQueryParameter("v")
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
-                prepare(spec, Uri.parse(Yt.streamUrl(id, audioQuality(appCtx))))
+                if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) prepare(spec, Uri.parse(Yt.videoUrl(id, audioQuality(appCtx))))
+                else prepare(spec, Uri.parse(Yt.streamUrl(id, audioQuality(appCtx))))
             } else spec
         })
 
@@ -133,7 +134,7 @@ class PlaybackService : MediaSessionService() {
             .setCache(getAudioCache(appCtx))
             .setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { spec ->
-                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${audioQuality(appCtx)}"
+                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) "v" else ""}${audioQuality(appCtx)}"
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -227,6 +228,10 @@ class PlaybackService : MediaSessionService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val fixed = mediaItems.map {
+                if (it.mediaMetadata.extras?.getBoolean("vid") == true) {
+                    // video YouTube: selalu stream (nggak ada versi offline)
+                    return@map it.buildUpon().setUri("https://www.youtube.com/watch?v=${it.mediaId}&$VIDEO_FLAG=1").build()
+                }
                 // sudah diunduh -> putar dari file offline di dalam aplikasi; kalau belum -> stream
                 val local = Downloads.file(ctx, it.mediaId)
                 val uri = if (local.exists() && local.length() > 0) Uri.fromFile(local).toString()

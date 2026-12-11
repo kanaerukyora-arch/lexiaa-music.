@@ -9,7 +9,8 @@ data class Song(
     val c2: Color = Color(0xFF14172A),
     val id: String = "",          // videoId YouTube; kosong = lagu dummy
     val artUrl: String? = null,
-    val durationSec: Int = 0
+    val durationSec: Int = 0,
+    val video: Boolean = false     // true = video YouTube biasa (menu YouTube), bukan lagu YT Music
 )
 
 private fun s(t: String, a: String, c1: Long, c2: Long) = Song(t, a, Color(c1), Color(c2))

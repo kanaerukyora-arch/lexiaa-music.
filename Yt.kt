@@ -58,9 +58,41 @@ class AppDownloader : Downloader() {
 object Yt {
     private var inited = false
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val infoCache = ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
+
+    /** Info lengkap satu video (judul, deskripsi, video terkait, stream). Di-cache 10 menit. BLOCKING. */
+    fun info(id: String): StreamInfo {
+        infoCache[id]?.let { if (System.currentTimeMillis() - it.second < 10 * 60 * 1000L) return it.first }
+        ensureInit()
+        val i = try { StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id") }
+        catch (e: IOException) { throw e }
+        catch (e: Exception) { throw IOException("Gagal ngambil video: ${e.message}", e) }
+        if (infoCache.size > 30) infoCache.clear()
+        infoCache[id] = i to System.currentTimeMillis()
+        return i
+    }
+
+    /**
+     * URL video (gambar + suara jadi satu, progressive) buat menu YouTube. Pilih resolusi tertinggi sampai 720p;
+     * kalau hemat data (kualitas audio 0) pilih yang paling kecil. Di-cache 90 menit.
+     */
+    fun videoUrl(id: String, quality: Int = 1): String {
+        val key = "$id:v$quality"
+        val hit = cache[key]
+        if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
+        val muxed = info(id).videoStreams
+            .filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
+        val best = when {
+            muxed.isEmpty() -> null
+            quality == 0 -> muxed.minByOrNull { it.height }
+            else -> muxed.filter { it.height in 1..720 }.maxByOrNull { it.height } ?: muxed.minByOrNull { it.height }
+        } ?: throw IOException("Video ini nggak punya stream yang bisa diputar")
+        cache[key] = best.content to System.currentTimeMillis()
+        return best.content
+    }
 
     @Synchronized
-    private fun ensureInit() {
+    fun ensureInit() {
         if (!inited) {
             NewPipe.init(AppDownloader(), Localization("id", "ID"), ContentCountry("ID"))
             inited = true

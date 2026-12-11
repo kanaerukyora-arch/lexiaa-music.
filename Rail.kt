@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
  * - ketuk gagang -> toggle
  */
 @Composable
-fun BoxScope.SideRail(selected: Int, onSelect: (Int) -> Unit) {
+fun BoxScope.SideRail(selected: Int, onSelect: (Int) -> Unit, onYoutube: () -> Unit = {}) {
     val closedX = with(LocalDensity.current) { -64.dp.toPx() } // sisa 10dp gagang kelihatan
     val offset = remember { Animatable(closedX) }
     val scope = rememberCoroutineScope()
@@ -77,6 +77,12 @@ fun BoxScope.SideRail(selected: Int, onSelect: (Int) -> Unit) {
                     Icon(if (i == selected) n.solid else n.outline, null, tint = if (i == selected) Color.White else Color(0xFF9AA0B0), modifier = Modifier.size(24.dp))
                 }
             }
+            // menu YouTube: pencarian & tontonan YouTube sendiri, terpisah dari musik Lexiaa
+            Box(Modifier.width(28.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+            Box(
+                Modifier.size(44.dp).pressable(0.85f) { onYoutube(); settle(false) }.clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) { YtLogo(26.dp) }
         }
         // gagang
         Box(

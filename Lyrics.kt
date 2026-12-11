@@ -12,6 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -235,37 +241,84 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
     val family = lyricFamily(store.lyricFont)
     var pos by remember { mutableLongStateOf(ctrl.positionMs) }
     LaunchedEffect(Unit) { while (true) { pos = ctrl.player?.currentPosition ?: ctrl.positionMs; kotlinx.coroutines.delay(if (Perf.low) 150L else 60L) } }
-    val cur = if (res.synced) res.lines.indexOfLast { it.ms <= pos + 300 } else -1
+    // baris kosong cuma jadi tanda nada kalau instrumennya memang panjang (6 detik ke atas)
+    val lines = remember(res) {
+        if (!res.synced) res.lines else buildList {
+            fun silent(t: String) = t.none { it.isLetterOrDigit() }
+            if ((res.lines.firstOrNull()?.ms ?: 0L) >= 6000) add(LyricLine(0, ""))
+            res.lines.forEachIndexed { i, l ->
+                val next = res.lines.drop(i + 1).firstOrNull { !silent(it.text) }?.ms
+                if (!silent(l.text)) add(l)
+                else if (next != null && next - l.ms >= 6000 && (isEmpty() || last().text.isNotEmpty())) add(l.copy(text = "", tr = ""))
+            }
+        }
+    }
+    val cur = if (res.synced) lines.indexOfLast { it.ms <= pos + 300 } else -1
     LaunchedEffect(cur) { if (cur >= 0) listState.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 32.dp)) {
-        itemsIndexed(res.lines) { i, l ->
+        itemsIndexed(lines) { i, l ->
             val active = !res.synced || i == cur
-            val color by animateColorAsState(if (active) Color.White else Color(0x66FFFFFF), tween(220), label = "lyric")
-            val trColor by animateColorAsState(if (active) Color(0xFFB0B5C4) else Color(0x44B0B5C4), tween(220), label = "lyricTr")
-            val base = Modifier.fillMaxWidth().padding(vertical = 7.dp)
-            val text = if (l.text.isBlank()) "♪" else l.text
-            // LRCLIB cuma kasih waktu per baris, jadi gerak per huruf ini perkiraan
-            val lit = if (store.lyricKaraoke && res.synced && i == cur) {
-                val gap = (res.lines.getOrNull(i + 1)?.ms ?: (l.ms + 5000)) - l.ms
-                val len = minOf(gap, text.length * 110L + 600).coerceAtLeast(1)
-                ((pos + 150 - l.ms).toFloat() / len * text.length).toInt().coerceIn(0, text.length)
-            } else null
-            val shown = androidx.compose.ui.text.buildAnnotatedString {
-                append(text)
-                if (lit != null) addStyle(androidx.compose.ui.text.SpanStyle(color = Color(0x66FFFFFF)), lit, text.length)
-            }
+            val color by animateColorAsState(if (active) Color.White else Color(0x66FFFFFF), tween(320), label = "lyric")
+            val trColor by animateColorAsState(if (active) Color(0xFFB0B5C4) else Color(0x44B0B5C4), tween(320), label = "lyricTr")
+            val grow by animateFloatAsState(if (res.synced && i == cur) 1.07f else 1f, tween(380), label = "grow")
             val far = if (res.synced && cur >= 0 && !Perf.low) minOf(kotlin.math.abs(i - cur), 4) else 0
             val soft = if (far == 0) Modifier else Modifier.blur((far * 0.8f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
-            Column(soft.then(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base)) {
-                Text(
-                    shown, fontFamily = family, color = color, fontSize = if (store.bigLyrics) 26.sp else 22.sp, lineHeight = if (store.bigLyrics) 34.sp else 29.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            val base = Modifier.fillMaxWidth().padding(vertical = 7.dp)
+            Column(
+                soft.then(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base)
+                    .padding(end = 22.dp)
+                    .graphicsLayer { scaleX = grow; scaleY = grow; transformOrigin = TransformOrigin(0f, 0.5f) }
+            ) {
+                val size = if (store.bigLyrics) 26.sp else 22.sp
+                val theme = androidx.compose.material3.LocalTextStyle.current
+                val style = theme.copy(fontSize = size, lineHeight = if (store.bigLyrics) 34.sp else 29.sp, fontWeight = FontWeight.Bold, fontFamily = family ?: theme.fontFamily)
+                val gap = (lines.getOrNull(i + 1)?.ms ?: (l.ms + 5000)) - l.ms
+                if (l.text.isEmpty() && res.synced) {
+                    val beat = if (i == cur) 1f + 0.18f * kotlin.math.sin(pos / 220f) else 1f
+                    Text("♪", color = color, style = style, modifier = Modifier.graphicsLayer { scaleX = beat; scaleY = beat })
+                } else if (store.lyricKaraoke && res.synced && i == cur) {
+                    // LRCLIB cuma kasih waktu per baris: waktu tiap kata dikira-kira dari panjangnya
+                    val dur = minOf(gap * 0.95f, l.text.length * 120f + 500f).coerceAtLeast(1f)
+                    KaraokeLine(l.text, (pos + 120 - l.ms) / dur, style)
+                } else Text(l.text, color = color, style = style)
                 if (l.tr.isNotBlank()) Text(
                     l.tr, color = trColor, fontSize = 15.sp, lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp)
                 )
             }
+        }
+    }
+}
+
+/** Nyala nyapu huruf demi huruf; kata yang lagi dinyanyiin naik dan membesar dikit, lalu turun lagi. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KaraokeLine(text: String, progress: Float, style: TextStyle) {
+    val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
+    val total = words.sumOf { it.length + 1 }
+    val head = progress.coerceIn(0f, 1f) * total
+    var start = 0
+    FlowRow {
+        words.forEach { w ->
+            val p = ((head - start) / (w.length + 1)).coerceIn(0f, 1f)
+            start += w.length + 1
+            val singing = p > 0f && p < 1f
+            val lift by animateFloatAsState(if (singing) 1f else 0f, tween(180), label = "lift")
+            val dim = Color(0x66FFFFFF)
+            val paint = when {
+                p <= 0f -> style.copy(color = dim)
+                p >= 1f -> style.copy(color = Color.White)
+                else -> {
+                    val e = p * 1.2f
+                    style.copy(brush = Brush.horizontalGradient(
+                        0f to Color.White, (e - 0.2f).coerceIn(0f, 1f) to Color.White, e.coerceIn(0f, 1f) to dim, 1f to dim
+                    ))
+                }
+            }
+            Text(
+                "$w ", style = if (singing) paint.copy(shadow = Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 18f)) else paint,
+                modifier = Modifier.graphicsLayer { scaleX = 1f + 0.07f * lift; scaleY = 1f + 0.07f * lift; translationY = -3.dp.toPx() * lift }
+            )
         }
     }
 }

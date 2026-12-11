@@ -197,7 +197,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     /** Putar satu lagu; sisa antrean diisi otomatis (Smart Queue) */
     fun play(song: Song) = playList(listOf(song), 0)
 
-    fun toggle() { player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else it.play() } }
+    fun toggle() { player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } } }
     fun next() {
         current?.let { if (positionMs < 30_000) store.addSkip(it) } // dilewati cepat = kurang disuka
         player?.seekToNext()
@@ -224,7 +224,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     }
 
     // ---- antrean ----
-    fun skipTo(index: Int) { player?.let { it.seekTo(index, 0L); it.play() } }
+    fun skipTo(index: Int) { player?.let { it.seekTo(index, 0L); it.prepare(); it.play() } }
     fun removeFromQueue(index: Int) { player?.removeMediaItem(index) }
     fun addToQueue(song: Song) {
         val p = player ?: return

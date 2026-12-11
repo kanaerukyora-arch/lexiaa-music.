@@ -142,7 +142,6 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
     val panel = showQueue || showLyrics
     val view = LocalView.current
     var expanded by remember { mutableStateOf(false) }
-    var showVideo by remember { mutableStateOf(false) }
     DisposableEffect(store.keepScreenOn) {
         view.keepScreenOn = store.keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -168,12 +167,8 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         // lapisan 1: cover di bagian atas, memudar ke warna cover
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - panelA }) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.68f).clipToBounds().background(Brush.linearGradient(listOf(song.c1, song.c2)))) {
-                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(
-                    if (store.coverMotion && !panel) coverVideo(ctrl.isPlaying) else Modifier
-                ))
-                if (hd != null) AsyncImage(hd, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(
-                    if (store.coverMotion && !panel) coverVideo(ctrl.isPlaying) else Modifier
-                ))
+                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (hd != null) AsyncImage(hd, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(0f to Color(0x66000000), 0.22f to Color.Transparent, 0.55f to Color.Transparent, 1f to tint)
@@ -233,12 +228,6 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
             // judul + tombol love & more
             val liked = store.isFav(song.id)
             val appCtx = LocalContext.current
-            if (!full && !panel) Row(
-                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp).clip(CircleShape).background(Color(0x44000000)).padding(4.dp)
-            ) {
-                Text("Audio", color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 22.dp, vertical = 6.dp))
-                Text("Video", color = Color.White, fontSize = 13.sp, modifier = Modifier.pressable(0.95f) { showVideo = true }.padding(horizontal = 22.dp, vertical = 6.dp))
-            }
             if (full) Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Art(song, Modifier.size(46.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -328,26 +317,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         ) { showMore = false }
     }
 
-    if (showVideo) VideoDialog(song, ctrl) { showVideo = false }
     if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
-}
-
-/** Cover jadi "video": zoom dan geser pelan selama lagu jalan */
-@Composable
-private fun coverVideo(playing: Boolean): Modifier {
-    val t = remember { Animatable(0f) }
-    LaunchedEffect(playing) {
-        while (playing) {
-            t.animateTo(t.value + 1f, tween(12000, easing = androidx.compose.animation.core.LinearEasing))
-        }
-    }
-    return Modifier.graphicsLayer {
-        val a = t.value * 6.2832f / 2f
-        val z = 1.14f + 0.08f * kotlin.math.sin(a)
-        scaleX = z; scaleY = z
-        translationX = size.width * 0.04f * kotlin.math.sin(a * 0.7f)
-        translationY = size.height * 0.03f * kotlin.math.cos(a * 0.9f)
-    }
 }
 
 @Composable

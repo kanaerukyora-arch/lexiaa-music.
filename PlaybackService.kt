@@ -157,6 +157,20 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         exo = player
+        Resume.restore(appCtx, player)
+        // simpan tiap ganti lagu/pause/geser, plus tiap 5 detik selama muter
+        val saver = android.os.Handler(player.applicationLooper)
+        val save = object : Runnable {
+            override fun run() {
+                if (exo == null) return
+                if (player.isPlaying) Resume.save(appCtx, player)
+                saver.postDelayed(this, 5000)
+            }
+        }
+        saver.post(save)
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onEvents(p: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = Resume.save(appCtx, p)
+        })
         SleepTimer.onFire = { player.pause() }
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(mixListener)
         session = MediaSession.Builder(this, player).setCallback(Callback(appCtx) { refreshLike() }).build()
@@ -227,6 +241,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
+        if (p != null) Resume.save(applicationContext, p)
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
     }
 

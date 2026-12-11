@@ -110,7 +110,6 @@ fun PlayerMenu(ctrl: PlayerController, store: Store, song: Song, onArtist: () ->
                 Item("Tampilan lirik", Icons.Rounded.Fullscreen, if (store.bigLyrics) "Penuh" else "Klasik") { store.chooseBigLyrics(!store.bigLyrics) }
                 Item("Font lirik", Icons.Rounded.TextFields, LyricFonts[store.lyricFont]) { page = "font" }
                 Item("Nyala lirik", Icons.Rounded.Mic, if (store.lyricKaraoke) "Ikut lagu" else "Per baris") { page = "mode" }
-                Item("Video cover", Icons.Rounded.Movie, if (store.coverMotion) "Nyala" else "Mati") { store.chooseCoverMotion(!store.coverMotion) }
             }
         }
     }

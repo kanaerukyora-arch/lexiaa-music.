@@ -73,30 +73,31 @@ object Yt {
     }
 
     /**
-     * URL video (gambar + suara jadi satu, progressive) buat menu YouTube. Pilih resolusi tertinggi sampai 720p;
-     * kalau hemat data (kualitas audio 0) pilih yang paling kecil. Di-cache 90 menit.
+     * URL bagian GAMBAR video (tanpa suara). Suaranya diambil terpisah lewat streamUrl lalu digabung pemutar
+     * (cara yang sama dipakai NewPipe / PureTube), jadi video resolusi tinggi yang nggak punya stream gabungan tetap bisa diputar.
+     * Urutan pilihan: video-only (utamakan H.264/MP4 sampai 720p, paling kompatibel) -> kalau nggak ada, stream gabungan.
+     * Kualitas 0 (hemat data) = resolusi terkecil. Di-cache 90 menit.
      */
     fun videoUrl(id: String, quality: Int = 1): String {
         val key = "$id:v$quality"
         val hit = cache[key]
         if (hit != null && System.currentTimeMillis() - hit.second < 90 * 60 * 1000L) return hit.first
-        val muxed = info(id).videoStreams
-            .filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-        val best = when {
-            muxed.isEmpty() -> null
-            quality == 0 -> muxed.minByOrNull { it.height }
-            else -> muxed.filter { it.height in 1..720 }.maxByOrNull { it.height } ?: muxed.minByOrNull { it.height }
-        } ?: throw IOException("Video ini nggak punya stream yang bisa diputar")
-        cache[key] = best.content to System.currentTimeMillis()
-        return best.content
-    }
-
-    @Synchronized
-    fun ensureInit() {
-        if (!inited) {
-            NewPipe.init(AppDownloader(), Localization("id", "ID"), ContentCountry("ID"))
-            inited = true
-        }
+        val i = info(id)
+        fun ok(s: org.schabi.newpipe.extractor.stream.VideoStream) = s.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && s.isUrl
+        val only = i.videoOnlyStreams.filter { ok(it) }
+        val muxed = i.videoStreams.filter { !it.isVideoOnly && ok(it) }
+        val best = if (only.isNotEmpty()) {
+            if (quality == 0) only.minByOrNull { it.height }
+            else {
+                val capped = only.filter { it.height in 1..720 }.ifEmpty { only }
+                val h264 = capped.filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
+                (h264.ifEmpty { capped }).maxByOrNull { it.height }
+            }
+        } else if (quality == 0) muxed.minByOrNull { it.height }
+        else (muxed.filter { it.height in 1..720 }.ifEmpty { muxed }).maxByOrNull { it.height }
+        val url = best?.content ?: throw IOException("Video ini nggak punya stream yang bisa diputar")
+        cache[key] = url to System.currentTimeMillis()
+        return url
     }
 
     fun search(query: String): List<Song> {

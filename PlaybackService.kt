@@ -102,6 +102,21 @@ fun clearAudioCache(ctx: Context) {
     }
 }
 
+/** Video YouTube: gabungkan stream gambar + stream suara jadi satu (MergingMediaSource). Selain itu pakai pembuat bawaan. */
+@OptIn(UnstableApi::class)
+private class LexiaaSourceFactory(
+    private val base: DefaultMediaSourceFactory,
+    private val data: androidx.media3.datasource.DataSource.Factory
+) : androidx.media3.exoplayer.source.MediaSource.Factory by base {
+    override fun createMediaSource(mediaItem: MediaItem): androidx.media3.exoplayer.source.MediaSource {
+        val u = mediaItem.localConfiguration?.uri
+        if (u == null || u.getQueryParameter(VIDEO_FLAG) == null) return base.createMediaSource(mediaItem)
+        val pf = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(data)
+        fun part(p: String) = pf.createMediaSource(mediaItem.buildUpon().setUri(u.buildUpon().appendQueryParameter("part", p).build()).build())
+        return androidx.media3.exoplayer.source.MergingMediaSource(part("video"), part("audio"))
+    }
+}
+
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var exo: ExoPlayer? = null
@@ -124,7 +139,9 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec ->
             val id = spec.uri.getQueryParameter("v")
             if (spec.uri.host?.endsWith("youtube.com") == true && id != null) {
-                if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) prepare(spec, Uri.parse(Yt.videoUrl(id, audioQuality(appCtx))))
+                // video YouTube = 2 bagian digabung pemutar: part=video (gambar) + part=audio (suara)
+                if (spec.uri.getQueryParameter(VIDEO_FLAG) != null && spec.uri.getQueryParameter("part") != "audio")
+                    prepare(spec, Uri.parse(Yt.videoUrl(id, audioQuality(appCtx))))
                 else prepare(spec, Uri.parse(Yt.streamUrl(id, audioQuality(appCtx))))
             } else spec
         })
@@ -134,7 +151,7 @@ class PlaybackService : MediaSessionService() {
             .setCache(getAudioCache(appCtx))
             .setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { spec ->
-                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) "v" else ""}${audioQuality(appCtx)}"
+                "${spec.uri.getQueryParameter("v") ?: spec.uri}:${if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) "v" + spec.uri.getQueryParameter("part") else ""}${audioQuality(appCtx)}"
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -144,9 +161,10 @@ class PlaybackService : MediaSessionService() {
                 BeatSink(androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor())).build())
         }
+        val dataFactory = DefaultDataSource.Factory(appCtx, cached)
         val player = ExoPlayer.Builder(this, renderers)
             // lagu yang sudah diunduh dibaca langsung dari file (scheme file://), sisanya lewat cache + stream
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(appCtx, cached)))
+            .setMediaSourceFactory(LexiaaSourceFactory(DefaultMediaSourceFactory(dataFactory), dataFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

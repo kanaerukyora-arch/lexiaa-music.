@@ -16,7 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +24,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +41,8 @@ import org.json.JSONObject
  * Cara kerjanya: semua data app memang sudah disimpan sebagai teks JSON di SharedPreferences
  * (Store, MangaStore, AnimeStore, NovelStore). Akun ini cuma "nguping" perubahan key-key itu,
  * lalu mengirim isinya ke Firestore: users/{uid}/data/{nama}. Jadi kode layar lain nggak perlu diubah.
+ * Firestore diakses lewat REST API (OkHttp) + token login Firebase, bukan SDK Firestore:
+ * SDK Firestore bentrok sama protobuf dari NewPipeExtractor, dan versi barunya butuh Kotlin 2.3+.
  *
  * - Pertama kali login di HP ini: data HP + data cloud DIGABUNG (nggak ada yang hilang).
  * - Setelah itu: tiap key pakai yang paling baru (HP vs cloud), dicek tiap app dibuka.
@@ -73,7 +82,10 @@ object Account {
     )
 
     private val auth by lazy { FirebaseAuth.getInstance() }
-    private val db by lazy { FirebaseFirestore.getInstance() }
+    private val http by lazy {
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    }
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var app: Context
     private lateinit var meta: SharedPreferences          // waktu ubah tiap key + uid terakhir yang sinkron
@@ -174,8 +186,52 @@ object Account {
 
     // ------------------------------------------------------------------ sinkron
 
-    private fun ref(u: String, item: Item) =
-        db.collection("users").document(u).collection("data").document(item.doc)
+    private fun base(u: String) =
+        "https://firestore.googleapis.com/v1/projects/${FirebaseApp.getInstance().options.projectId}/databases/(default)/documents/users/$u/data"
+
+    private suspend fun token(): String? = auth.currentUser?.getIdToken(false)?.await()?.token
+
+    /** Ambil semua dokumen users/{uid}/data → nama → (isi, waktu ubah) */
+    private suspend fun fetchAll(u: String): Map<String, Pair<String, Long>> = withContext(Dispatchers.IO) {
+        val t = token() ?: throw IOException("belum login")
+        val out = HashMap<String, Pair<String, Long>>()
+        var page: String? = null
+        do {
+            val url = base(u) + "?pageSize=100" + (page?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") } ?: "")
+            page = null
+            val req = Request.Builder().url(url).header("Authorization", "Bearer $t").build()
+            http.newCall(req).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                if (!r.isSuccessful) throw IOException("HTTP ${r.code}: ${body.take(200)}")
+                val j = JSONObject(body.ifBlank { "{}" })
+                val docs = j.optJSONArray("documents")
+                if (docs != null) for (i in 0 until docs.length()) {
+                    val d = docs.getJSONObject(i)
+                    val f = d.optJSONObject("fields") ?: continue
+                    val v = f.optJSONObject("v")?.optString("stringValue", "") ?: ""
+                    val at = f.optJSONObject("at")?.optString("integerValue", "0")?.toLongOrNull() ?: 0L
+                    out[d.getString("name").substringAfterLast('/')] = Pair(v, at)
+                }
+                page = j.optString("nextPageToken").ifEmpty { null }
+            }
+        } while (page != null)
+        out
+    }
+
+    /** Tulis satu dokumen (buat baru atau timpa). true = berhasil. */
+    private suspend fun put(u: String, item: Item, v: String, at: Long): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val t = token() ?: return@runCatching false
+            val fields = JSONObject()
+                .put("v", JSONObject().put("stringValue", v))
+                .put("at", JSONObject().put("integerValue", at.toString()))
+            val req = Request.Builder().url(base(u) + "/" + item.doc)
+                .header("Authorization", "Bearer $t")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(jsonType))
+                .build()
+            http.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
 
     private fun read(item: Item) = prefs[item.file]?.getString(item.key, null) ?: ""
 
@@ -187,14 +243,13 @@ object Account {
         e.commit()
     }
 
-    /** Firestore menyimpan antrean tulis sendiri kalau offline, jadi nggak perlu ditunggu */
-    private fun upload(u: String, item: Item, v: String) {
+    /** Kirim ke cloud. Kalau gagal (offline), ditandai buat dicoba lagi di sinkron berikutnya. */
+    private suspend fun upload(u: String, item: Item, v: String) {
         val at = meta.getLong("at_" + item.doc, 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
-        ref(u, item).set(mapOf("v" to v, "at" to at))
-        lastSent[item.doc] = v
+        if (put(u, item, v, at)) lastSent[item.doc] = v else dirty.add(item.doc)
     }
 
-    private fun flush() {
+    private suspend fun flush() {
         val u = uid ?: return
         val docs = dirty.toList(); dirty.clear()
         docs.forEach { d -> ITEMS.firstOrNull { it.doc == d }?.let { upload(u, it, read(it)) } }
@@ -204,8 +259,7 @@ object Account {
         val u = uid ?: return
         busy = true; status = tx("Menyinkronkan…")
         try {
-            val snap = withTimeout(20_000) { db.collection("users").document(u).collection("data").get().await() }
-            val cloud = snap.documents.associate { it.id to Pair(it.getString("v") ?: "", it.getLong("at") ?: 0L) }
+            val cloud = fetchAll(u)
             var changed = false
             for (item in ITEMS) {
                 val local = read(item)

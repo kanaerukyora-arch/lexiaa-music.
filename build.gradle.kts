@@ -147,9 +147,9 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 
     // Akun: login Google (Credential Manager) + Firebase Auth + sinkron data ke Firestore
-    implementation(platform("com.google.firebase:firebase-bom:35.1.0")) // Firestore 27+: nggak bentrok lagi sama protobuf 4.x dari NewPipe
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0")) // cocok sama Kotlin 2.0.21
     implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
+    // Firestore diakses lewat REST (OkHttp) di Account.kt: SDK-nya bentrok sama protobuf NewPipe
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

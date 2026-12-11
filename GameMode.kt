@@ -147,18 +147,25 @@ object GameMode {
         }
     }
 
-    /** Ambil lagu sesuai mode dari pencarian YouTube Music. BLOCKING, panggil dari thread background. */
+    /**
+     * Cari lagu sesuai mode lewat pencarian YouTube biasa (BUKAN YouTube Music).
+     * Hasilnya diputar sebagai audio saja (video = false): hemat data, CPU, dan baterai selama main.
+     * BLOCKING, panggil dari thread background.
+     */
+    private fun ytSearch(q: String): List<Song> =
+        YtTube.search(q).first.map { it.toSong().copy(video = false) }
+
     fun songsFor(m: ModeInfo): List<Song> {
         val out = java.util.Collections.synchronizedList(ArrayList<Song>())
         val jobs = ArrayList<Thread>()
         fun job(block: () -> Unit) { jobs.add(Thread { try { block() } catch (e: Exception) { } }.also { it.start() }) }
         // judul pilihan: ambil 1 hasil teratas per judul (paralel biar cepat)
         m.seeds.shuffled().take(10).forEach { q ->
-            job { out.addAll(Yt.search(q).filter { it.durationSec in 60..420 }.take(1)) }
+            job { out.addAll(ytSearch(q).filter { it.durationSec in 60..420 }.take(1)) }
         }
         // pelengkap: hasil pencarian umum
         m.queries.shuffled().take(if (m.seeds.isEmpty()) 3 else 2).forEach { q ->
-            job { out.addAll(Yt.search(q).take(if (m.seeds.isEmpty()) 12 else 5)) }
+            job { out.addAll(ytSearch(q).take(if (m.seeds.isEmpty()) 12 else 5)) }
         }
         jobs.forEach { it.join(25_000L) }
         return synchronized(out) { out.toList() }

@@ -60,6 +60,14 @@ object Yt {
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val infoCache = ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
 
+    /** Nyalain NewPipeExtractor sekali aja (aman dipanggil berkali-kali dari thread mana pun). */
+    @Synchronized
+    fun ensureInit() {
+        if (inited) return
+        NewPipe.init(AppDownloader(), Localization("id", "ID"), ContentCountry("ID"))
+        inited = true
+    }
+
     /** Info lengkap satu video (judul, deskripsi, video terkait, stream). Di-cache 10 menit. BLOCKING. */
     fun info(id: String): StreamInfo {
         infoCache[id]?.let { if (System.currentTimeMillis() - it.second < 10 * 60 * 1000L) return it.first }

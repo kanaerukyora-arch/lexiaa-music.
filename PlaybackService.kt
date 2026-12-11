@@ -32,12 +32,6 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-/**
- * Service pemutar. Jalan di latar belakang, ngasih notifikasi media + kontrol layar kunci otomatis
- * (MediaSessionService). Link audio YouTube baru diambil pas lagu mau diputar (lazy), bukan pas
- * antrean dibuat, jadi antrean panjang tetap ringan dan link nggak kedaluwarsa.
- */
-@OptIn(UnstableApi::class)
 private const val IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
 private const val VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
@@ -117,6 +111,12 @@ private class LexiaaSourceFactory(
     }
 }
 
+/**
+ * Service pemutar. Jalan di latar belakang, ngasih notifikasi media + kontrol layar kunci otomatis
+ * (MediaSessionService). Link audio YouTube baru diambil pas lagu mau diputar (lazy), bukan pas
+ * antrean dibuat, jadi antrean panjang tetap ringan dan link nggak kedaluwarsa.
+ */
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var exo: ExoPlayer? = null

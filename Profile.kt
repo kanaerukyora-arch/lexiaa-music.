@@ -24,7 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -477,60 +480,100 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
 private fun AccountCard() {
     val ctx = LocalContext.current
     var confirmOut by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().surfaceCard(shape).padding(16.dp)) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier.fillMaxWidth().surfaceCard(shape)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .padding(18.dp)
+    ) {
         if (Account.uid == null) {
-            Text(tx("Masuk biar data lu aman"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                tx("Lagu yang disukai, playlist, riwayat, manga, anime, dan novel tersimpan di akun Google lu dan bisa dibuka lagi di HP lain."),
-                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF2F6BFF), Color(0xFF7A4DFF)))),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Outlined.Person, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(tx("Masuk biar data lu aman"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        tx("Lagu yang disukai, playlist, riwayat, manga, anime, dan novel tersimpan di akun Google lu dan bisa dibuka lagi di HP lain."),
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccountPerk(Icons.Outlined.FavoriteBorder, tx("Disukai & playlist"), Modifier.weight(1f))
+                AccountPerk(Icons.Outlined.CloudSync, tx("Sinkron antar HP"), Modifier.weight(1f))
+                AccountPerk(Icons.Outlined.History, tx("Riwayat, manga & anime"), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(16.dp))
+            // tombol resmi gaya Google: putih, logo G asli, teks gelap
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White)
-                    .pressable(0.96f) { ctx.findActivity()?.let { Account.signIn(it) } }
-                    .padding(vertical = 12.dp),
+                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(Color.White)
+                    .pressable(0.97f) { if (!Account.busy) ctx.findActivity()?.let { Account.signIn(it) } }
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("G", color = Blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(10.dp))
+                if (Account.busy) CircularProgressIndicator(color = Color(0xFF4285F4), strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                else GoogleG(22.dp)
+                Spacer(Modifier.width(12.dp))
                 Text(
                     if (Account.busy) tx("Tunggu sebentar…") else tx("Masuk dengan Google"),
-                    color = Color(0xFF1A1F2E), fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                    color = Color(0xFF1F1F1F), fontSize = 15.sp, fontWeight = FontWeight.Medium
                 )
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    Account.photo, null,
-                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF2A3045)),
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(Account.name ?: tx("Akun Google"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(Account.email ?: "", color = Muted, fontSize = 12.sp, maxLines = 1)
+                Box(
+                    Modifier.size(58.dp).clip(CircleShape)
+                        .background(Brush.sweepGradient(listOf(Color(0xFF4285F4), Color(0xFF34A853), Color(0xFFFBBC05), Color(0xFFEA4335), Color(0xFF4285F4))))
+                        .padding(2.5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        Account.photo, null,
+                        Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF2A3045)),
+                        contentScale = ContentScale.Crop
+                    )
                 }
-                Text(
-                    tx("Keluar"), color = Muted, fontSize = 13.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable { confirmOut = true }.padding(8.dp)
-                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(Account.name ?: tx("Akun Google"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(Account.email ?: "", color = Muted, fontSize = 13.sp, maxLines = 1)
+                }
+                Box(
+                    Modifier.size(40.dp).pressable(0.88f) { confirmOut = true }.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (Account.busy) Icons.Outlined.Sync else Icons.Outlined.CloudDone, null, tint = Muted, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.06f)).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (Account.busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                else Icon(Icons.Outlined.CloudDone, null, tint = Color(0xFF3DD68C), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(Account.status ?: tx("Data tersinkron"), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (!Account.busy) Text(
-                    tx("Sinkronkan"), color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable { Account.syncNow() }.padding(6.dp)
+                    tx("Sinkronkan"), color = Color(0xFF7FA6FF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable { Account.syncNow() }.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
         }
         if (Account.uid == null) Account.status?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = Color(0xFFFFB454), fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x1FFFB454)).padding(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(Icons.Outlined.ErrorOutline, null, tint = Color(0xFFFFB454), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(it, color = Color(0xFFFFB454), fontSize = 12.sp, lineHeight = 17.sp)
+            }
         }
     }
     if (confirmOut) ConfirmDialog(
@@ -539,4 +582,16 @@ private fun AccountCard() {
         tx("Keluar"),
         { Account.signOut(); confirmOut = false }, { confirmOut = false }
     )
+}
+
+@Composable
+private fun AccountPerk(icon: ImageVector, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Muted, fontSize = 10.5.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2)
+    }
 }

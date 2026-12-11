@@ -162,6 +162,13 @@ private val D: Map<String, List<String>> = mapOf(
     // ---- pemutar ----
     "Antrean" to listOf("Queue", "Giliran", "Cola", "キュー"),
     "Lirik" to listOf("Lyrics", "Lirik", "Letra", "歌詞"),
+    "Sedang diputar" to listOf("Now playing", "Sedang dimainkan", "Reproduciendo", "再生中"),
+    "Tambah ke playlist" to listOf("Add to playlist", "Tambah ke senarai main", "Añadir a lista", "プレイリストに追加"),
+    "Kecepatan" to listOf("Speed", "Kelajuan", "Velocidad", "速度"),
+    "Masuk dengan Google" to listOf("Sign in with Google", "Log masuk dengan Google", "Iniciar sesión con Google", "Googleでログイン"),
+    "Disukai & playlist" to listOf("Likes & playlists", "Disukai & senarai main", "Me gusta y listas", "お気に入りとプレイリスト"),
+    "Sinkron antar HP" to listOf("Sync across devices", "Segerak antara peranti", "Sincroniza entre dispositivos", "端末間で同期"),
+    "Riwayat, manga & anime" to listOf("History, manga & anime", "Sejarah, manga & anime", "Historial, manga y anime", "履歴・マンガ・アニメ"),
     "Lagi muter" to listOf("Now playing", "Sedang dimainkan", "Reproduciendo", "再生中"),
     "Belum ada lagu yang muter nih" to listOf("Nothing is playing yet", "Belum ada lagu dimainkan", "No hay nada en reproducción", "再生中の曲はありません"),
     // ---- dialog ----

@@ -32,6 +32,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.graphics.drawable.toBitmap
+import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Pink = Color(0xFFFF5C7A)
 private val Muted = Color(0xFFB0B5C4)
@@ -77,148 +93,242 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
     }
 }
 
-/** Layar pemutar penuh: cover, seek bar, semua kontrol, dan antrean */
+/** Warna dominan cover (digelapkan) buat latar pemutar. Fallback ke warna bawaan lagu. */
+@Composable
+private fun rememberCoverTint(song: Song): Color {
+    val ctx = LocalContext.current
+    var target by remember(song.id) { mutableStateOf(song.c2) }
+    LaunchedEffect(song.id, song.artUrl) {
+        val url = song.artUrl ?: return@LaunchedEffect
+        val c = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = ImageRequest.Builder(ctx).data(url).size(48).allowHardware(false).build()
+                val bmp = (ctx.imageLoader.execute(req) as? SuccessResult)?.drawable?.toBitmap() ?: return@runCatching null
+                var r = 0L; var g = 0L; var b = 0L; var n = 0
+                for (x in 0 until bmp.width step 2) for (y in 0 until bmp.height step 2) {
+                    val p = bmp.getPixel(x, y)
+                    r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
+                }
+                if (n == 0) return@runCatching null
+                val hsv = FloatArray(3)
+                android.graphics.Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (b / n).toInt(), hsv)
+                hsv[1] = (hsv[1] * 1.15f).coerceIn(0f, 0.85f)
+                hsv[2] = hsv[2].coerceIn(0.14f, 0.30f) // gelap biar teks putih tetap kebaca
+                Color(android.graphics.Color.HSVToColor(hsv))
+            }.getOrNull()
+        }
+        if (c != null) target = c
+    }
+    val tint by animateColorAsState(target, tween(600), label = "coverTint")
+    return tint
+}
+
+private fun bigArt(song: Song): String? {
+    val u = song.artUrl ?: return null
+    return if (!Perf.low) u.replace("=w544-h544", "=w900-h900") else u
+}
+
+/** Layar pemutar penuh: cover memenuhi layar, latar ngikut warna cover; lirik & antrean tampil di atas cover yang diburamkan */
 @Composable
 fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit = {}, onClose: () -> Unit) {
     val song = ctrl.current
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    val panel = showQueue || showLyrics
 
-    Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(32.dp).pressable(0.85f) { onClose() })
-            Text(
-                if (showQueue) tx("Antrean") else if (showLyrics) tx("Lirik") else tx("Lagi muter"), color = Color.White,
-                fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                modifier = Modifier.weight(1f).padding(start = 12.dp)
-            )
-            Icon(
-                Icons.Rounded.QueueMusic, null, tint = if (showQueue) Pink else Color.White,
-                modifier = Modifier.size(28.dp).pressable(0.85f) { showQueue = !showQueue; if (showQueue) showLyrics = false }
-            )
+    if (song == null) {
+        Box(Modifier.fillMaxSize().background(Bg).statusBarsPadding(), contentAlignment = Alignment.Center) {
+            Text(tx("Belum ada lagu yang muter nih"), color = Muted)
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp).size(32.dp).pressable(0.85f) { onClose() })
         }
+        return
+    }
 
-        if (song == null) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(tx("Belum ada lagu yang muter nih"), color = Muted)
-            }
-            return@Column
-        }
+    val tint = rememberCoverTint(song)
+    val art = bigArt(song)
+    val panelA by animateFloatAsState(if (panel) 1f else 0f, tween(350), label = "panelA")
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (showQueue) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(ctrl.queue) { i, s ->
-                        val active = i == ctrl.queueIndex
-                        Row(
-                            Modifier.fillMaxWidth().pressable(0.98f) { ctrl.skipTo(i) }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Art(s, Modifier.size(46.dp))
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(s.title, color = if (active) Pink else Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (!active) Icon(Icons.Rounded.Close, null, tint = Muted, modifier = Modifier.size(22.dp).pressable(0.8f) { ctrl.removeFromQueue(i) })
-                        }
-                    }
-                }
-            } else if (showLyrics) {
-                LyricsPanel(ctrl, song, Modifier.fillMaxSize())
-            } else {
-                Art(song, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(20.dp), 72.dp)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        val liked = store.isFav(song.id)
-        val appCtx = LocalContext.current
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                // merek: logo Lexiaa (simbol saja) + tulisan, kecil & halus di atas judul lagu
-                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(13.dp).aspectRatio(810f / 646f))
-                    Spacer(Modifier.width(7.dp))
-                    Text("Lexiaa Music", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
-                }
-                Text(song.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    song.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.pressable(0.96f) { onArtist(song.artist) }
+    Box(Modifier.fillMaxSize().background(tint)) {
+        // lapisan 1: cover di bagian atas, memudar ke warna cover
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - panelA }) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(0.68f).background(Brush.linearGradient(listOf(song.c1, song.c2)))) {
+                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0f to Color(0x66000000), 0.22f to Color.Transparent, 0.55f to Color.Transparent, 1f to tint)
+                    )
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = Color.White,
-                modifier = Modifier.size(30.dp).pressable(0.8f) { store.addTarget = song }
+        }
+        // lapisan 2: mode lirik / antrean: cover diburamkan memenuhi layar
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = panelA }) {
+            if (art != null) AsyncImage(
+                art, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().then(if (Perf.low) Modifier else Modifier.blur(36.dp))
             )
-            Spacer(Modifier.width(16.dp))
-            DownloadButton(song, store, appCtx, 28.dp)
-            Spacer(Modifier.width(16.dp))
-            Icon(
-                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null,
-                tint = if (liked) Pink else Color.White,
-                modifier = Modifier.size(30.dp).pressable(0.8f) { store.toggleFav(song) }
-            )
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.78f), tint.copy(alpha = 0.92f)))))
         }
 
-        var drag by remember { mutableStateOf<Float?>(null) }
-        val dur = ctrl.durationMs.coerceAtLeast(1L)
-        val frac = drag ?: (ctrl.positionMs.toFloat() / dur)
-        Slider(
-            value = frac.coerceIn(0f, 1f),
-            onValueChange = { drag = it },
-            onValueChangeFinished = { drag?.let { ctrl.seekTo((it * dur).toLong()) }; drag = null },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x33FFFFFF)
-            )
-        )
-        val shown = if (drag != null) (drag!! * dur).toLong() else ctrl.positionMs
-        Row(Modifier.fillMaxWidth()) {
-            Text(fmt(shown), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(if (ctrl.buffering) "loading…" else "-" + fmt(dur - shown), color = Muted, fontSize = 12.sp)
-        }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            // header: "Sedang diputar" + artis
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(tx("Sedang diputar"), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                    Text(
+                        if (showQueue) tx("Antrean") else if (showLyrics) tx("Lirik") else song.artist,
+                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    Modifier.size(40.dp).pressable(0.88f) { onClose() }.clip(CircleShape).background(Color(0x33000000)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+            }
 
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Rounded.Shuffle, null, tint = if (ctrl.shuffle) Pink else Color.White, modifier = Modifier.size(28.dp).pressable(0.85f) { ctrl.toggleShuffle() })
-            Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(42.dp).pressable(0.85f) { ctrl.previous() })
-            PlayCircle(68.dp, Color.White, Color.Black, if (ctrl.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow) { ctrl.toggle() }
-            Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(42.dp).pressable(0.85f) { ctrl.next() })
-            Icon(
-                if (ctrl.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null,
-                tint = if (ctrl.repeat != Player.REPEAT_MODE_OFF) Pink else Color.White,
-                modifier = Modifier.size(28.dp).pressable(0.85f) { ctrl.cycleRepeat() }
-            )
-        }
+            // area tengah: lirik / antrean (kosong = cover kelihatan)
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+                if (showQueue) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+                        itemsIndexed(ctrl.queue) { i, s ->
+                            val active = i == ctrl.queueIndex
+                            Row(
+                                Modifier.fillMaxWidth().pressable(0.98f) { ctrl.skipTo(i) }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Art(s, Modifier.size(46.dp))
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(s.title, color = if (active) Pink else Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(s.artist, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (!active) Icon(Icons.Rounded.Close, null, tint = Muted, modifier = Modifier.size(22.dp).pressable(0.8f) { ctrl.removeFromQueue(i) })
+                            }
+                        }
+                    }
+                } else if (showLyrics) {
+                    LyricsPanel(ctrl, song, Modifier.fillMaxSize())
+                }
+            }
 
-        // Lirik + kecepatan putar
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-        ) {
-            PlayerChip(tx("Lirik"), showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
-            PlayerChip(speedLabel(ctrl.speed), ctrl.speed != 1f) { showSpeed = true }
+            // judul + tombol love & more
+            val liked = store.isFav(song.id)
+            val appCtx = LocalContext.current
+            Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        song.artist, color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.pressable(0.96f) { onArtist(song.artist) }
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                GlassCircle(52.dp, onClick = { store.toggleFav(song) }) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null,
+                        tint = if (liked) Pink else Color.White, modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                GlassCircle(52.dp, onClick = { showMore = true }) {
+                    Icon(Icons.Rounded.MoreVert, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            var drag by remember { mutableStateOf<Float?>(null) }
+            val dur = ctrl.durationMs.coerceAtLeast(1L)
+            val frac = drag ?: (ctrl.positionMs.toFloat() / dur)
+            Slider(
+                value = frac.coerceIn(0f, 1f),
+                onValueChange = { drag = it },
+                onValueChangeFinished = { drag?.let { ctrl.seekTo((it * dur).toLong()) }; drag = null },
+                thumb = { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) },
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x40FFFFFF)
+                ),
+                modifier = Modifier.padding(horizontal = 14.dp)
+            )
+            val shown = if (drag != null) (drag!! * dur).toLong() else ctrl.positionMs
+            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
+                Text(fmt(shown), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(if (ctrl.buffering) "loading…" else "-" + fmt(dur - shown), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Shuffle, null, tint = if (ctrl.shuffle) Pink else Color.White, modifier = Modifier.size(26.dp).pressable(0.85f) { ctrl.toggleShuffle() })
+                Icon(Icons.Rounded.FastRewind, null, tint = Color.White, modifier = Modifier.size(48.dp).pressable(0.85f) { ctrl.previous() })
+                Crossfade(ctrl.isPlaying, label = "npPlay") { p ->
+                    Icon(
+                        if (p) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White,
+                        modifier = Modifier.size(72.dp).pressable(0.88f) { ctrl.toggle() }
+                    )
+                }
+                Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(48.dp).pressable(0.85f) { ctrl.next() })
+                Icon(
+                    if (ctrl.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null,
+                    tint = if (ctrl.repeat != Player.REPEAT_MODE_OFF) Pink else Color.White,
+                    modifier = Modifier.size(26.dp).pressable(0.85f) { ctrl.cycleRepeat() }
+                )
+            }
+
+            // bar ikon bawah: lirik, antrean, unduh, kecepatan
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 4.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            ) {
+                BarIcon(Icons.Rounded.Lyrics, showLyrics) { showLyrics = !showLyrics; if (showLyrics) showQueue = false }
+                BarIcon(Icons.AutoMirrored.Rounded.QueueMusic, showQueue) { showQueue = !showQueue; if (showQueue) showLyrics = false }
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { DownloadButton(song, store, appCtx, 26.dp) }
+                BarIcon(Icons.Rounded.Speed, ctrl.speed != 1f) { showSpeed = true }
+            }
+        }
+    }
+
+    if (showMore) Dialog(onDismissRequest = { showMore = false }) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(DialogBg).padding(vertical = 8.dp)) {
+            MoreRow(Icons.AutoMirrored.Rounded.PlaylistAdd, tx("Tambah ke playlist")) { showMore = false; store.addTarget = song }
+            MoreRow(Icons.Rounded.Speed, tx("Kecepatan") + " · " + speedLabel(ctrl.speed)) { showMore = false; showSpeed = true }
+            MoreRow(Icons.Rounded.Person, song.artist) { showMore = false; onArtist(song.artist) }
         }
     }
     if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
 }
 
-fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"
-
-/** Pil kecil di bawah kontrol pemutar (gaya sama kayak tab Playlist/Favorit/Riwayat) */
 @Composable
-private fun PlayerChip(text: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        text, color = if (active) Color.White else Muted, fontSize = 14.sp,
-        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-        modifier = Modifier.pressable(0.93f, onClick).clip(CircleShape)
-            .background(if (active) ChipOn else ChipOff)
-            .padding(horizontal = 20.dp, vertical = 9.dp)
-    )
+private fun GlassCircle(size: Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(size).pressable(0.9f, onClick).clip(CircleShape)
+            .background(Color(0x33000000)).border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
+
+@Composable
+private fun BarIcon(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(46.dp).pressable(0.85f, onClick).clip(CircleShape)
+            .background(if (active) Color.White.copy(alpha = 0.2f) else Color.Transparent),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
+}
+
+@Composable
+private fun MoreRow(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.99f, onClick).padding(horizontal = 20.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"

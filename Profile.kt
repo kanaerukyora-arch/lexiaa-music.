@@ -224,6 +224,9 @@ private fun GameModePage(store: Store, nav: ProfNav) {
     val ctx = LocalContext.current
     var usageOk by remember { mutableStateOf(GameMode.hasUsageAccess(ctx)) }
     var overlayOk by remember { mutableStateOf(GameMode.canOverlay(ctx)) }
+    val gsp = remember { ctx.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE) }
+    var autoBoost by remember { mutableStateOf(gsp.getBoolean(GameMode.KEY_AUTOBOOST, true)) }
+    var hudOn by remember { mutableStateOf(gsp.getBoolean(GameMode.KEY_HUD, true)) }
     // cek izin tiap detik (biar langsung kebaca pas balik dari Setelan)
     LaunchedEffect(Unit) {
         while (true) { usageOk = GameMode.hasUsageAccess(ctx); overlayOk = GameMode.canOverlay(ctx); delay(1000) }
@@ -238,8 +241,8 @@ private fun GameModePage(store: Store, nav: ProfNav) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(tx("Musik otomatis pas main"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text(tx("Pop up pilih musik muncul pas game kebuka"), color = Muted, fontSize = 12.sp)
+                    Text(tx("Booster & musik otomatis pas main"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(tx("Pop up booster FPS + pilih musik muncul pas game kebuka"), color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 LexSwitch(store.gameMode) { store.chooseGameMode(it) }
@@ -268,6 +271,32 @@ private fun GameModePage(store: Store, nav: ProfNav) {
                         Text(tx("Nyalain dua izin di atas dulu, baru Mode Game bisa jalan."), color = Color(0xFFFFB454), fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(16.dp))
+                    Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tx("Boost otomatis"), color = Color.White, fontSize = 14.sp)
+                                Text(tx("Bersihin RAM & kunci jaringan cepat pas game kebuka"), color = Muted, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            LexSwitch(autoBoost) { autoBoost = it; gsp.edit().putBoolean(GameMode.KEY_AUTOBOOST, it).apply() }
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Color.White.copy(alpha = 0.07f))
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tx("Overlay FPS & ping"), color = Color.White, fontSize = 14.sp)
+                                Text(tx("Angka FPS, ping, suhu tampil kecil di pojok pas main"), color = Muted, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            LexSwitch(hudOn) { hudOn = it; gsp.edit().putBoolean(GameMode.KEY_HUD, it).apply() }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                     Text(tx("Game yang dipantau"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
@@ -288,7 +317,7 @@ private fun GameModePage(store: Store, nav: ProfNav) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        tx("Pop up muncul tiap lu buka game. Musik berhenti sendiri kalau game ditutup (di-swipe dari recent apps)."),
+                        tx("Pop up muncul tiap lu buka game. Overlay & musik berhenti sendiri kalau game ditutup (di-swipe dari recent apps)."),
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }

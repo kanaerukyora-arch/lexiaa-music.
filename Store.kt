@@ -49,6 +49,12 @@ class Store private constructor(ctx: Context) {
     /** Pengaturan pemutar / lirik / unduhan */
     var keepScreenOn by mutableStateOf(sp.getBoolean("set_keep_on", false)); private set
     fun chooseKeepScreenOn(on: Boolean) { keepScreenOn = on; sp.edit().putBoolean("set_keep_on", on).apply() }
+    var lyricFont by mutableStateOf(sp.getInt("set_lyric_font", 0).coerceIn(0, 5)); private set
+    fun chooseLyricFont(i: Int) { lyricFont = i; sp.edit().putInt("set_lyric_font", i).apply() }
+    var lyricKaraoke by mutableStateOf(sp.getBoolean("set_karaoke", false)); private set
+    fun chooseLyricKaraoke(on: Boolean) { lyricKaraoke = on; sp.edit().putBoolean("set_karaoke", on).apply() }
+    var coverMotion by mutableStateOf(sp.getBoolean("set_cover_motion", false)); private set
+    fun chooseCoverMotion(on: Boolean) { coverMotion = on; sp.edit().putBoolean("set_cover_motion", on).apply() }
     var translateLyrics by mutableStateOf(sp.getBoolean("set_tr_lyrics", true)); private set
     fun chooseTranslateLyrics(on: Boolean) { translateLyrics = on; sp.edit().putBoolean("set_tr_lyrics", on).apply() }
     var wifiOnlyDl by mutableStateOf(sp.getBoolean("set_wifi_dl", false)); private set

@@ -137,7 +137,13 @@ class PlaybackService : MediaSessionService() {
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-        val player = ExoPlayer.Builder(this)
+        SoundFx.style = SoundStyle.entries.getOrElse(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_STYLE, 0)) { SoundStyle.NORMAL }
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor())).build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             // lagu yang sudah diunduh dibaca langsung dari file (scheme file://), sisanya lewat cache + stream
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(appCtx, cached)))
             .setAudioAttributes(
@@ -151,6 +157,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         exo = player
+        SleepTimer.onFire = { player.pause() }
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(mixListener)
         session = MediaSession.Builder(this, player).setCallback(Callback(appCtx) { refreshLike() }).build()
 
@@ -227,6 +234,7 @@ class PlaybackService : MediaSessionService() {
         favListener?.let { Store.get(applicationContext).favListeners.remove(it) }
         favListener = null
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(mixListener)
+        SleepTimer.cancel(); SleepTimer.onFire = null
         exo = null
         session?.run { player.release(); release() }
         session = null

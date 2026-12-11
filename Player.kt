@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -161,8 +162,10 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
     Box(Modifier.fillMaxSize().background(tint)) {
         // lapisan 1: cover di bagian atas, memudar ke warna cover
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - panelA }) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(0.68f).background(Brush.linearGradient(listOf(song.c1, song.c2)))) {
-                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxWidth().fillMaxHeight(0.68f).clipToBounds().background(Brush.linearGradient(listOf(song.c1, song.c2)))) {
+                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(
+                    if (store.coverMotion && !panel) coverVideo(ctrl.isPlaying) else Modifier
+                ))
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(0f to Color(0x66000000), 0.22f to Color.Transparent, 0.55f to Color.Transparent, 1f to tint)
@@ -296,14 +299,32 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
                 BarIcon(Icons.Rounded.Speed, ctrl.speed != 1f) { showSpeed = true }
             }
         }
+
+        if (showMore) PlayerMenu(
+            ctrl, store, song, { onArtist(song.artist) },
+            { showQueue = true; showLyrics = false }, { showLyrics = true; showQueue = false }
+        ) { showMore = false }
     }
 
-    if (showMore) GlassDialog({ showMore = false }, maxWidth = 320.dp) {
-        MoreRow(Icons.AutoMirrored.Rounded.PlaylistAdd, tx("Tambah ke playlist")) { showMore = false; store.addTarget = song }
-        MoreRow(Icons.Rounded.Speed, tx("Kecepatan") + " · " + speedLabel(ctrl.speed)) { showMore = false; showSpeed = true }
-        MoreRow(Icons.Rounded.Person, song.artist) { showMore = false; onArtist(song.artist) }
-    }
     if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
+}
+
+/** Cover jadi "video": zoom dan geser pelan selama lagu jalan */
+@Composable
+private fun coverVideo(playing: Boolean): Modifier {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(playing) {
+        while (playing) {
+            t.animateTo(t.value + 1f, tween(12000, easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    return Modifier.graphicsLayer {
+        val a = t.value * 6.2832f / 2f
+        val z = 1.14f + 0.08f * kotlin.math.sin(a)
+        scaleX = z; scaleY = z
+        translationX = size.width * 0.04f * kotlin.math.sin(a * 0.7f)
+        translationY = size.height * 0.03f * kotlin.math.cos(a * 0.9f)
+    }
 }
 
 @Composable
@@ -322,18 +343,6 @@ private fun BarIcon(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
             .background(if (active) Color.White.copy(alpha = 0.2f) else Color.Transparent),
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
-}
-
-@Composable
-private fun MoreRow(icon: ImageVector, text: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().pressable(0.99f, onClick).padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"

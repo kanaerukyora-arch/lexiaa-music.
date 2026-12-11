@@ -62,6 +62,14 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     var queueIndex by mutableIntStateOf(0); private set
     var speed by mutableFloatStateOf(1f); private set
 
+    var style by mutableStateOf(SoundStyle.entries.getOrElse(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_STYLE, 0)) { SoundStyle.NORMAL }); private set
+
+    fun changeStyle(s: SoundStyle) {
+        style = s; SoundFx.style = s; speed = s.speed
+        player?.playbackParameters = androidx.media3.common.PlaybackParameters(s.speed, s.pitch)
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt(KEY_STYLE, s.ordinal).putFloat(KEY_SPEED, s.speed).apply()
+    }
+
     private var future: ListenableFuture<MediaController>? = null
     private var lastStarted: String? = null
 
@@ -126,7 +134,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
                 p.addListener(listener)
                 // kecepatan putar yang terakhir lu pilih
                 val saved = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_SPEED, 1f)
-                if (saved != p.playbackParameters.speed) p.setPlaybackSpeed(saved)
+                p.playbackParameters = androidx.media3.common.PlaybackParameters(saved, style.pitch)
                 sync(p)
             } catch (e: Exception) { toast("Pemutarnya gagal nyambung, coba buka ulang appnya") }
         }, ContextCompat.getMainExecutor(ctx))

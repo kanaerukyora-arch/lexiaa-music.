@@ -230,7 +230,10 @@ fun LyricsPanel(ctrl: PlayerController, song: Song, modifier: Modifier = Modifie
 @Composable
 private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
     val listState = rememberLazyListState()
-    val pos = ctrl.positionMs
+    val store = Store.get(LocalContext.current.applicationContext)
+    val family = lyricFamily(store.lyricFont)
+    var pos by remember { mutableLongStateOf(ctrl.positionMs) }
+    LaunchedEffect(Unit) { while (true) { pos = ctrl.player?.currentPosition ?: ctrl.positionMs; kotlinx.coroutines.delay(if (Perf.low) 150L else 60L) } }
     val cur = if (res.synced) res.lines.indexOfLast { it.ms <= pos + 300 } else -1
     LaunchedEffect(cur) { if (cur >= 0) listState.animateScrollToItem((cur - 2).coerceAtLeast(0)) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 32.dp)) {
@@ -239,9 +242,20 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
             val color by animateColorAsState(if (active) Color.White else Color(0x66FFFFFF), tween(220), label = "lyric")
             val trColor by animateColorAsState(if (active) Color(0xFFB0B5C4) else Color(0x44B0B5C4), tween(220), label = "lyricTr")
             val base = Modifier.fillMaxWidth().padding(vertical = 7.dp)
+            val text = if (l.text.isBlank()) "♪" else l.text
+            // LRCLIB cuma kasih waktu per baris, jadi gerak per huruf ini perkiraan
+            val lit = if (store.lyricKaraoke && res.synced && i == cur) {
+                val gap = (res.lines.getOrNull(i + 1)?.ms ?: (l.ms + 5000)) - l.ms
+                val len = minOf(gap, text.length * 110L + 600).coerceAtLeast(1)
+                ((pos + 150 - l.ms).toFloat() / len * text.length).toInt().coerceIn(0, text.length)
+            } else null
+            val shown = androidx.compose.ui.text.buildAnnotatedString {
+                append(text)
+                if (lit != null) addStyle(androidx.compose.ui.text.SpanStyle(color = Color(0x66FFFFFF)), lit, text.length)
+            }
             Column(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base) {
                 Text(
-                    if (l.text.isBlank()) "♪" else l.text, color = color, fontSize = 22.sp, lineHeight = 29.sp,
+                    shown, fontFamily = family, color = color, fontSize = 22.sp, lineHeight = 29.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (l.tr.isNotBlank()) Text(

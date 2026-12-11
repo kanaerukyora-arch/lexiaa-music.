@@ -141,6 +141,8 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
     var showMore by remember { mutableStateOf(false) }
     val panel = showQueue || showLyrics
     val view = LocalView.current
+    var expanded by remember { mutableStateOf(false) }
+    var showVideo by remember { mutableStateOf(false) }
     DisposableEffect(store.keepScreenOn) {
         view.keepScreenOn = store.keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -157,6 +159,9 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
 
     val tint = rememberCoverTint(song)
     val art = bigArt(song)
+    val hd = rememberHdArt(song)
+    val full = showLyrics && store.bigLyrics
+    val hideBars = full && expanded
     val panelA by animateFloatAsState(if (panel) 1f else 0f, tween(350), label = "panelA")
 
     Box(Modifier.fillMaxSize().background(tint)) {
@@ -164,6 +169,9 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - panelA }) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.68f).clipToBounds().background(Brush.linearGradient(listOf(song.c1, song.c2)))) {
                 if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(
+                    if (store.coverMotion && !panel) coverVideo(ctrl.isPlaying) else Modifier
+                ))
+                if (hd != null) AsyncImage(hd, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(
                     if (store.coverMotion && !panel) coverVideo(ctrl.isPlaying) else Modifier
                 ))
                 Box(
@@ -183,8 +191,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         }
 
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // header: "Sedang diputar" + artis
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.Top) {
+            if (!full) Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(tx("Sedang diputar"), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
                     Text(
@@ -226,7 +233,21 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
             // judul + tombol love & more
             val liked = store.isFav(song.id)
             val appCtx = LocalContext.current
-            Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!full && !panel) Row(
+                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp).clip(CircleShape).background(Color(0x44000000)).padding(4.dp)
+            ) {
+                Text("Audio", color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 22.dp, vertical = 6.dp))
+                Text("Video", color = Color.White, fontSize = 13.sp, modifier = Modifier.pressable(0.95f) { showVideo = true }.padding(horizontal = 22.dp, vertical = 6.dp))
+            }
+            if (full) Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Art(song, Modifier.size(46.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(song.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1)
+                }
+                BarIcon(if (expanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull, false) { expanded = !expanded }
+                BarIcon(Icons.Rounded.MoreHoriz, false) { showMore = true }
+            } else Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(song.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
@@ -267,7 +288,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
                 Text(if (ctrl.buffering) "loading…" else "-" + fmt(dur - shown), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
             }
 
-            Row(
+            if (!hideBars) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -288,8 +309,9 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
                 )
             }
 
+            if (full) VolumeBar()
             // bar ikon bawah: lirik, antrean, unduh, kecepatan
-            Row(
+            if (!hideBars) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 4.dp, bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
             ) {
@@ -306,6 +328,7 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         ) { showMore = false }
     }
 
+    if (showVideo) VideoDialog(song, ctrl) { showVideo = false }
     if (showSpeed) SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, { showSpeed = false })
 }
 

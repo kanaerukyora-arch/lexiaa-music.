@@ -53,6 +53,8 @@ class Store private constructor(ctx: Context) {
     fun chooseLyricFont(i: Int) { lyricFont = i; sp.edit().putInt("set_lyric_font", i).apply() }
     var lyricKaraoke by mutableStateOf(sp.getBoolean("set_karaoke", false)); private set
     fun chooseLyricKaraoke(on: Boolean) { lyricKaraoke = on; sp.edit().putBoolean("set_karaoke", on).apply() }
+    var bigLyrics by mutableStateOf(sp.getBoolean("set_big_lyrics", true)); private set
+    fun chooseBigLyrics(on: Boolean) { bigLyrics = on; sp.edit().putBoolean("set_big_lyrics", on).apply() }
     var coverMotion by mutableStateOf(sp.getBoolean("set_cover_motion", false)); private set
     fun chooseCoverMotion(on: Boolean) { coverMotion = on; sp.edit().putBoolean("set_cover_motion", on).apply() }
     var translateLyrics by mutableStateOf(sp.getBoolean("set_tr_lyrics", true)); private set

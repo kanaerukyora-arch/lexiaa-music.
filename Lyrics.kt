@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -253,9 +254,11 @@ private fun LyricsList(ctrl: PlayerController, res: LyricsResult) {
                 append(text)
                 if (lit != null) addStyle(androidx.compose.ui.text.SpanStyle(color = Color(0x66FFFFFF)), lit, text.length)
             }
-            Column(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base) {
+            val far = if (res.synced && cur >= 0 && !Perf.low) minOf(kotlin.math.abs(i - cur), 4) else 0
+            val soft = if (far == 0) Modifier else Modifier.blur((far * 0.8f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+            Column(soft.then(if (res.synced) base.pressable(0.98f) { ctrl.seekTo(l.ms) } else base)) {
                 Text(
-                    shown, fontFamily = family, color = color, fontSize = 22.sp, lineHeight = 29.sp,
+                    shown, fontFamily = family, color = color, fontSize = if (store.bigLyrics) 26.sp else 22.sp, lineHeight = if (store.bigLyrics) 34.sp else 29.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (l.tr.isNotBlank()) Text(

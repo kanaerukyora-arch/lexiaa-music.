@@ -22,8 +22,7 @@ service cloud.firestore {
         resource.data.host == request.auth.uid ||
         (resource.data.allow == true
           && exists(/databases/$(database)/documents/rooms/$(rid)/members/$(request.auth.uid))
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['playing', 'idx', 'pos', 'posAt', 'seq', 'by', 'queue', 'qv']))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playing', 'idx', 'pos', 'posAt', 'seq', 'by', 'queue', 'qv']))
       );
 
       allow delete: if request.auth != null && resource.data.host == request.auth.uid;

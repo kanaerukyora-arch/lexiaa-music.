@@ -136,13 +136,13 @@ private fun CollectionHome(ctrl: PlayerController, store: Store, nav: LibNav) {
     var importing by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
-        Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+        Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.enter(0).padding(horizontal = 20.dp))
         Spacer(Modifier.height(14.dp))
-        FilterTabs(nav.tab) { nav.tab = it }
+        Box(Modifier.enter(1)) { FilterTabs(nav.tab) { nav.tab = it } }
         Spacer(Modifier.height(14.dp))
-        Toolbar(v)
+        Box(Modifier.enter(2)) { Toolbar(v) }
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).enter(3)) {
             when (nav.tab) {
                 1 -> PlaylistsBody(store, nav, v, onCreate = { creating = true }, onImport = { importing = true })
                 2 -> SongsBody(ctrl, store, v)
@@ -433,7 +433,7 @@ private fun SectionFrame(
     actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.enter(0), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onBack() }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -441,7 +441,7 @@ private fun SectionFrame(
             }
             actions()
         }
-        content()
+        Column(Modifier.fillMaxSize().enter(1)) { content() }
     }
 }
 

@@ -178,11 +178,11 @@ fun SearchScreen(
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                 focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White
             ),
-            modifier = Modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.22f), barShape).onFocusChanged { focused = it.isFocused }
+            modifier = Modifier.enter(0).fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.22f), barShape).onFocusChanged { focused = it.isFocused }
         )
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp) }
         err?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 16.dp)) }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 260.dp)) {
+        LazyColumn(Modifier.fillMaxSize().enter(2), contentPadding = PaddingValues(top = 4.dp, bottom = 260.dp)) {
             if (!active) {
                 // ---- landing: kayak foto 1 ----
                 if (recent.isNotEmpty()) {

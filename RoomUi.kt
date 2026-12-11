@@ -85,7 +85,7 @@ fun RoomApp(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
 
 @Composable
 private fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().enter(0).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onBack() }
         Text(
             title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -126,7 +126,7 @@ private fun RoomHome(onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(tx("Dengarkan Bersama"), onClose)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 120.dp)) {
             item {
                 Text(tx("Putar lagu bareng teman. Yang diputar host otomatis kedengeran di semua anggota."), color = RMuted, fontSize = 13.sp, lineHeight = 19.sp)
                 Spacer(Modifier.height(16.dp))
@@ -325,7 +325,7 @@ private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) 
             Spacer(Modifier.width(8.dp))
             RoundIcon(Icons.AutoMirrored.Rounded.Logout) { confirmLeave = true }
         })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp)) {
+        LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp)) {
             item {
                 Text(
                     (if (Room.isHost) tx("Lu host room ini") else txf("Host: {n}", "n" to info.hostName.ifBlank { "-" })) +

@@ -182,12 +182,12 @@ private fun MenuGroup(vararg items: MenuItem) {
 private fun PageFrame(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.enter(0), verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onBack() }
                 Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
                 actions()
             }
-            content()
+            Column(Modifier.fillMaxSize().enter(1)) { content() }
         }
     }
 }

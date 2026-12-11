@@ -95,6 +95,26 @@ fun Entrance(index: Int, content: @Composable () -> Unit) {
     Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 60f }) { content() }
 }
 
+/** Arah muncul: Top = naik pelan dari bawah (gaya Beranda, kelihatan "mengalir" dari atas ke bawah karena gantian), Side = geser dari kanan */
+enum class EnterFrom { Top, Side }
+
+/**
+ * Animasi masuk halus buat bagian halaman mana pun (fade + geser pendek), gantian per index.
+ * Versi modifier dari Entrance: nggak mengubah ukuran / susunan, jadi aman ditempel di mana saja.
+ */
+fun Modifier.enter(index: Int = 0, from: EnterFrom = EnterFrom.Top): Modifier = composed {
+    val a = remember { Animatable(if (Perf.low) 1f else 0f) } // hemat: langsung tampil
+    LaunchedEffect(Unit) {
+        if (Perf.low) return@LaunchedEffect
+        delay(index * (if (Perf.high) 85L else 70L))
+        a.animateTo(1f, tween(if (Perf.high) 540 else 450, easing = FastOutSlowInEasing))
+    }
+    graphicsLayer {
+        alpha = a.value
+        if (from == EnterFrom.Top) translationY = (1f - a.value) * 60f else translationX = (1f - a.value) * 80f
+    }
+}
+
 @Composable
 fun Section(loading: Boolean, index: Int, skeleton: @Composable () -> Unit, content: @Composable () -> Unit) {
     if (loading) skeleton() else Entrance(index, content)

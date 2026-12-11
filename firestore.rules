@@ -1,10 +1,42 @@
 rules_version = '2';
 // Tempel ini di Firebase Console > Firestore Database > Rules, lalu Publish.
-// Tiap akun cuma bisa baca/tulis datanya sendiri.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Data pribadi: tiap akun cuma bisa baca/tulis datanya sendiri.
+    // (termasuk users/{uid}/rooms = daftar "Room saya" buat Dengarkan Bersama)
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Dengarkan Bersama
+    match /rooms/{rid} {
+      // semua akun yang login boleh baca (perlu buat cek nama + sandi pas masuk)
+      allow read: if request.auth != null;
+
+      // bikin room: host harus diri sendiri
+      allow create: if request.auth != null && request.resource.data.host == request.auth.uid;
+
+      // ubah: host bebas; anggota hanya status pemutaran, itu pun cuma kalau host mengizinkan (field "allow")
+      allow update: if request.auth != null && (
+        resource.data.host == request.auth.uid ||
+        (resource.data.allow == true
+          && exists(/databases/$(database)/documents/rooms/$(rid)/members/$(request.auth.uid))
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['playing', 'idx', 'pos', 'posAt', 'seq', 'by', 'queue', 'qv']))
+      );
+
+      allow delete: if request.auth != null && resource.data.host == request.auth.uid;
+
+      // anggota: tiap orang urus dokumennya sendiri; host boleh menghapus siapa saja (pas room dihapus)
+      match /members/{mid} {
+        allow read: if request.auth != null;
+        allow create, update: if request.auth != null && request.auth.uid == mid;
+        allow delete: if request.auth != null && (
+          request.auth.uid == mid ||
+          get(/databases/$(database)/documents/rooms/$(rid)).data.host == request.auth.uid
+        );
+      }
     }
   }
 }

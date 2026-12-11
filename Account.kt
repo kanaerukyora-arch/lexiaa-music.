@@ -169,6 +169,7 @@ object Account {
 
     /** Keluar. Data tetap ada di HP ini; cloud tidak dihapus. */
     fun signOut() {
+        Room.onSignOut() // keluar dari sesi room (kalau lagi di room)
         scope.launch {
             flushJob?.cancel()
             flush() // kirim perubahan terakhir dulu

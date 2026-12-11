@@ -91,6 +91,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
                         if (it.video) YtTube.addHistory(ctx, it) else { store.addHistory(it); store.onSongPlayed(it.id) }
                     }
                 }
+                Room.onTransition() // dengarkan bersama: host mengabarkan lagu yang berganti sendiri
             }
         }
 
@@ -108,6 +109,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     /** Antrean tinggal <=2 lagu: isi otomatis pakai Smart Queue (Balanced) berdasarkan lagu yang sedang diputar */
     private fun maybeRefill(p: Player) {
         val cur = current ?: return
+        if (Room.inRoom) return // di room, antrean diatur host (bukan Smart Queue)
         if (cur.video) return // antrean video diisi video terkait (appendVideos), bukan Smart Queue lagu
         if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0) return
         val ahead = p.mediaItemCount - p.currentMediaItemIndex - 1
@@ -192,6 +194,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     // ---- kontrol ----
     fun playList(songs: List<Song>, start: Int) {
         val p = player ?: return toast("Pemutarnya belum siap, coba lagi bentar")
+        if (!Room.allowChange()) return
         val list = songs.filter { it.id.isNotEmpty() }
         if (list.isEmpty()) return
         val idx = songs.getOrNull(start)?.let { s -> list.indexOfFirst { it.id == s.id } }?.coerceAtLeast(0) ?: 0
@@ -206,18 +209,34 @@ class PlayerController(private val ctx: Context, private val store: Store) {
         p.setMediaItems(list.map { it.toItem() }, idx, 0L)
         p.prepare()
         p.play()
+        Room.onLocalChange(true)
+    }
+
+    /** Dengarkan bersama: pasang antrean + posisi dari room (tanpa lewat pengecekan izin & tanpa dikabarkan balik) */
+    fun applyRoom(songs: List<Song>, idx: Int, posMs: Long, playing: Boolean) {
+        val p = player ?: return
+        val list = songs.filter { it.id.isNotEmpty() }
+        if (list.isEmpty()) return
+        fillSeed = null; lastAttempt = 0L; videoRepeat = false
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        p.shuffleModeEnabled = false
+        p.setMediaItems(list.map { it.toItem() }, idx.coerceIn(0, list.lastIndex), posMs.coerceAtLeast(0L))
+        p.prepare()
+        p.playWhenReady = playing
     }
 
     /** Putar satu video YouTube (menu YouTube). Antreannya diisi video terkait lewat appendVideos. */
     fun playVideo(song: Song) {
         val p = player ?: return toast("Pemutarnya belum siap, coba lagi bentar")
         if (song.id.isEmpty()) return
+        if (!Room.allowChange()) return
         fillSeed = null; lastAttempt = 0L
         videoRepeat = false
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.setMediaItems(listOf(song.copy(video = true).toItem()), 0, 0L)
         p.prepare()
         p.play()
+        Room.onLocalChange(true)
     }
 
     /** Tambah video terkait ke belakang antrean (autoplay), hanya kalau video itu masih yang diputar */
@@ -264,15 +283,24 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     /** Putar satu lagu; sisa antrean diisi otomatis (Smart Queue) */
     fun play(song: Song) = playList(listOf(song), 0)
 
-    fun toggle() { player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } } }
+    fun toggle() {
+        player?.let { if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } }
+        Room.onLocalChange(false) // di room: cuma host / anggota yang diizinkan yang benar-benar mengabarkan
+    }
     fun next() {
+        if (!Room.allowChange()) return
         current?.let { if (positionMs < 30_000) store.addSkip(it) } // dilewati cepat = kurang disuka
         player?.seekToNext()
+        Room.onLocalChange(false)
     }
-    fun previous() { player?.seekToPrevious() } // >3 dtk: ulang lagu; <3 dtk: lagu sebelumnya
-    fun seekTo(ms: Long) { player?.seekTo(ms); positionMs = ms }
-    fun toggleShuffle() { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+    fun previous() { if (!Room.allowChange()) return; player?.seekToPrevious(); Room.onLocalChange(false) } // >3 dtk: ulang lagu; <3 dtk: lagu sebelumnya
+    fun seekTo(ms: Long) { if (!Room.allowChange()) return; player?.seekTo(ms); positionMs = ms; Room.onLocalChange(false) }
+    fun toggleShuffle() {
+        if (Room.inRoom) return toast(tx("Acak nggak tersedia saat di room"))
+        player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    }
     fun cycleRepeat() {
+        if (Room.inRoom) return toast(tx("Ulang nggak tersedia saat di room"))
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         player?.let {
             it.repeatMode = when (it.repeatMode) {
@@ -291,19 +319,23 @@ class PlayerController(private val ctx: Context, private val store: Store) {
     }
 
     // ---- antrean ----
-    fun skipTo(index: Int) { player?.let { it.seekTo(index, 0L); it.prepare(); it.play() } }
-    fun removeFromQueue(index: Int) { player?.removeMediaItem(index) }
+    fun skipTo(index: Int) { if (!Room.allowChange()) return; player?.let { it.seekTo(index, 0L); it.prepare(); it.play() }; Room.onLocalChange(false) }
+    fun removeFromQueue(index: Int) { if (!Room.allowChange()) return; player?.removeMediaItem(index); Room.onLocalChange(true) }
     fun addToQueue(song: Song) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
+        if (!Room.allowChange()) return
         p.addMediaItem(song.toItem())
         toast(tx("Udah masuk antrean"))
+        Room.onLocalChange(true)
     }
     fun playNext(song: Song) {
         val p = player ?: return
         if (p.mediaItemCount == 0) { playList(listOf(song), 0); return }
+        if (!Room.allowChange()) return
         p.addMediaItem(p.currentMediaItemIndex + 1, song.toItem())
         toast(tx("Bakal muter abis ini"))
+        Room.onLocalChange(true)
     }
     fun showMessage(msg: String) = toast(msg)
 }

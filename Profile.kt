@@ -69,7 +69,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onNovel: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -89,7 +89,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_GAME -> GameModePage(store, nav)
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onNovel)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onNovel, onRoom)
         }
     }
 }
@@ -97,7 +97,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onNovel: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))
@@ -111,6 +111,12 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(1) { AccountCard() }
             Spacer(Modifier.height(14.dp))
             Entrance(1) { StreakCard(store, Modifier) }
+            Spacer(Modifier.height(14.dp))
+            Entrance(2) {
+                MenuGroup(
+                    MenuItem(Icons.Outlined.Headphones, "Dengarkan Bersama", Room.info?.let { txf("Lagi di room: {n}", "n" to it.name) } ?: "Buat atau masuk room · putar lagu bareng") { onRoom() }
+                )
+            }
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(

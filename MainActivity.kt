@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
         GameMode.sync(applicationContext)
         ctrl = PlayerController(applicationContext, store)
         ctrl.connect()
+        Room.attach(applicationContext, ctrl) // dengarkan bersama
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         setContent {
@@ -100,6 +101,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
+    var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed
     var showNovelClosed by rememberSaveable { mutableStateOf(false) } // pop-up "baca novel lagi ditutup"
     var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
@@ -132,7 +134,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onNovel = { showNovelClosed = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -185,6 +187,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             AnimeApp(ctrl, onClose = { showAnime = false })
         }
 
+        // Dengarkan Bersama: layar penuh. Menutup halaman TIDAK keluar dari room (musik tetap nyala); keluar lewat tombol "Keluar room".
+        AnimatedVisibility(showRoom, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            RoomApp(ctrl, store, onClose = { showRoom = false })
+        }
+
         // Light Novel: reader teks internal; musik tetap berjalan di latar.
         AnimatedVisibility(showNovel, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
             NovelApp(onClose = { showNovel = false })
@@ -198,10 +205,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     if (showNovelClosed) NovelClosedDialog { showNovelClosed = false }
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showNovel) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showNovel && !showRoom) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
+    BackHandler(showRoom) { showRoom = false }
     BackHandler(yt.open) { yt.back() } // YouTube: layar penuh -> nonton -> cari -> tutup menu
 }

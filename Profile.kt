@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.ui.layout.ContentScale
@@ -354,6 +357,45 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
                 color = Muted, fontSize = 12.sp, lineHeight = 17.sp
             )
 
+            SettingTitle("Pemutar & lirik")
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
+                ToggleRow(Icons.Outlined.ScreenLockPortrait, "Layar tetap menyala", "Layar nggak mati selama layar pemutar dibuka", store.keepScreenOn) { store.chooseKeepScreenOn(it) }
+                HorizontalDivider(Modifier.padding(start = 56.dp, end = 18.dp), color = Color.White.copy(alpha = 0.07f))
+                ToggleRow(Icons.Outlined.Translate, "Terjemahan lirik", "Tampilkan terjemahan Indonesia di bawah lirik lagu asing", store.translateLyrics) { store.chooseTranslateLyrics(it) }
+            }
+
+            SettingTitle("Unduhan")
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
+                ToggleRow(Icons.Outlined.Wifi, "Unduh hanya lewat Wi-Fi", "Hemat kuota: unduhan ditolak kalau pakai data seluler", store.wifiOnlyDl) { store.chooseWifiOnlyDl(it) }
+            }
+
+            SettingTitle("Penyimpanan")
+            var cacheBytes by remember { mutableLongStateOf(-1L) }
+            var lyricBytes by remember { mutableLongStateOf(-1L) }
+            val scope = rememberCoroutineScope()
+            fun refreshSizes() {
+                scope.launch {
+                    cacheBytes = withContext(Dispatchers.IO) { audioCacheBytes(ctx) }
+                    lyricBytes = withContext(Dispatchers.IO) {
+                        listOf("lyrics", "lyrics_tr").sumOf { d -> java.io.File(ctx.cacheDir, d).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { refreshSizes() }
+            fun mb(b: Long) = if (b < 0) "…" else String.format("%.1f MB", b / 1048576.0)
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
+                ActionRow(Icons.Outlined.DeleteSweep, "Hapus cache lagu", mb(cacheBytes) + " · " + tx("lagu unduhan tidak ikut terhapus")) {
+                    scope.launch(Dispatchers.IO) { clearAudioCache(ctx); withContext(Dispatchers.Main) { refreshSizes(); android.widget.Toast.makeText(ctx, tx("Cache lagu dihapus"), android.widget.Toast.LENGTH_SHORT).show() } }
+                }
+                HorizontalDivider(Modifier.padding(start = 56.dp, end = 18.dp), color = Color.White.copy(alpha = 0.07f))
+                ActionRow(Icons.Outlined.Lyrics, "Hapus cache lirik", mb(lyricBytes)) {
+                    scope.launch(Dispatchers.IO) {
+                        listOf("lyrics", "lyrics_tr").forEach { java.io.File(ctx.cacheDir, it).deleteRecursively() }
+                        withContext(Dispatchers.Main) { refreshSizes(); android.widget.Toast.makeText(ctx, tx("Cache lirik dihapus"), android.widget.Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            }
+
             SettingTitle("Bahasa")
             Column(Modifier.fillMaxWidth().surfaceCard(CardShape)) {
                 Lang.all.forEachIndexed { i, l ->
@@ -593,5 +635,35 @@ private fun AccountPerk(icon: ImageVector, label: String, modifier: Modifier = M
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(6.dp))
         Text(label, color = Muted, fontSize = 10.5.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+@Composable
+private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.99f) { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(tx(title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(tx(sub), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        LexSwitch(checked, onChange)
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressable(0.99f) { onClick() }.padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(tx(title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF7A8196), modifier = Modifier.size(22.dp))
     }
 }

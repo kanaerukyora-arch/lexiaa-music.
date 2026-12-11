@@ -210,7 +210,7 @@ fun LyricsPanel(ctrl: PlayerController, song: Song, modifier: Modifier = Modifie
         val base = withContext(Dispatchers.IO) { runCatching { Lyrics.fetch(ctx, song) }.getOrDefault(LyricsResult(emptyList(), false)) }
         state = base
         // lagu bukan Indonesia: terjemahan nyusul di bawah tiap baris
-        if (base.lines.isNotEmpty()) {
+        if (base.lines.isNotEmpty() && Store.get(ctx).translateLyrics) {
             state = withContext(Dispatchers.IO) { runCatching { Lyrics.translate(ctx, song, base) }.getOrDefault(base) }
         }
     }

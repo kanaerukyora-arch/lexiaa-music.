@@ -89,6 +89,19 @@ private fun getAudioCache(ctx: Context): SimpleCache = synchronized(cacheLock) {
     ).also { audioCacheInstance = it }
 }
 
+/** Ukuran cache audio saat ini (byte) */
+@OptIn(UnstableApi::class)
+fun audioCacheBytes(ctx: Context): Long = runCatching { getAudioCache(ctx.applicationContext).cacheSpace }.getOrDefault(0L)
+
+/** Hapus semua cache audio (lagu unduhan offline tidak ikut terhapus) */
+@OptIn(UnstableApi::class)
+fun clearAudioCache(ctx: Context) {
+    runCatching {
+        val c = getAudioCache(ctx.applicationContext)
+        c.keys.toList().forEach { k -> runCatching { c.removeResource(k) } }
+    }
+}
+
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var exo: ExoPlayer? = null

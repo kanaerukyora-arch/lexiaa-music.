@@ -46,6 +46,14 @@ class Store private constructor(ctx: Context) {
     /** Mode Game: saklar + game yang dipantau */
     var gameMode by mutableStateOf(sp.getBoolean(GameMode.KEY_ON, false)); private set
     fun chooseGameMode(on: Boolean) { gameMode = on; sp.edit().putBoolean(GameMode.KEY_ON, on).apply() }
+    /** Pengaturan pemutar / lirik / unduhan */
+    var keepScreenOn by mutableStateOf(sp.getBoolean("set_keep_on", false)); private set
+    fun chooseKeepScreenOn(on: Boolean) { keepScreenOn = on; sp.edit().putBoolean("set_keep_on", on).apply() }
+    var translateLyrics by mutableStateOf(sp.getBoolean("set_tr_lyrics", true)); private set
+    fun chooseTranslateLyrics(on: Boolean) { translateLyrics = on; sp.edit().putBoolean("set_tr_lyrics", on).apply() }
+    var wifiOnlyDl by mutableStateOf(sp.getBoolean("set_wifi_dl", false)); private set
+    fun chooseWifiOnlyDl(on: Boolean) { wifiOnlyDl = on; sp.edit().putBoolean("set_wifi_dl", on).apply() }
+
     val gameSel = mutableStateListOf<String>().apply {
         addAll(sp.getStringSet(GameMode.KEY_GAMES, null) ?: setOf("Mobile Legends"))
     }
@@ -207,7 +215,12 @@ class Store private constructor(ctx: Context) {
     }
 
     private fun saveStreak() {
+        // satu salinan JSON utuh (st_json) supaya Account bisa sinkron streak sebagai satu dokumen
+        val js = JSONObject().put("s", streak).put("q", lastQualDay).put("cd", countDay).put("ld", lostDay)
+            .put("l", lostStreak).put("w", recWeek).put("u", recoveriesUsed).put("last", lastPlayMs)
+            .put("ids", JSONArray(todayIds.toList()))
         sp.edit()
+            .putString("st_json", js.toString())
             .putInt("st_streak", streak).putLong("st_qual", lastQualDay).putLong("st_countDay", countDay)
             .putLong("st_lostDay", lostDay).putInt("st_lost", lostStreak).putLong("st_week", recWeek)
             .putInt("st_used", recoveriesUsed).putLong("st_last", lastPlayMs)
@@ -216,6 +229,17 @@ class Store private constructor(ctx: Context) {
     }
 
     private fun loadStreak() {
+        val js = sp.getString("st_json", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (js != null) {
+            streak = js.optInt("s"); lastQualDay = js.optLong("q", -1L); countDay = js.optLong("cd", -1L)
+            lostDay = js.optLong("ld", -1L); lostStreak = js.optInt("l"); recWeek = js.optLong("w", -1L)
+            recoveriesUsed = js.optInt("u"); lastPlayMs = js.optLong("last")
+            todayIds.clear()
+            js.optJSONArray("ids")?.let { a -> for (i in 0 until a.length()) todayIds.add(a.getString(i)) }
+            todayCount = todayIds.size
+            refreshStreak()
+            return
+        }
         streak = sp.getInt("st_streak", 0); lastQualDay = sp.getLong("st_qual", -1L)
         countDay = sp.getLong("st_countDay", -1L); lostDay = sp.getLong("st_lostDay", -1L)
         lostStreak = sp.getInt("st_lost", 0); recWeek = sp.getLong("st_week", -1L)

@@ -53,6 +53,10 @@ object Downloads {
     fun start(ctx: Context, store: Store, song: Song) {
         val app = ctx.applicationContext
         if (song.id.isEmpty() || store.isDownloaded(song.id) || jobs.containsKey(song.id)) return
+        if (store.wifiOnlyDl) {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            if (cm != null && cm.isActiveNetworkMetered) { toast(app, "Pengaturan: unduh cuma lewat Wi-Fi. Sambungin Wi-Fi dulu."); return }
+        }
         store.dlProgress[song.id] = -1f
         toast(app, "Mengunduh \"${song.title}\"…")
         jobs[song.id] = scope.launch {

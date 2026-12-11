@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +139,11 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
     var showSpeed by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     val panel = showQueue || showLyrics
+    val view = LocalView.current
+    DisposableEffect(store.keepScreenOn) {
+        view.keepScreenOn = store.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
 
     if (song == null) {
         Box(Modifier.fillMaxSize().background(Bg).statusBarsPadding(), contentAlignment = Alignment.Center) {

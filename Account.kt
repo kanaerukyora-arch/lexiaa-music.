@@ -47,10 +47,10 @@ import org.json.JSONObject
  * - Pertama kali login di HP ini: data HP + data cloud DIGABUNG (nggak ada yang hilang).
  * - Setelah itu: tiap key pakai yang paling baru (HP vs cloud), dicek tiap app dibuka.
  * - Tanpa login: app jalan normal, data cuma di HP.
- * Tidak disinkron: file lagu unduhan, cache, pengaturan, dan streak.
+ * Streak api ikut disinkron. Tidak disinkron: file lagu unduhan, cache, dan pengaturan.
  */
 object Account {
-    private enum class Kind { LIST, STRSET, MAXMAP, PROG }
+    private enum class Kind { LIST, STRSET, MAXMAP, PROG, STREAK }
 
     /** doc = nama dokumen di Firestore, file+key = lokasi di SharedPreferences */
     private class Item(val doc: String, val file: String, val key: String, val kind: Kind, val idField: String = "id", val cap: Int = 0)
@@ -66,6 +66,7 @@ object Account {
         Item("music_plays", PREFS_NAME, "plays", Kind.MAXMAP),
         Item("music_skips", PREFS_NAME, "skips", Kind.MAXMAP),
         Item("music_askips", PREFS_NAME, "askips", Kind.MAXMAP),
+        Item("music_streak", PREFS_NAME, "st_json", Kind.STREAK),
         // manga
         Item("manga_lib", PREFS_NAME, "mg_lib", Kind.LIST),
         Item("manga_hist", PREFS_NAME, "mg_hist", Kind.LIST, cap = 60),
@@ -328,6 +329,23 @@ object Account {
                     val a = JSONObject(local)
                     a.keys().forEach { k -> out.put(k, maxOf(a.getInt(k), out.optInt(k, 0))) }
                     out.toString()
+                }
+                // streak api: yang aktivitasnya paling baru jadi dasar; streak & tanggal lolos ambil yang terbesar
+                Kind.STREAK -> {
+                    val a = JSONObject(local)
+                    val c = JSONObject(cloud)
+                    val base = if (a.optLong("last") >= c.optLong("last")) JSONObject(local) else JSONObject(cloud)
+                    val other = if (base.toString() == local) c else a
+                    base.put("s", maxOf(a.optInt("s"), c.optInt("s")))
+                    base.put("q", maxOf(a.optLong("q", -1L), c.optLong("q", -1L)))
+                    if (a.optLong("cd") == c.optLong("cd")) {
+                        val ids = LinkedHashSet<String>()
+                        for (src in listOf(a, c)) src.optJSONArray("ids")?.let { arr -> for (i in 0 until arr.length()) ids.add(arr.getString(i)) }
+                        base.put("ids", JSONArray(ids.toList()))
+                    }
+                    if (a.optLong("w") == c.optLong("w")) base.put("u", maxOf(a.optInt("u"), c.optInt("u")))
+                    if (other.optInt("l") > base.optInt("l") && base.optInt("s") == 0) base.put("l", other.optInt("l")).put("ld", other.optLong("ld", -1L))
+                    base.toString()
                 }
                 // progres baca / tonton: ambil yang paling baru (field "at")
                 Kind.PROG -> {

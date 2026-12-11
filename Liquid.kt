@@ -54,7 +54,7 @@ import kotlin.math.sin
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(24.dp),
     strength: Float = 1f,
-    base: Color = Color(0x8C0E1322),
+    base: Color = Color(0x66101627),
     angle: State<Float>? = null
 ): Modifier {
     if (Perf.low) return this.clip(shape).background(Color(0xF0151B2C)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
@@ -63,28 +63,35 @@ fun Modifier.liquidGlass(
         val w = size.width
         val h = size.height
         val s = strength
-        // kilau badan kaca
+        // badan kaca: terang di atas, makin bening ke bawah (kayak kaca buram tipis kena cahaya dari atas)
         drawOutline(
             outline,
-            Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.15f * s), Color.White.copy(alpha = 0.02f * s), Color.White.copy(alpha = 0.07f * s)),
-                start = Offset.Zero, end = Offset(w, h)
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.20f * s), Color.White.copy(alpha = 0.05f * s), Color.White.copy(alpha = 0.10f * s))
             )
         )
-        // pantulan cahaya (bloom) kiri-atas
+        // pita pantulan tipis di tepi atas
+        drawOutline(
+            outline,
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.30f * s), 0.22f to Color.Transparent,
+                endY = minOf(h, 160.dp.toPx())
+            )
+        )
+        // bloom cahaya kiri-atas
         drawOutline(
             outline,
             Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.30f * s), Color.Transparent),
-                center = Offset(w * 0.12f, 0f), radius = maxOf(w, h) * 0.8f
+                listOf(Color.White.copy(alpha = 0.26f * s), Color.Transparent),
+                center = Offset(w * 0.10f, 0f), radius = maxOf(w, h) * 0.75f
             )
         )
         // kaustik kanan-bawah
         drawOutline(
             outline,
             Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.13f * s), Color.Transparent),
-                center = Offset(w * 0.96f, h), radius = maxOf(w, h) * 0.55f
+                listOf(Color.White.copy(alpha = 0.14f * s), Color.Transparent),
+                center = Offset(w * 0.96f, h), radius = maxOf(w, h) * 0.5f
             )
         )
         // arah cahaya di tepi (bisa bergerak)
@@ -94,25 +101,26 @@ fun Modifier.liquidGlass(
         val dy = (sin(a) * r).toFloat()
         val start = Offset(w / 2f - dx, h / 2f - dy)
         val end = Offset(w / 2f + dx, h / 2f + dy)
-        // tepi tebal lembut (pembiasan di pinggir kaca)
+        // cahaya lembut di dalam tepi (kaca tebal)
+        drawOutline(outline, Color.White.copy(alpha = 0.07f * s), style = Stroke(width = 16.dp.toPx()))
         drawOutline(
             outline,
             Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.20f * s), 0.35f to Color.White.copy(alpha = 0.03f * s),
-                0.65f to Color.White.copy(alpha = 0.03f * s), 1f to Color.White.copy(alpha = 0.14f * s),
+                0f to Color.White.copy(alpha = 0.26f * s), 0.4f to Color.White.copy(alpha = 0.04f * s),
+                0.6f to Color.White.copy(alpha = 0.04f * s), 1f to Color.White.copy(alpha = 0.18f * s),
                 start = start, end = end
             ),
-            style = Stroke(width = 8.dp.toPx())
+            style = Stroke(width = 6.dp.toPx())
         )
         // garis tepi tajam
         drawOutline(
             outline,
             Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.80f * s), 0.28f to Color.White.copy(alpha = 0.14f * s),
-                0.62f to Color.White.copy(alpha = 0.06f * s), 1f to Color.White.copy(alpha = 0.50f * s),
+                0f to Color.White.copy(alpha = 0.95f * s), 0.3f to Color.White.copy(alpha = 0.22f * s),
+                0.62f to Color.White.copy(alpha = 0.10f * s), 1f to Color.White.copy(alpha = 0.65f * s),
                 start = start, end = end
             ),
-            style = Stroke(width = 1.2.dp.toPx())
+            style = Stroke(width = 1.3.dp.toPx())
         )
     }
 }

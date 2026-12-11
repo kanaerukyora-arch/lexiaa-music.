@@ -41,8 +41,17 @@ val IconBg: Color get() = if (AppTheme.glass) Color(0x1FFFFFFF) else Color(0xFF1
 
 /** Kartu: Klasik = kotak solid, Glass = kaca tipis dengan garis tepi halus. */
 fun Modifier.surfaceCard(shape: Shape): Modifier =
-    if (AppTheme.glass) liquidGlass(shape, strength = 0.8f, base = Color(0x66121726)) else clip(shape).background(Tile)
+    if (AppTheme.glass) mgGlass(shape, 0.06f) else clip(shape).background(Tile)
 
 /** Bar melayang (bar bawah, sidebar, mini player). Glass dibuat lebih pekat supaya teks di belakangnya nggak ganggu. */
-fun Modifier.barPanel(shape: Shape, solid: Color): Modifier =
-    if (AppTheme.glass) liquidGlass(shape, strength = 1f, base = Color(0xB30E1322)) else clip(shape).background(solid)
+fun Modifier.barPanel(shape: Shape, solid: Color): Modifier = when {
+    !AppTheme.glass -> clip(shape).background(solid)
+    Perf.low -> clip(shape).background(Color(0xF0111726)).border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+    else -> clip(shape).background(Color(0xE60E1322))
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f))))
+        .border(
+            1.dp,
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.12f))),
+            shape
+        )
+}

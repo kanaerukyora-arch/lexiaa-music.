@@ -327,7 +327,7 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
     PageFrame(tx("Pengaturan"), { nav.back() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             SettingTitle("Tampilan")
-            MenuGroup(MenuItem(Icons.Outlined.Palette, "Tema", if (AppTheme.glass) "Liquid Glass" else "Klasik") { nav.page = P_THEME })
+            MenuGroup(MenuItem(Icons.Outlined.Palette, "Tema", if (AppTheme.glass) "Glass" else "Klasik") { nav.page = P_THEME })
 
             SettingTitle("Performa aplikasi")
             Segmented(listOf("Rendah", "Standar", "Tinggi"), store.appMode) { store.chooseAppMode(it) }
@@ -428,7 +428,7 @@ private fun ThemePage(nav: ProfNav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ThemeOption(tx("Klasik"), tx("Gelap dengan kartu solid. Tampilan bawaan."), false, AppTheme.id == 0, Modifier.weight(1f)) { AppTheme.choose(sp, 0) }
-                ThemeOption("Liquid Glass", tx("Kaca bening yang memantulkan cahaya."), true, AppTheme.id == 1, Modifier.weight(1f)) { AppTheme.choose(sp, 1) }
+                ThemeOption("Glass", tx("Kaca tipis, bersih, minimalis."), true, AppTheme.id == 1, Modifier.weight(1f)) { AppTheme.choose(sp, 1) }
             }
             Spacer(Modifier.height(18.dp))
             Text(tx("Tema berlaku di seluruh aplikasi: Beranda, Cari, Koleksi, Profil, dan Tentang."), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
@@ -470,14 +470,14 @@ private fun ThemePreview(glass: Boolean, modifier: Modifier) {
                 Box(
                     Modifier.fillMaxWidth().height(26.dp).clip(cardShape)
                         .background(if (glass) Color(0x14FFFFFF) else Color(0xFF161B2B))
-                        .then(if (glass) Modifier.liquidGlass(cardShape, 0.8f, Color(0x66121726)) else Modifier)
+                        .then(if (glass) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.22f), cardShape) else Modifier)
                 )
             }
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.fillMaxWidth().height(18.dp).clip(CircleShape)
                     .background(if (glass) Color(0xE60E1322) else Color(0xF01A1F2E))
-                    .then(if (glass) Modifier.liquidGlass(CircleShape, 0.8f, Color(0x99121726)) else Modifier)
+                    .then(if (glass) Modifier.border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape) else Modifier)
             )
         }
     }

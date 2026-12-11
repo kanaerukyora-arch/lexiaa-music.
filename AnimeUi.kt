@@ -394,7 +394,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
     if (nsfwAsk) Dialog(onDismissRequest = { nsfwAsk = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogWindowFx()
         Column(
-            Modifier.padding(horizontal = 28.dp).fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp))
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), base = Color(0xF2121828))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -920,7 +920,7 @@ private fun AnPlayerSettings(
         DialogWindowFx()
         Column(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 520.dp)
-                .liquidGlass(RoundedCornerShape(28.dp))
+                .liquidGlass(RoundedCornerShape(28.dp), base = Color(0xF2121828))
                 .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1238,7 +1238,7 @@ fun AnimeSettingsDialog(st: AnimeStore, onDismiss: () -> Unit) {
         DialogWindowFx()
         Column(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 600.dp)
-                .liquidGlass(RoundedCornerShape(28.dp))
+                .liquidGlass(RoundedCornerShape(28.dp), base = Color(0xF2121828))
                 .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

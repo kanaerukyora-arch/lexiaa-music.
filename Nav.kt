@@ -86,7 +86,7 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     )
     Box(
         Modifier.fillMaxWidth().height(74.dp)
-            .liquidGlass(RoundedCornerShape(37.dp), strength = 0.9f, base = Color(0x990F1422))
+            .liquidGlass(RoundedCornerShape(37.dp), base = Color(0xE60E1322))
     ) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width

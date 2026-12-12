@@ -156,7 +156,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Search) { go(1) }

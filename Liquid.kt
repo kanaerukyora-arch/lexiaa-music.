@@ -66,6 +66,30 @@ fun Modifier.liquidGlass(
             shape
         )
 
+/** Warna kaca bergaya referensi: ungu-biru lembut, bening, ada kilau tipis di pinggir atas. */
+val GlassViolet = Color(0xFF8B7CFF)
+
+/**
+ * Glass ala desain referensi (Lexiaa glass UI): isi bening kebiruan-ungu (konten di belakang tetap kelihatan),
+ * gradasi terang di atas -> gelap lembut di bawah, kilau pinggir diagonal. Dipakai bar bawah & mini player.
+ * glass nonaktif -> solid; Perf.low -> versi ringan.
+ */
+fun Modifier.refGlass(shape: Shape, solid: Color = Color(0xEE2A2D3A), tint: Float = 1f): Modifier = when {
+    !AppTheme.glass -> clip(shape).background(solid)
+    Perf.low -> clip(shape).background(Color(0xF0171A33)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+    else -> clip(shape)
+        .background(Color(0xFF0D0B22).copy(alpha = 0.50f))                               // dasar gelap tipis biar teks kebaca
+        .background(Brush.verticalGradient(listOf(
+            GlassViolet.copy(alpha = 0.30f * tint), GlassViolet.copy(alpha = 0.10f * tint), Color(0xFF3B2F9E).copy(alpha = 0.16f * tint)
+        )))
+        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.13f), 0.45f to Color.Transparent))   // kilau atas
+        .border(
+            1.dp,
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.26f))),
+            shape
+        )
+}
+
 /** Latar jendela dialog: gelapin dikit + blur isi aplikasi di belakangnya (Android 12+, kalau perangkat mendukung). */
 @Composable
 fun DialogWindowFx(dim: Float = 0.55f, blurPx: Int = 32) {

@@ -68,7 +68,7 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
 
     Row(
         modifier.fillMaxWidth().height(60.dp)
-            .barPanel(CircleShape, Color(0xEE2A2D3A))
+            .refGlass(CircleShape, Color(0xEE2A2D3A))
             .then(if (AppTheme.glass) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape))
             .pressable(0.985f) { onOpen() }
             .padding(horizontal = 9.dp),

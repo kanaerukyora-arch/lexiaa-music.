@@ -776,6 +776,63 @@ class GameModeService : Service() {
         return LayerDrawable(arrayOf(b, s))
     }
 
+    /** Pop up: kartu bisa digeser (tahan di area kosong kartu, tombol di dalamnya tetap bisa ditekan). Mentok di tepi layar. */
+    private fun makeCardDraggable(card: View) {
+        var sx = 0f; var sy = 0f; var tx0 = 0f; var ty0 = 0f
+        card.setOnTouchListener { v, ev ->
+            val parent = v.parent as? View ?: return@setOnTouchListener false
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY; tx0 = v.translationX; ty0 = v.translationY
+                    main.removeCallbacks(dismiss); main.postDelayed(dismiss, 20_000L) // lagi disentuh: jangan ketutup sendiri
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val nx = (tx0 + ev.rawX - sx).coerceIn(-v.left.toFloat(), (parent.width - v.right).toFloat().coerceAtLeast(-v.left.toFloat()))
+                    val ny = (ty0 + ev.rawY - sy).coerceIn(-v.top.toFloat(), (parent.height - v.bottom).toFloat().coerceAtLeast(-v.top.toFloat()))
+                    v.translationX = nx; v.translationY = ny
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    /** Overlay kecil FPS / ping: bisa digeser ke mana aja, posisinya diingat. Tap biasa = buka pop up. */
+    private fun makeHudDraggable(row: View, lp: WindowManager.LayoutParams) {
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        row.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y; moved = false
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).start()
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                    if (!moved && kotlin.math.hypot(dx, dy) > slop) moved = true
+                    if (moved) {
+                        val dm = resources.displayMetrics
+                        lp.x = (ox + dx).toInt().coerceIn(0, (dm.widthPixels - v.width).coerceAtLeast(0))
+                        lp.y = (oy + dy).toInt().coerceIn(0, (dm.heightPixels - v.height).coerceAtLeast(0))
+                        try { wm().updateViewLayout(v, lp) } catch (e: Exception) { }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                    if (moved) prefs().edit().putInt("gm_hud_x", lp.x).putInt("gm_hud_y", lp.y).apply()
+                    else v.performClick()
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> { v.animate().scaleX(1f).scaleY(1f).setDuration(140).start(); true }
+                else -> false
+            }
+        }
+    }
+
     // efek tekan: mengecil dikit, balik pas dilepas
     private fun View.pressFx(scale: Float = 0.96f) {
         setOnTouchListener { v, ev ->
@@ -1068,6 +1125,7 @@ class GameModeService : Service() {
 
         val cardW = if (land) minOf(dm.widthPixels - dp(48), dp(640)) else minOf(dm.widthPixels - dp(28), dp(440))
         root.addView(card, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        makeCardDraggable(card)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -1158,7 +1216,6 @@ class GameModeService : Service() {
         // tap overlay = buka lagi pop up (ganti mode musik / boost ulang); sentuhan di luar pill tetap tembus ke game
         row.isClickable = true
         row.setOnClickListener { val g = curGame ?: sessionGame; if (g != null) showPopup(g, true, false) }
-        row.pressFx(0.92f)
         val dot = View(ctx).apply { background = circle(C_GOOD) }
         row.addView(dot, LinearLayout.LayoutParams(dp(6), dp(6)))
         val f = t(); val p = t(); val tm = t()
@@ -1170,9 +1227,12 @@ class GameModeService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(10); y = dp(6)
+            val dm0 = resources.displayMetrics
+            x = prefs().getInt("gm_hud_x", dp(10)).coerceIn(0, (dm0.widthPixels - dp(60)).coerceAtLeast(0))
+            y = prefs().getInt("gm_hud_y", dp(6)).coerceIn(0, (dm0.heightPixels - dp(40)).coerceAtLeast(0))
             alpha = 0.8f // <= 0,8 sesuai aturan sentuhan overlay Android 12+
         }
+        makeHudDraggable(row, lp)
         try { wm().addView(row, lp) } catch (e: Exception) { return }
         hud = row
         hudViews = HudViews(f, p, tm)

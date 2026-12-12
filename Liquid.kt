@@ -127,7 +127,7 @@ fun Modifier.backdropSource(b: Backdrop): Modifier = this
 fun BackdropGlass(
     shape: Shape,
     modifier: Modifier = Modifier,
-    blur: Dp = 18.dp,
+    blur: Dp = 24.dp,
     solid: Color = Color(0xEE2A2D3A),
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -141,25 +141,27 @@ fun BackdropGlass(
         return
     }
     var pos by remember { mutableStateOf(Offset.Zero) }
+    val effect = rememberGraphicsLayer()   // layer khusus berisi salinan layar yang di-blur
     Box(modifier.clip(shape)) {
-        // 1) salinan isi layar di belakang, di-blur
+        // 1) salinan isi layar di belakang, di-blur (efek blur dipasang di layer-nya sendiri, bukan di isi kaca)
         Box(
             Modifier.matchParentSize()
                 .onGloballyPositioned { pos = it.positionInRoot() }
-                .graphicsLayer {
+                .drawWithContent {
                     val r = blur.toPx()
-                    renderEffect = BlurEffect(r, r, TileMode.Clamp)
-                    clip = true
-                }
-                .drawBehind {
-                    translate(b.origin.x - pos.x, b.origin.y - pos.y) { drawLayer(b.layer) }
+                    effect.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    effect.clip = true
+                    effect.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
+                        translate(b.origin.x - pos.x, b.origin.y - pos.y) { drawLayer(b.layer) }
+                    }
+                    drawLayer(effect)
                 }
         )
         // 2) kaca: gelapan tipis biar teks kebaca + kilau putih (netral, tanpa warna)
         Box(
             Modifier.matchParentSize()
-                .background(Color.Black.copy(alpha = 0.16f))
-                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))))
+                .background(Color.Black.copy(alpha = 0.10f))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f))))
         )
         // 3) pinggir kaca
         Box(

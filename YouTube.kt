@@ -998,3 +998,4 @@ private fun YtSetSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, t
             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = YtRed, checkedThumbColor = Color.White)
         )
     }
+}

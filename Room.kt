@@ -58,6 +58,7 @@ object Room {
     private const val POLL_MS = 3000L
     private const val ONLINE_MS = 40_000L
     private const val DRIFT_MS = 3500L
+    private const val WATCH_DRIFT_MS = 2000L // lagi nonton video: selisih lebih ketat biar adegan dan suara teman nyambung
 
     private val http by lazy { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -486,7 +487,7 @@ object Room {
                 if (p.playbackState == androidx.media3.common.Player.STATE_IDLE) p.prepare()
                 p.playWhenReady = playing
             }
-        } else if (playing && p.isPlaying && kotlin.math.abs(p.currentPosition - expected) > DRIFT_MS) {
+        } else if (playing && p.isPlaying && kotlin.math.abs(p.currentPosition - expected) > (if (c.current?.video == true) WATCH_DRIFT_MS else DRIFT_MS)) {
             suppress(); p.seekTo(expected) // geser kejauhan (internet lambat / buffering): samakan lagi
         }
     }

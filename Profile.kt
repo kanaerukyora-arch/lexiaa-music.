@@ -114,7 +114,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
-                    MenuItem(Icons.Outlined.Headphones, "Dengarkan Bersama", Room.info?.let { txf("Lagi di room: {n}", "n" to it.name) } ?: "Buat atau masuk room · putar lagu bareng") { onRoom() }
+                    MenuItem(Icons.Outlined.Groups, "Watch Party", Room.info?.let { txf("Lagi di room: {n}", "n" to it.name) } ?: "Dengerin musik & nonton Tube bareng teman") { onRoom() }
                 )
             }
             Spacer(Modifier.height(14.dp))

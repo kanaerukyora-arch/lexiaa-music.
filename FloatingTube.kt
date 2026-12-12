@@ -53,7 +53,12 @@ import kotlin.math.roundToInt
 
 private const val KEY_FLOAT_X = "yt_float_x"
 private const val KEY_FLOAT_Y = "yt_float_y"
-private const val KEY_FLOAT_BIG = "yt_float_big" // ukuran besar
+private const val KEY_FLOAT_BIG = "yt_float_big" // dulu: ukuran kecil/besar (cuma dibaca sekali buat pindah ke KEY_FLOAT_W)
+private const val KEY_FLOAT_W = "yt_float_w"     // lebar jendela (dp), bisa diatur bebas lewat pegangan di pojok bawah
+
+private const val FLOAT_MIN_W = 176f   // dp, paling kecil
+private const val FLOAT_DEF_W = 224f   // dp, bawaan
+private const val FLOAT_BIG_W = 320f   // dp, ukuran "besar" waktu diketuk dua kali
 
 private const val FLOAT_RED = 0xFFFF0033.toInt() // sama dengan warna aksen Lexiaa Tube
 
@@ -131,7 +136,8 @@ private class Host(private val app: Context, private val ctrl: PlayerController)
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private var big = prefs.getBoolean(KEY_FLOAT_BIG, false)
+    private var widthDp: Float = if (prefs.contains(KEY_FLOAT_W)) prefs.getFloat(KEY_FLOAT_W, FLOAT_DEF_W)
+        else if (prefs.getBoolean(KEY_FLOAT_BIG, false)) FLOAT_BIG_W else FLOAT_DEF_W
     private var posX = 0f
     private var posY = 0f
     private var anim: ValueAnimator? = null
@@ -141,7 +147,8 @@ private class Host(private val app: Context, private val ctrl: PlayerController)
     private fun px(v: Float): Int = (v * density).roundToInt()
     private fun screenW(): Int = app.resources.displayMetrics.widthPixels
     private fun screenH(): Int = app.resources.displayMetrics.heightPixels
-    private fun winW(): Int = minOf(px(if (big) 320f else 224f), screenW() - px(24f))
+    private fun minW(): Int = px(FLOAT_MIN_W)
+    private fun winW(): Int = px(widthDp).coerceIn(minW(), maxOf(minW(), screenW() - px(24f)))
     private fun winH(): Int = winW() * 9 / 16
 
     private val lp = WindowManager.LayoutParams(
@@ -168,6 +175,8 @@ private class Host(private val app: Context, private val ctrl: PlayerController)
     private val spinner = ProgressBar(app)
     private val track = View(app)
     private val fill = View(app)
+    private val gripL = ResizeGrip(app, left = true, whenResize = { dx, dy -> resizeBy(dx, dy, true) }, whenEnd = { saveGeometry() })
+    private val gripR = ResizeGrip(app, left = false, whenResize = { dx, dy -> resizeBy(dx, dy, false) }, whenEnd = { saveGeometry() })
 
     private val screenRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -262,6 +271,10 @@ private class Host(private val app: Context, private val ctrl: PlayerController)
         fill.pivotX = 0f
         fill.scaleX = 0f
         root.addView(fill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(3f), Gravity.BOTTOM))
+
+        // pegangan ubah ukuran di pojok kiri & kanan bawah (selalu kelihatan): tarik buat memperbesar / memperkecil
+        root.addView(gripL, FrameLayout.LayoutParams(px(40f), px(40f), Gravity.BOTTOM or Gravity.START))
+        root.addView(gripR, FrameLayout.LayoutParams(px(40f), px(40f), Gravity.BOTTOM or Gravity.END))
 
         initPosition()
     }
@@ -411,19 +424,54 @@ private class Host(private val app: Context, private val ctrl: PlayerController)
         prefs.edit().putInt(KEY_FLOAT_X, toX.roundToInt()).putInt(KEY_FLOAT_Y, toY.roundToInt()).apply()
     }
 
-    /** Ketuk dua kali: ganti ukuran kecil / besar. Sisi kiri / kanan tempat jendela menempel dipertahankan. */
+    /** Ketuk dua kali: lompat antara ukuran bawaan dan besar. Sisi kiri / kanan tempat jendela menempel dipertahankan. */
     private fun toggleSize() {
         val onRight = posX + lp.width / 2f >= screenW() / 2f
         val rightEdge = posX + lp.width
-        big = !big
-        prefs.edit().putBoolean(KEY_FLOAT_BIG, big).apply()
+        widthDp = if (widthDp < (FLOAT_DEF_W + FLOAT_BIG_W) / 2f) FLOAT_BIG_W else FLOAT_DEF_W
         lp.width = winW()
         lp.height = winH()
         posX = clampX(if (onRight) rightEdge - lp.width else posX)
         posY = clampY(posY)
         applyPosition()
         layoutVideo()
-        prefs.edit().putInt(KEY_FLOAT_X, posX.roundToInt()).putInt(KEY_FLOAT_Y, posY.roundToInt()).apply()
+        saveGeometry()
+    }
+
+    /**
+     * Tarik pegangan pojok bawah. Rasio 16:9 dijaga; sisi yang berlawanan dengan pegangan diam di tempat
+     * (tarik pegangan kanan = tepi kiri tetap, tarik pegangan kiri = tepi kanan tetap).
+     */
+    private fun resizeBy(dx: Float, dy: Float, fromLeft: Boolean) {
+        anim?.cancel()
+        val fromY = dy * 16f / 9f
+        val horizontal = abs(dx) >= abs(fromY)
+        val dw = when {
+            horizontal && fromLeft -> -dx
+            horizontal -> dx
+            else -> fromY // tarik ke bawah = membesar, ke atas = mengecil
+        }
+        val oldW = lp.width
+        val rightEdge = posX + oldW
+        val space = if (fromLeft) rightEdge else screenW() - posX // ruang yang masih ada ke arah tarikan
+        val hi = minOf(screenW() - px(24f).toFloat(), space).coerceAtLeast(minW().toFloat())
+        val newW = (oldW + dw).coerceIn(minW().toFloat(), hi).roundToInt()
+        if (newW == oldW) return
+        lp.width = newW
+        lp.height = newW * 9 / 16
+        widthDp = newW / density
+        posX = clampX(if (fromLeft) rightEdge - newW else posX)
+        posY = clampY(posY)
+        applyPosition()
+        layoutVideo()
+    }
+
+    private fun saveGeometry() {
+        prefs.edit()
+            .putFloat(KEY_FLOAT_W, widthDp)
+            .putInt(KEY_FLOAT_X, posX.roundToInt())
+            .putInt(KEY_FLOAT_Y, posY.roundToInt())
+            .apply()
     }
 }
 
@@ -476,6 +524,69 @@ private class DragFrame(
         }
         if (!dragging) gestures.onTouchEvent(e)
         return true
+    }
+}
+
+// ---------------------------------------------------------------------------------
+//  Pegangan ubah ukuran: tiga garis diagonal di pojok, di atas bulatan gelap tipis biar kelihatan di video terang maupun gelap
+// ---------------------------------------------------------------------------------
+
+private class ResizeGrip(
+    ctx: Context,
+    private val left: Boolean,
+    private val whenResize: (Float, Float) -> Unit,
+    private val whenEnd: () -> Unit
+) : View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private var lastX = 0f
+    private var lastY = 0f
+    private val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59000000; style = Paint.Style.FILL }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xE6FFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * d
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = 11f * d
+        val cx = if (left) 17f * d else width - 17f * d
+        val cy = height - 17f * d
+        c.drawCircle(cx, cy, r, back)
+        // tiga garis diagonal sejajar, makin ke pojok makin dekat
+        val g = 2.6f * d
+        for (k in -1..1) {
+            if (left) {
+                val x = cx - k * g
+                val y = cy + k * g
+                c.drawLine(x - g, y - g, x + g, y + g, ink)
+            } else {
+                val x = cx + k * g
+                val y = cy + k * g
+                c.drawLine(x - g, y + g, x + g, y - g, ink)
+            }
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true) // jangan dianggap geser jendela
+                lastX = e.rawX; lastY = e.rawY
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                whenResize(e.rawX - lastX, e.rawY - lastY)
+                lastX = e.rawX; lastY = e.rawY
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                whenEnd()
+                return true
+            }
+        }
+        return super.onTouchEvent(e)
     }
 }
 

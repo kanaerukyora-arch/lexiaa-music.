@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode
@@ -65,7 +68,7 @@ private val RGreen = Color(0xFF3DD68C)
 private val RCard = RoundedCornerShape(16.dp)
 
 /**
- * Dengarkan Bersama. Layar penuh di atas aplikasi.
+ * Watch Party (dulu Dengarkan Bersama): dengerin musik atau nonton Tube bareng teman. Layar penuh di atas aplikasi.
  * Menutup halaman ini TIDAK keluar dari room: musik tetap nyala. Keluar cuma lewat tombol "Keluar room".
  */
 @Composable
@@ -98,14 +101,14 @@ private fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowSc
 @Composable
 private fun NeedLogin(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        TopBar(tx("Dengarkan Bersama"), onClose)
+        TopBar("Watch Party", onClose)
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.Groups, null, tint = Color.White, modifier = Modifier.size(56.dp))
             Spacer(Modifier.height(16.dp))
             Text(tx("Masuk dulu pakai Google"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
-                tx("Dengarkan Bersama cuma buat akun yang sudah login Google. Buka Profil, lalu ketuk Masuk dengan Google."),
+                tx("Watch Party cuma buat akun yang sudah login Google. Buka Profil, lalu ketuk Masuk dengan Google."),
                 color = RMuted, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(20.dp))
@@ -125,10 +128,10 @@ private fun RoomHome(onClose: () -> Unit) {
     LaunchedEffect(Unit) { Room.refreshSaved() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(tx("Dengarkan Bersama"), onClose)
+        TopBar("Watch Party", onClose)
         LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 120.dp)) {
             item {
-                Text(tx("Putar lagu bareng teman. Yang diputar host otomatis kedengeran di semua anggota."), color = RMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                Text(tx("Dengerin musik dan nonton Tube bareng teman. Yang diputar host otomatis sama di semua anggota."), color = RMuted, fontSize = 13.sp, lineHeight = 19.sp)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BigAction(Icons.Rounded.Add, tx("Buat room"), Modifier.weight(1f)) { showCreate = true }
@@ -312,47 +315,48 @@ private fun scanQr(ctx: android.content.Context, onResult: (String, String) -> U
 @Composable
 private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) {
     val info = Room.info ?: return
-    val ctx = LocalContext.current
     var showShare by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     val canControl = Room.canControl
 
+    // 0 = Dengerin Bareng, 1 = Tube Cinema. Ikut jenis yang lagi diputar (video / lagu), tapi tetap bisa dipindah manual.
+    var mode by remember { mutableIntStateOf(if (ctrl.current?.video == true) 1 else 0) }
+    var full by remember { mutableStateOf(false) }
+    LaunchedEffect(ctrl.current?.video) { ctrl.current?.let { mode = if (it.video) 1 else 0 } }
+    LaunchedEffect(mode) { if (mode != 1) full = false }
+
     Column(Modifier.fillMaxSize()) {
-        TopBar(info.name, onClose, actions = {
-            RoundIcon(Icons.Rounded.QrCode) { showShare = true }
-            if (Room.isHost) { Spacer(Modifier.width(8.dp)); RoundIcon(Icons.Rounded.Settings) { showSettings = true } }
-            Spacer(Modifier.width(8.dp))
-            RoundIcon(Icons.AutoMirrored.Rounded.Logout) { confirmLeave = true }
-        })
-        LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp)) {
-            item {
-                Text(
-                    (if (Room.isHost) tx("Lu host room ini") else txf("Host: {n}", "n" to info.hostName.ifBlank { "-" })) +
-                        " · " + txf("{n} anggota", "n" to maxOf(Room.members.size, 1)),
-                    color = RMuted, fontSize = 13.sp
-                )
-                Spacer(Modifier.height(14.dp))
-                NowCard(ctrl, canControl)
-                Spacer(Modifier.height(18.dp))
-            }
-            if (canControl) {
-                item { PickSection(ctrl, store) }
-            } else {
+        if (!(mode == 1 && full)) {
+            TopBar(info.name, onClose, actions = {
+                RoundIcon(Icons.Rounded.QrCode) { showShare = true }
+                if (Room.isHost) { Spacer(Modifier.width(8.dp)); RoundIcon(Icons.Rounded.Settings) { showSettings = true } }
+                Spacer(Modifier.width(8.dp))
+                RoundIcon(Icons.AutoMirrored.Rounded.Logout) { confirmLeave = true }
+            })
+            ModeSwitch(mode) { mode = it }
+        }
+        if (mode == 1) {
+            CinemaPage(ctrl, info, canControl, full, { full = it }) { memberItems(info) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 140.dp)) {
                 item {
                     Text(
-                        tx("Host belum mengizinkan anggota mengubah lagu. Lu tinggal dengerin aja."),
-                        color = RMuted, fontSize = 13.sp, lineHeight = 19.sp,
-                        modifier = Modifier.fillMaxWidth().surfaceCard(RCard).padding(16.dp)
+                        (if (Room.isHost) tx("Lu host room ini") else txf("Host: {n}", "n" to info.hostName.ifBlank { "-" })) +
+                            " · " + txf("{n} anggota", "n" to maxOf(Room.members.size, 1)),
+                        color = RMuted, fontSize = 13.sp
                     )
+                    Spacer(Modifier.height(14.dp))
+                    NowCard(ctrl, canControl)
+                    Spacer(Modifier.height(18.dp))
                 }
+                if (canControl) {
+                    item { PickSection(ctrl, store) }
+                } else {
+                    item { NoPickNotice() }
+                }
+                memberItems(info)
             }
-            item {
-                Spacer(Modifier.height(26.dp))
-                Text(tx("Anggota"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-            }
-            items(Room.members, key = { it.uid }) { m -> MemberRow(m, m.uid == info.host) }
         }
     }
 
@@ -361,14 +365,59 @@ private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) 
     if (confirmLeave) {
         ConfirmDialog(
             tx("Keluar room?"),
-            if (Room.isHost) tx("Lu host: kalau keluar, semua anggota ikut keluar dan lagunya berhenti. Room-nya tetap ada dan bisa dimasuki lagi kapan aja.")
-            else tx("Lagu di HP lu bakal berhenti. Anggota lain tetap lanjut dengerin. Lu bisa masuk lagi dari Room saya."),
+            if (Room.isHost) tx("Lu host: kalau keluar, semua anggota ikut keluar dan putarannya berhenti. Room-nya tetap ada dan bisa dimasuki lagi kapan aja.")
+            else tx("Putaran di HP lu bakal berhenti. Anggota lain tetap lanjut. Lu bisa masuk lagi dari Room saya."),
             tx("Keluar"),
             { confirmLeave = false; Room.leave() },
             { confirmLeave = false }
         )
     }
 }
+
+/** Pilihan di dalam room: dengerin musik bareng, atau nonton Tube bareng */
+@Composable
+private fun ModeSwitch(mode: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Icons.Rounded.Headphones to tx("Dengerin Bareng"), Icons.Rounded.Theaters to "Tube Cinema").forEachIndexed { i, (icon, label) ->
+            val on = mode == i
+            Row(
+                Modifier.pressable(0.95f) { onPick(i) }.clip(CircleShape)
+                    .background(if (on) Color.White else Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, tint = if (on) Color(0xFF0B0E17) else Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(label, color = if (on) Color(0xFF0B0E17) else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoPickNotice() {
+    Text(
+        tx("Host belum mengizinkan anggota memilih lagu atau video. Lu tinggal menikmati aja."),
+        color = RMuted, fontSize = 13.sp, lineHeight = 19.sp,
+        modifier = Modifier.fillMaxWidth().surfaceCard(RCard).padding(16.dp)
+    )
+}
+
+private fun LazyListScope.memberItems(info: RoomInfo) {
+    item {
+        Spacer(Modifier.height(26.dp))
+        Text(tx("Anggota"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+    }
+    items(Room.members, key = { it.uid }) { m -> MemberRow(m, m.uid == info.host) }
+}
+
+// pintu masuk buat WatchParty.kt (komponen di file ini sengaja private, jadi dibuka lewat nama lain)
+@Composable
+internal fun RoomInput(value: String, onChange: (String) -> Unit, placeholder: String) = RoomField(value, onChange, placeholder)
+
+@Composable
+internal fun RoomNoPickNotice() = NoPickNotice()
 
 @Composable
 private fun NowCard(ctrl: PlayerController, canControl: Boolean) {
@@ -431,7 +480,8 @@ private fun PickSection(ctrl: PlayerController, store: Store) {
         val t = tab
         scope.launch {
             val r = withContext(Dispatchers.IO) {
-                runCatching { if (t == 0) Yt.search(q) else YtTube.search(q).first.map { it.toSong() } }
+                // sumber YouTube di mode dengerin = suaranya saja (video = false); nonton videonya lewat Tube Cinema
+                runCatching { if (t == 0) Yt.search(q) else YtTube.search(q).first.map { it.toSong().copy(video = false) } }
             }
             results = r.getOrDefault(emptyList()); failed = r.isFailure; loading = false
         }
@@ -552,8 +602,8 @@ private fun ShareDialog(name: String, pw: String, onDismiss: () -> Unit) {
         GlassActions {
             GlassGhost(tx("Tutup"), onDismiss)
             GlassPrimary(tx("Bagikan")) {
-                val text = tx("Yuk dengerin musik bareng di Lexiaa Music!") + "\n" + tx("Nama room") + ": " + name + "\n" + tx("Sandi") + ": " + pw +
-                    "\n\n" + tx("Buka Lexiaa Music > Profil > Dengarkan Bersama > Masuk room.")
+                val text = tx("Yuk nonton dan dengerin bareng di Lexiaa Music!") + "\n" + tx("Nama room") + ": " + name + "\n" + tx("Sandi") + ": " + pw +
+                    "\n\n" + tx("Buka Lexiaa Music > Profil > Watch Party > Masuk room.")
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
                 ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -569,8 +619,8 @@ private fun SettingsDialog(info: RoomInfo, onDismiss: () -> Unit, onDelete: () -
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(tx("Anggota boleh ganti lagu"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(tx("Kalau mati, cuma host yang bisa muter, jeda, dan ganti lagu."), color = RMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                Text(tx("Anggota boleh pilih lagu & video"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(tx("Kalau mati, cuma host yang bisa muter, jeda, geser, dan pilih lagu / video."), color = RMuted, fontSize = 12.sp, lineHeight = 17.sp)
             }
             Spacer(Modifier.width(12.dp))
             LexSwitch(info.allowControl) { Room.setAllowControl(it) }

@@ -941,7 +941,7 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
             YtSectionTitle(tx("Mini-player melayang"))
             YtSetRow(PipIcon, tx("Izin tampil di atas app lain"), if (overlayOk) tx("Aktif") else tx("Belum aktif")) { FloatingTube.askPermission(ctx) }
             Text(
-                tx("Tekan tombol PiP di samping layar penuh buat munculin jendela video kecil. Geser buat pindah, ketuk dua kali buat ganti ukuran. Keluar app tanpa tombol itu = cuma suaranya yang lanjut."),
+                tx("Tekan tombol PiP di samping layar penuh buat munculin jendela video kecil. Geser buat pindah, tarik pegangan di pojok bawah buat atur ukuran (ketuk dua kali = kecil/besar). Keluar app tanpa tombol itu = cuma suaranya yang lanjut."),
                 color = YtMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 

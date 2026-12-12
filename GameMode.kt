@@ -1194,10 +1194,13 @@ class GameModeService : Service() {
                 }
                 modeIds.clear(); songs.forEach { modeIds.add(it.id) }
                 prefs().edit().putBoolean(GameMode.KEY_MIX, true).apply()
+                p.repeatMode = Player.REPEAT_MODE_OFF
                 p.setMediaItems(songs.map { it.toItem() }, 0, 0L)
                 p.shuffleModeEnabled = false
-                p.repeatMode = Player.REPEAT_MODE_ALL
-                prefs().edit().putBoolean(GameMode.KEY_REPEAT, true).apply()
+                // Repeat SELALU mati di Mode Game (Kompe/Sad/Cool): lagu jalan satu-satu dari daftar, nggak muter lagu yang sama.
+                // Kalau daftar hampir habis, antrean diisi otomatis lagi oleh Smart Queue (maybeRefill di PlayerController).
+                p.repeatMode = Player.REPEAT_MODE_OFF
+                prefs().edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
                 p.prepare()
                 p.play()
                 startedByMode = true

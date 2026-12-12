@@ -95,6 +95,19 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
     }
 }
 
+/** Tulisan "Lexiaa Music" + logo Lexiaa di awalnya, dipasang di atas layar pemutar */
+@Composable
+private fun BrandTag(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painterResource(R.drawable.lexiaa_symbol), null,
+            Modifier.height(18.dp).aspectRatio(810f / 646f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("Lexiaa Music", color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+    }
+}
+
 /** Warna dominan cover (digelapkan) buat latar pemutar. Fallback ke warna bawaan lagu. */
 @Composable
 private fun rememberCoverTint(song: Song): Color {
@@ -186,8 +199,10 @@ fun NowPlaying(ctrl: PlayerController, store: Store, onArtist: (String) -> Unit 
         }
 
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            if (full) BrandTag(Modifier.padding(start = 24.dp, top = 14.dp, bottom = 4.dp))
             if (!full) Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
+                    BrandTag(Modifier.padding(bottom = 6.dp))
                     Text(tx("Sedang diputar"), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
                     Text(
                         if (showQueue) tx("Antrean") else if (showLyrics) tx("Lirik") else song.artist,

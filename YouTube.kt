@@ -588,8 +588,8 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
         val owner = ctx.ytActivity() as? LifecycleOwner
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) {
-                // keluar app: kalau jendela melayang tampil, gambar tetap jalan; kalau nggak, gambar dimatikan (suara lanjut)
-                if (!FloatingTube.onAppStop(ctx, ctrl)) ctrl.setVideoEnabled(false)
+                // keluar app: kalau jendela melayang (tombol PiP) tampil, gambar tetap jalan; kalau nggak, gambar dimatikan dan suara saja yang lanjut
+                if (!FloatingTube.onAppStop(ctx)) ctrl.setVideoEnabled(false)
             }
             if (e == Lifecycle.Event.ON_START) {
                 val wasFloating = FloatingTube.onAppStart()
@@ -924,7 +924,6 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
     var histOn by remember { mutableStateOf(YtTube.historyOn(ctx)) }
     var qOn by remember { mutableStateOf(YtTube.queriesOn(ctx)) }
     var qualityPick by remember { mutableStateOf(false) }
-    var floatOn by remember { mutableStateOf(FloatingTube.enabled(ctx)) }
     var overlayOk by remember { mutableStateOf(FloatingTube.canDraw(ctx)) }
     LaunchedEffect(Unit) { while (true) { overlayOk = FloatingTube.canDraw(ctx); delay(1000) } } // ikut berubah setelah balik dari halaman izin
     var confirm by remember { mutableStateOf("") } // "hist" | "query" | "liked"
@@ -940,10 +939,9 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
             YtSetRow(Icons.Rounded.HighQuality, tx("Kualitas video"), "${ctrl.videoH}p") { qualityPick = true }
 
             YtSectionTitle(tx("Mini-player melayang"))
-            YtSetSwitch(PipIcon, tx("Muncul otomatis saat keluar app"), floatOn) { floatOn = it; FloatingTube.setEnabled(ctx, it) }
-            YtSetRow(Icons.Rounded.Lock, tx("Izin tampil di atas app lain"), if (overlayOk) tx("Aktif") else tx("Belum aktif")) { FloatingTube.askPermission(ctx) }
+            YtSetRow(PipIcon, tx("Izin tampil di atas app lain"), if (overlayOk) tx("Aktif") else tx("Belum aktif")) { FloatingTube.askPermission(ctx) }
             Text(
-                tx("Video tetap kelihatan di jendela kecil saat lu buka app lain. Geser buat pindah, ketuk dua kali buat ganti ukuran."),
+                tx("Tekan tombol PiP di samping layar penuh buat munculin jendela video kecil. Geser buat pindah, ketuk dua kali buat ganti ukuran. Keluar app tanpa tombol itu = cuma suaranya yang lanjut."),
                 color = YtMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 

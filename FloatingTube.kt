@@ -51,7 +51,6 @@ import kotlin.math.roundToInt
 //  Jendela ini murni View biasa (bukan Compose), jadi nggak butuh Activity dan ringan.
 // =====================================================================================
 
-private const val KEY_FLOAT_ON = "yt_float_on"   // muncul otomatis saat keluar app
 private const val KEY_FLOAT_X = "yt_float_x"
 private const val KEY_FLOAT_Y = "yt_float_y"
 private const val KEY_FLOAT_BIG = "yt_float_big" // ukuran besar
@@ -81,12 +80,6 @@ object FloatingTube {
     /** true selama jendela melayang lagi tampil */
     val showing: Boolean get() = host != null
 
-    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    /** Saklar "muncul otomatis saat keluar app" (bawaan: nyala) */
-    fun enabled(c: Context): Boolean = prefs(c).getBoolean(KEY_FLOAT_ON, true)
-    fun setEnabled(c: Context, on: Boolean) { prefs(c).edit().putBoolean(KEY_FLOAT_ON, on).apply() }
-
     fun canDraw(c: Context): Boolean = Settings.canDrawOverlays(c)
 
     /** Buka halaman izin "Tampil di atas app lain" untuk Lexiaa */
@@ -113,13 +106,11 @@ object FloatingTube {
 
     /**
      * Dipanggil saat app ke latar. Return true kalau jendela melayang sedang tampil (jadi gambar video jangan dimatikan).
-     * Layar mati = nggak ada jendela, gambar dimatikan seperti biasa (suara tetap jalan).
+     * Jendela cuma muncul kalau user menekan tombol PiP; keluar app tanpa itu = suara saja yang lanjut di latar.
      */
-    fun onAppStop(c: Context, ctrl: PlayerController): Boolean {
+    fun onAppStop(c: Context): Boolean {
         val screenOn = c.getSystemService(PowerManager::class.java)?.isInteractive != false
-        if (!screenOn || ctrl.current?.video != true) return false
-        if (host != null) return true
-        return ctrl.isPlaying && enabled(c) && show(c, ctrl)
+        return screenOn && host != null
     }
 
     /** Dipanggil saat app balik ke depan. Return true kalau tadi jendela melayang sedang tampil (sekarang sudah ditutup). */

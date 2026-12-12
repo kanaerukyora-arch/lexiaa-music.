@@ -18,6 +18,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -130,6 +132,9 @@ class YtPager internal constructor(private val ex: SearchExtractor?, private var
 object YtTube {
     private const val KEY_HIST = "yt_watch_hist"
     private const val KEY_QUERIES = "yt_search_hist"
+    private const val KEY_LIKED = "yt_liked"
+    private const val KEY_HIST_ON = "yt_hist_on"
+    private const val KEY_Q_ON = "yt_q_on"
 
     private fun idOf(url: String): String? =
         runCatching { ServiceList.YouTube.streamLHFactory.getId(url) }.getOrNull()
@@ -208,6 +213,7 @@ object YtTube {
     }.getOrDefault(emptyList())
 
     fun addHistory(ctx: Context, s: Song) {
+        if (!historyOn(ctx)) return
         val list = (listOf(YtVid(s.id, s.title, s.artist, s.artUrl, s.durationSec)) + history(ctx).filter { it.id != s.id }).take(50)
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("id", it.id).put("t", it.title).put("c", it.channel).put("u", it.thumb ?: "").put("d", it.durationSec)) }
@@ -220,6 +226,7 @@ object YtTube {
     }.getOrDefault(emptyList())
 
     fun addQuery(ctx: Context, q: String) {
+        if (!queriesOn(ctx)) return
         val list = (listOf(q) + queries(ctx).filter { !it.equals(q, true) }).take(15)
         prefs(ctx).edit().putString(KEY_QUERIES, JSONArray(list).toString()).apply()
     }
@@ -227,6 +234,44 @@ object YtTube {
     fun removeQuery(ctx: Context, q: String) {
         prefs(ctx).edit().putString(KEY_QUERIES, JSONArray(queries(ctx).filter { it != q }).toString()).apply()
     }
+
+    // ---- koleksi (video yang disukai), pengaturan riwayat ----
+
+    private fun readVids(ctx: Context, key: String): List<YtVid> = runCatching {
+        val a = JSONArray(prefs(ctx).getString(key, "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            YtVid(it.getString("id"), it.optString("t"), it.optString("c"), it.optString("u").ifBlank { null }, it.optInt("d"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun writeVids(ctx: Context, key: String, list: List<YtVid>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("t", it.title).put("c", it.channel).put("u", it.thumb ?: "").put("d", it.durationSec)) }
+        prefs(ctx).edit().putString(key, a.toString()).apply()
+    }
+
+    fun liked(ctx: Context): List<YtVid> = readVids(ctx, KEY_LIKED)
+    fun isLiked(ctx: Context, id: String): Boolean = liked(ctx).any { it.id == id }
+
+    /** @return true kalau sekarang jadi disukai, false kalau suka dibatalkan */
+    fun toggleLike(ctx: Context, s: Song): Boolean {
+        val cur = liked(ctx)
+        return if (cur.any { it.id == s.id }) {
+            writeVids(ctx, KEY_LIKED, cur.filter { it.id != s.id }); false
+        } else {
+            writeVids(ctx, KEY_LIKED, listOf(YtVid(s.id, s.title, s.artist, s.artUrl, s.durationSec)) + cur); true
+        }
+    }
+
+    fun removeLike(ctx: Context, id: String) = writeVids(ctx, KEY_LIKED, liked(ctx).filter { it.id != id })
+    fun clearLiked(ctx: Context) = prefs(ctx).edit().remove(KEY_LIKED).apply()
+    fun removeHistory(ctx: Context, id: String) = writeVids(ctx, KEY_HIST, history(ctx).filter { it.id != id })
+    fun clearHistory(ctx: Context) = prefs(ctx).edit().remove(KEY_HIST).apply()
+    fun clearQueries(ctx: Context) = prefs(ctx).edit().remove(KEY_QUERIES).apply()
+    fun historyOn(ctx: Context) = prefs(ctx).getBoolean(KEY_HIST_ON, true)
+    fun setHistoryOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_HIST_ON, on).apply()
+    fun queriesOn(ctx: Context) = prefs(ctx).getBoolean(KEY_Q_ON, true)
+    fun setQueriesOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_Q_ON, on).apply()
 }
 
 // =====================================================================================
@@ -235,6 +280,7 @@ object YtTube {
 
 class YtNav {
     var open by mutableStateOf(false)
+    var tab by mutableIntStateOf(0)         // 0 Beranda, 1 Cari, 2 Koleksi, 3 Riwayat, 4 Pengaturan
     var watching by mutableStateOf(false)   // halaman nonton terbuka
     var full by mutableStateOf(false)       // layar penuh (landscape)
     var q by mutableStateOf("")             // teks di kolom cari
@@ -243,13 +289,14 @@ class YtNav {
     var chip by mutableIntStateOf(0)
     var blurTick by mutableIntStateOf(0)
 
-    /** Tombol back HP: layar penuh -> halaman nonton -> kolom cari -> hasil cari -> tutup menu YouTube */
+    /** Tombol back HP: layar penuh -> halaman nonton -> kolom cari -> hasil cari -> balik ke Beranda -> tutup menu YouTube */
     fun back() {
         when {
             full -> full = false
             watching -> watching = false
-            focused -> { blurTick++; if (submitted == null) q = "" }
-            submitted != null -> { submitted = null; q = "" }
+            tab == 1 && focused -> { blurTick++; if (submitted == null) q = "" }
+            tab == 1 && submitted != null -> { submitted = null; q = "" }
+            tab != 0 -> tab = 0
             else -> open = false
         }
     }
@@ -281,12 +328,27 @@ fun YtLogo(width: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/** Menu YouTube: layar penuh di atas aplikasi. Isinya halaman cari/rekomendasi + halaman nonton. */
+/** Menu YouTube: layar penuh di atas aplikasi. Isinya 5 tab (Beranda, Cari, Koleksi, Riwayat, Pengaturan) + halaman nonton. */
 @Composable
 fun YtApp(ctrl: PlayerController, nav: YtNav) {
     // clickable kosong: sentuhan di area kosong nggak tembus ke layar Lexiaa di belakangnya
-    Box(Modifier.fillMaxSize().background(Bg).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
-        YtBrowse(ctrl, nav)
+    val blockTouch = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+    Box(Modifier.fillMaxSize().background(Bg).then(blockTouch)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                YtBrowse(ctrl, nav, search = false) // Beranda tetap hidup di belakang, jadi feed nggak dimuat ulang tiap pindah tab
+                if (nav.tab != 0) Box(Modifier.fillMaxSize().background(Bg).then(blockTouch)) {
+                    when (nav.tab) {
+                        1 -> YtBrowse(ctrl, nav, search = true)
+                        2 -> YtCollection(ctrl, nav)
+                        3 -> YtHistory(ctrl, nav)
+                        else -> YtSettings(ctrl, nav)
+                    }
+                }
+            }
+            YtMiniBar(ctrl, nav)
+            YtTabBar(nav)
+        }
         AnimatedVisibility(
             nav.watching,
             enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
@@ -296,7 +358,7 @@ fun YtApp(ctrl: PlayerController, nav: YtNav) {
 }
 
 @Composable
-private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
+private fun YtBrowse(ctrl: PlayerController, nav: YtNav, search: Boolean) {
     val ctx = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -309,7 +371,7 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
     var sugg by remember { mutableStateOf<List<String>>(emptyList()) }
     var recentQ by remember { mutableStateOf(YtTube.queries(ctx)) }
     val list = rememberLazyListState()
-    val typing = nav.focused
+    val typing = search && nav.focused
 
     LaunchedEffect(nav.blurTick) { if (nav.blurTick > 0) focusManager.clearFocus() }
 
@@ -322,10 +384,11 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
     }
 
     // isi halaman: hasil cari, atau rekomendasi sesuai chip yang dipilih
-    LaunchedEffect(nav.submitted, nav.chip, reload) {
+    LaunchedEffect(if (search) nav.submitted else null, nav.chip, reload) {
         busy = true; err = null; vids = emptyList(); pager = null
         try {
-            val sub = nav.submitted
+            val sub = if (search) nav.submitted else null
+            if (search && sub == null) return@LaunchedEffect // tab Cari: belum ada kata kunci, nggak ada yang dimuat
             val (v, p) = withContext(Dispatchers.IO) {
                 when {
                     sub != null -> YtTube.search(sub)
@@ -367,18 +430,10 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        // header
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).pressable(0.85f) { nav.open = false }, contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White)
-            }
-            YtLogo(30.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Lexiaa Tube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-        }
+        YtHeader(nav)
         // kolom cari khusus YouTube
         val barShape = RoundedCornerShape(28.dp)
-        TextField(
+        if (search) TextField(
             value = nav.q, onValueChange = { nav.q = it },
             placeholder = { Text(tx("Cari di Lexiaa Tube…"), color = YtMuted) },
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = YtMuted) },
@@ -423,7 +478,7 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
         }
 
         // chip kategori (rekomendasi)
-        if (nav.submitted == null) {
+        if (!search) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                 itemsIndexed(Chips) { i, c ->
                     val on = i == nav.chip
@@ -450,24 +505,7 @@ private fun YtBrowse(ctrl: PlayerController, nav: YtNav) {
                         modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(20.dp)).background(ChipOff).pressable(0.9f) { reload++ }.padding(horizontal = 18.dp, vertical = 8.dp))
                 }
             }
-            // mini bar: video yang lagi diputar (suara tetap jalan saat halaman nonton ditutup)
-            val cur = ctrl.current?.takeIf { it.video }
-            if (cur != null) {
-                Row(
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).fillMaxWidth().height(64.dp)
-                        .barPanel(RoundedCornerShape(16.dp), Color(0xF01A1F2E)).pressable(0.985f) { nav.watching = true }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AsyncImage(cur.artUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.width(84.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black))
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(cur.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(cur.artist, color = YtMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(if (ctrl.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White,
-                        modifier = Modifier.size(40.dp).pressable(0.8f) { ctrl.toggle() }.padding(6.dp))
-                }
-            }
+            if (search && nav.submitted == null && !busy) YtEmpty(Icons.Rounded.Search, tx("Cari video di Lexiaa Tube"))
         }
     }
 }
@@ -529,6 +567,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val cur = ctrl.current?.takeIf { it.video }
+    var liked by remember(cur?.id) { mutableStateOf(cur?.let { YtTube.isLiked(ctx, it.id) } ?: false) }
     var details by remember { mutableStateOf<YtDetails?>(null) }
     var loadErr by remember { mutableStateOf(false) }
     var descOpen by remember { mutableStateOf(false) }
@@ -636,12 +675,18 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                             if (d.avatar != null) AsyncImage(d.avatar, null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(CircleShape).background(Tile))
                             Text(d.channel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-                            if (d.likes >= 0) Row(
-                                Modifier.clip(RoundedCornerShape(18.dp)).background(ChipOff).padding(horizontal = 12.dp, vertical = 7.dp),
+                            // tombol suka: simpan / buang video dari Koleksi
+                            Row(
+                                Modifier.clip(RoundedCornerShape(18.dp)).background(ChipOff)
+                                    .pressable(0.92f) { if (cur != null) liked = YtTube.toggleLike(ctx, cur) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.ThumbUp, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Text(countText(d.likes), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                                Icon(Icons.Rounded.ThumbUp, null, tint = if (liked) YtRed else Color.White, modifier = Modifier.size(18.dp))
+                                Text(
+                                    if (d.likes >= 0) countText(d.likes + if (liked) 1 else 0) else tx(if (liked) "Disukai" else "Suka"),
+                                    color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp)
+                                )
                             }
                         }
                         if (d.desc.isNotBlank()) {
@@ -680,5 +725,241 @@ private fun RelatedRow(v: YtVid, onClick: () -> Unit) {
             Text(v.channel, color = YtMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (v.views >= 0) Text("${countText(v.views)} ${tx("x ditonton")}", color = YtMuted, fontSize = 12.sp, maxLines = 1)
         }
+    }
+}
+
+
+// =====================================================================================
+//  BAR BAWAH + TAB: Beranda, Cari, Koleksi, Riwayat, Pengaturan
+// =====================================================================================
+
+/** Header Lexiaa Tube (tombol kembali + logo + nama), dipakai semua tab */
+@Composable
+private fun YtHeader(nav: YtNav) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).pressable(0.85f) { nav.open = false }, contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White)
+        }
+        YtLogo(30.dp)
+        Spacer(Modifier.width(8.dp))
+        Text("Lexiaa Tube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+    }
+}
+
+private val YtTabs = listOf(
+    Triple("Beranda", Icons.Rounded.Home, 0),
+    Triple("Cari", Icons.Rounded.Search, 1),
+    Triple("Koleksi", Icons.Rounded.VideoLibrary, 2),
+    Triple("Riwayat", Icons.Rounded.History, 3),
+    Triple("Pengaturan", Icons.Rounded.Settings, 4)
+)
+
+@Composable
+private fun YtTabBar(nav: YtNav) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF0E1322))) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(60.dp)) {
+            YtTabs.forEach { (label, icon, i) ->
+                val on = nav.tab == i
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().pressable(0.9f) { nav.tab = i },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier.width(34.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (on) YtRed else Color.Transparent)
+                    )
+                    Icon(icon, null, tint = if (on) Color.White else YtMuted, modifier = Modifier.padding(top = 5.dp).size(24.dp))
+                    Text(tx(label), color = if (on) Color.White else YtMuted, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Mini bar video yang lagi diputar (suara tetap jalan saat halaman nonton ditutup), duduk di atas bar tab */
+@Composable
+private fun YtMiniBar(ctrl: PlayerController, nav: YtNav) {
+    val cur = ctrl.current?.takeIf { it.video } ?: return
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(64.dp)
+            .barPanel(RoundedCornerShape(16.dp), Color(0xF01A1F2E)).pressable(0.985f) { nav.watching = true }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(cur.artUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.width(84.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black))
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(cur.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(cur.artist, color = YtMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(if (ctrl.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White,
+            modifier = Modifier.size(40.dp).pressable(0.8f) { ctrl.toggle() }.padding(6.dp))
+    }
+}
+
+@Composable
+private fun YtEmpty(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 90.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = YtMuted.copy(alpha = 0.6f), modifier = Modifier.size(56.dp))
+        Text(text, color = YtMuted, fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+/** Baris video ringkas + tombol aksi di kanan (hapus) */
+@Composable
+private fun YtMiniRow(v: YtVid, actionIcon: androidx.compose.ui.graphics.vector.ImageVector, onAction: () -> Unit, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().pressable(0.98f) { onClick() }.padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Tile)) {
+            AsyncImage(v.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (v.durationSec > 0) DurationBadge(v.durationSec, Modifier.align(Alignment.BottomEnd).padding(5.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(v.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+            Text(v.channel, color = YtMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+        Box(Modifier.size(44.dp).pressable(0.8f) { onAction() }, contentAlignment = Alignment.Center) {
+            Icon(actionIcon, null, tint = YtMuted, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
+private fun YtSectionTitle(text: String, trailing: String? = null, onTrailing: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (trailing != null) Text(trailing, color = YtRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.pressable(0.9f) { onTrailing() }.padding(6.dp))
+    }
+}
+
+/** Tab Koleksi: video yang disukai (tombol suka di halaman nonton) */
+@Composable
+private fun YtCollection(ctrl: PlayerController, nav: YtNav) {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf(YtTube.liked(ctx)) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        YtHeader(nav)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { YtSectionTitle(tx("Video yang disukai"), if (items.isNotEmpty()) "${items.size} video" else null) }
+            if (items.isEmpty()) item { YtEmpty(Icons.Rounded.ThumbUp, tx("Belum ada video yang disukai.\nTekan tombol Suka di halaman nonton buat nyimpen video ke sini.")) }
+            items(items, key = { it.id }) { v ->
+                YtMiniRow(v, Icons.Rounded.Close, { YtTube.removeLike(ctx, v.id); items = YtTube.liked(ctx) }) {
+                    ctrl.playVideo(v.toSong()); nav.watching = true
+                }
+            }
+        }
+    }
+}
+
+/** Tab Riwayat: video yang pernah ditonton (maks 50) + riwayat pencarian */
+@Composable
+private fun YtHistory(ctrl: PlayerController, nav: YtNav) {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf(YtTube.history(ctx)) }
+    var qs by remember { mutableStateOf(YtTube.queries(ctx)) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        YtHeader(nav)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (qs.isNotEmpty()) {
+                item { YtSectionTitle(tx("Pencarian terakhir")) }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                        items(qs) { q ->
+                            Row(
+                                Modifier.clip(RoundedCornerShape(10.dp)).background(ChipOff).pressable(0.92f) { nav.q = q; nav.submitted = q; nav.tab = 1 }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.History, null, tint = YtMuted, modifier = Modifier.size(16.dp))
+                                Text(q, color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            item { YtSectionTitle(tx("Terakhir ditonton"), if (items.isNotEmpty()) tx("Hapus semua") else null) { confirmClear = true } }
+            if (items.isEmpty()) item { YtEmpty(Icons.Rounded.History, tx("Belum ada video yang ditonton.")) }
+            items(items, key = { it.id }) { v ->
+                YtMiniRow(v, Icons.Rounded.Close, { YtTube.removeHistory(ctx, v.id); items = YtTube.history(ctx) }) {
+                    ctrl.playVideo(v.toSong()); nav.watching = true
+                }
+            }
+        }
+    }
+    if (confirmClear) ConfirmDialog(
+        tx("Hapus riwayat tonton?"), tx("Semua video di riwayat tonton Lexiaa Tube akan dihapus."), tx("Hapus"),
+        { YtTube.clearHistory(ctx); items = emptyList(); confirmClear = false }, { confirmClear = false }
+    )
+}
+
+/** Tab Pengaturan Lexiaa Tube */
+@Composable
+private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
+    val ctx = LocalContext.current
+    var histOn by remember { mutableStateOf(YtTube.historyOn(ctx)) }
+    var qOn by remember { mutableStateOf(YtTube.queriesOn(ctx)) }
+    var qualityPick by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf("") } // "hist" | "query" | "liked"
+    var tick by remember { mutableIntStateOf(0) }   // paksa hitung ulang jumlah setelah hapus
+    val histN = remember(tick) { YtTube.history(ctx).size }
+    val qN = remember(tick) { YtTube.queries(ctx).size }
+    val likedN = remember(tick) { YtTube.liked(ctx).size }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        YtHeader(nav)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            YtSectionTitle(tx("Pemutaran"))
+            YtSetRow(Icons.Rounded.HighQuality, tx("Kualitas video"), "${ctrl.videoH}p") { qualityPick = true }
+
+            YtSectionTitle(tx("Privasi & riwayat"))
+            YtSetSwitch(Icons.Rounded.History, tx("Simpan riwayat tonton"), histOn) { histOn = it; YtTube.setHistoryOn(ctx, it) }
+            YtSetSwitch(Icons.Rounded.Search, tx("Simpan riwayat pencarian"), qOn) { qOn = it; YtTube.setQueriesOn(ctx, it) }
+            YtSetRow(Icons.Rounded.DeleteSweep, tx("Hapus riwayat tonton"), "$histN video") { if (histN > 0) confirm = "hist" }
+            YtSetRow(Icons.Rounded.DeleteSweep, tx("Hapus riwayat pencarian"), "$qN") { if (qN > 0) confirm = "query" }
+
+            YtSectionTitle(tx("Koleksi"))
+            YtSetRow(Icons.Rounded.ThumbUp, tx("Kosongkan video yang disukai"), "$likedN video") { if (likedN > 0) confirm = "liked" }
+
+            YtSectionTitle(tx("Tentang"))
+            Text(
+                tx("Lexiaa Tube memutar video lewat pemutar Lexiaa, jadi suara tetap jalan di latar / layar mati. Riwayat dan koleksi disimpan di HP ini."),
+                color = YtMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
+    }
+    if (qualityPick) PickDialog(
+        tx("Kualitas video"), VideoHeights.map { "${it}p" to "" }, VideoHeights.indexOf(ctrl.videoH), { qualityPick = false }
+    ) { ctrl.changeVideoQuality(VideoHeights[it]); qualityPick = false }
+    if (confirm.isNotEmpty()) {
+        val (t, m) = when (confirm) {
+            "hist" -> tx("Hapus riwayat tonton?") to tx("Semua video di riwayat tonton akan dihapus.")
+            "query" -> tx("Hapus riwayat pencarian?") to tx("Semua kata kunci yang pernah dicari akan dihapus.")
+            else -> tx("Kosongkan video yang disukai?") to tx("Semua video di Koleksi akan dihapus.")
+        }
+        ConfirmDialog(t, m, tx("Hapus"), {
+            when (confirm) { "hist" -> YtTube.clearHistory(ctx); "query" -> YtTube.clearQueries(ctx); else -> YtTube.clearLiked(ctx) }
+            tick++; confirm = ""
+        }, { confirm = "" })
+    }
+}
+
+@Composable
+private fun YtSetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().pressable(0.98f) { onClick() }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 14.dp))
+        Text(value, color = YtMuted, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun YtSetSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().pressable(0.98f) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 14.dp))
+        androidx.compose.material3.Switch(
+            checked, null,
+            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = YtRed, checkedThumbColor = Color.White)
+        )
     }
 }

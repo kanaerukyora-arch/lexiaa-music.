@@ -573,14 +573,30 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
     var descOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var ctrlShown by remember { mutableStateOf(true) }
+    var pipAsk by remember { mutableStateOf(false) }          // dialog minta izin "Tampil di atas app lain"
+    val pvRef = remember { arrayOfNulls<PlayerView>(1) }       // PlayerView halaman ini (dipasang ulang setelah jendela melayang ditutup)
+
+    // tombol mini-player: jendela video melayang + app turun ke latar
+    fun goPip() {
+        if (!FloatingTube.canDraw(ctx)) { pipAsk = true; return }
+        if (FloatingTube.show(ctx, ctrl)) ctx.ytActivity()?.moveTaskToBack(true)
+    }
 
     // gambar video nyala selama halaman ini kelihatan; app ke latar / layar mati -> gambar dimatikan, suara lanjut
     LaunchedEffect(ctrl.player) { ctrl.setVideoEnabled(true) }
     DisposableEffect(Unit) {
         val owner = ctx.ytActivity() as? LifecycleOwner
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) ctrl.setVideoEnabled(false)
-            if (e == Lifecycle.Event.ON_START) ctrl.setVideoEnabled(true)
+            if (e == Lifecycle.Event.ON_STOP) {
+                // keluar app: kalau jendela melayang tampil, gambar tetap jalan; kalau nggak, gambar dimatikan (suara lanjut)
+                if (!FloatingTube.onAppStop(ctx, ctrl)) ctrl.setVideoEnabled(false)
+            }
+            if (e == Lifecycle.Event.ON_START) {
+                val wasFloating = FloatingTube.onAppStart()
+                ctrl.setVideoEnabled(true)
+                // jendela melayang tadi "meminjam" gambar video; kembalikan ke pemutar halaman ini
+                if (wasFloating) pvRef[0]?.let { v -> v.player = null; v.player = ctrl.player }
+            }
         }
         owner?.lifecycle?.addObserver(obs)
         onDispose {
@@ -630,6 +646,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
             else AndroidView(
                 factory = { c ->
                     PlayerView(c).apply {
+                        pvRef[0] = this
                         useController = true
                         setBackgroundColor(AColor.BLACK)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -638,15 +655,16 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                     }
                 },
                 update = { if (it.player !== ctrl.player) it.player = ctrl.player },
-                onRelease = { it.player = null },
+                onRelease = { it.player = null; pvRef[0] = null },
                 modifier = Modifier.fillMaxSize()
             )
-            // tombol layar penuh + titik tiga: ikut muncul/hilang bareng kontrol pemutar
+            // tombol mini-player + layar penuh + titik tiga: ikut muncul/hilang bareng kontrol pemutar
             if (cur != null && ctrlShown) Row(
                 Modifier.align(Alignment.TopEnd).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf<Pair<androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>(
+                    PipIcon to { goPip() },
                     (if (nav.full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen) to { nav.full = !nav.full },
                     Icons.Rounded.MoreVert to { menuOpen = true }
                 ).forEach { (ic, act) ->
@@ -658,6 +676,13 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
             }
         }
         if (menuOpen) VideoMenu(ctrl, nav.full, { nav.full = !nav.full }, { menuOpen = false })
+        if (pipAsk) ConfirmDialog(
+            tx("Mini-player melayang"),
+            tx("Biar video tetap kelihatan di atas app lain, nyalain izin \"Tampil di atas app lain\" buat Lexiaa. Habis itu tekan tombolnya lagi."),
+            tx("Buka pengaturan"),
+            { pipAsk = false; FloatingTube.askPermission(ctx) },
+            { pipAsk = false }
+        )
         if (nav.full) return@Column
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -899,6 +924,9 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
     var histOn by remember { mutableStateOf(YtTube.historyOn(ctx)) }
     var qOn by remember { mutableStateOf(YtTube.queriesOn(ctx)) }
     var qualityPick by remember { mutableStateOf(false) }
+    var floatOn by remember { mutableStateOf(FloatingTube.enabled(ctx)) }
+    var overlayOk by remember { mutableStateOf(FloatingTube.canDraw(ctx)) }
+    LaunchedEffect(Unit) { while (true) { overlayOk = FloatingTube.canDraw(ctx); delay(1000) } } // ikut berubah setelah balik dari halaman izin
     var confirm by remember { mutableStateOf("") } // "hist" | "query" | "liked"
     var tick by remember { mutableIntStateOf(0) }   // paksa hitung ulang jumlah setelah hapus
     val histN = remember(tick) { YtTube.history(ctx).size }
@@ -910,6 +938,14 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             YtSectionTitle(tx("Pemutaran"))
             YtSetRow(Icons.Rounded.HighQuality, tx("Kualitas video"), "${ctrl.videoH}p") { qualityPick = true }
+
+            YtSectionTitle(tx("Mini-player melayang"))
+            YtSetSwitch(PipIcon, tx("Muncul otomatis saat keluar app"), floatOn) { floatOn = it; FloatingTube.setEnabled(ctx, it) }
+            YtSetRow(Icons.Rounded.Lock, tx("Izin tampil di atas app lain"), if (overlayOk) tx("Aktif") else tx("Belum aktif")) { FloatingTube.askPermission(ctx) }
+            Text(
+                tx("Video tetap kelihatan di jendela kecil saat lu buka app lain. Geser buat pindah, ketuk dua kali buat ganti ukuran."),
+                color = YtMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
 
             YtSectionTitle(tx("Privasi & riwayat"))
             YtSetSwitch(Icons.Rounded.History, tx("Simpan riwayat tonton"), histOn) { histOn = it; YtTube.setHistoryOn(ctx, it) }
@@ -962,4 +998,3 @@ private fun YtSetSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, t
             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = YtRed, checkedThumbColor = Color.White)
         )
     }
-}

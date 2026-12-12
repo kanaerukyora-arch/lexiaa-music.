@@ -127,8 +127,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         voiceText?.let { pendingQuery = it; go(1); onVoiceConsumed() }
     }
 
-    CompositionLocalProvider(LocalNav provides nav) {
+    val backdrop = rememberBackdrop()
+    CompositionLocalProvider(LocalNav provides nav, LocalBackdrop provides backdrop) {
     Box(Modifier.fillMaxSize().background(Bg)) {
+      // isi layar = sumber blur buat kaca bar bawah & mini player
+      Box(Modifier.fillMaxSize().backdropSource(backdrop).background(Bg)) {
         Crossfade(tab, animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
@@ -152,6 +155,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 null -> Box(Modifier.size(0.dp))
             }
         }
+      }
 
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),

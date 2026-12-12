@@ -66,12 +66,9 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
         }
     }
 
+    BackdropGlass(CircleShape, modifier.fillMaxWidth().height(60.dp).pressable(0.985f) { onOpen() }, solid = Color(0xEE2A2D3A)) {
     Row(
-        modifier.fillMaxWidth().height(60.dp)
-            .refGlass(CircleShape, Color(0xEE2A2D3A))
-            .then(if (AppTheme.glass) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape))
-            .pressable(0.985f) { onOpen() }
-            .padding(horizontal = 9.dp),
+        Modifier.fillMaxSize().padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Art(song, Modifier.size(42.dp), CircleShape)
@@ -92,6 +89,7 @@ fun MiniPlayer(ctrl: PlayerController, store: Store, onOpen: () -> Unit, modifie
         }
         Spacer(Modifier.width(6.dp))
         Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(34.dp).pressable(0.8f) { ctrl.next() })
+    }
     }
 }
 

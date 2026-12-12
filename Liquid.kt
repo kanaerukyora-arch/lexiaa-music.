@@ -1,6 +1,16 @@
 package com.lexiaa.music
 
 import android.os.Build
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.draw.drawWithContent
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -66,28 +76,101 @@ fun Modifier.liquidGlass(
             shape
         )
 
-/** Warna kaca bergaya referensi: ungu-biru lembut, bening, ada kilau tipis di pinggir atas. */
-val GlassViolet = Color(0xFF8B7CFF)
-
 /**
- * Glass ala desain referensi (Lexiaa glass UI): isi bening kebiruan-ungu (konten di belakang tetap kelihatan),
- * gradasi terang di atas -> gelap lembut di bawah, kilau pinggir diagonal. Dipakai bar bawah & mini player.
- * glass nonaktif -> solid; Perf.low -> versi ringan.
+ * Glass bening netral (tanpa warna): dipakai kalau blur beneran nggak tersedia (Android < 12, mode hemat, tema non-glass).
+ * Konten di belakang tetap tembus; cuma ada gelapan tipis + kilau putih di pinggir.
  */
-fun Modifier.refGlass(shape: Shape, solid: Color = Color(0xEE2A2D3A), tint: Float = 1f): Modifier = when {
+fun Modifier.refGlass(shape: Shape, solid: Color = Color(0xEE2A2D3A)): Modifier = when {
     !AppTheme.glass -> clip(shape).background(solid)
-    Perf.low -> clip(shape).background(Color(0xF0171A33)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+    Perf.low -> clip(shape).background(Color(0xF0171A26)).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
     else -> clip(shape)
-        .background(Color(0xFF0D0B22).copy(alpha = 0.50f))                               // dasar gelap tipis biar teks kebaca
-        .background(Brush.verticalGradient(listOf(
-            GlassViolet.copy(alpha = 0.30f * tint), GlassViolet.copy(alpha = 0.10f * tint), Color(0xFF3B2F9E).copy(alpha = 0.16f * tint)
-        )))
-        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.13f), 0.45f to Color.Transparent))   // kilau atas
+        .background(Color.Black.copy(alpha = 0.34f))
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f))))
         .border(
             1.dp,
-            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.26f))),
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.30f))),
             shape
         )
+}
+
+// =====================================================================================
+//  BLUR BELAKANG (frosted glass beneran): isi layar direkam ke satu layer, lalu tiap kaca
+//  menggambar salinan layer itu tepat di belakangnya dengan di-blur. Butuh Android 12+ (RenderEffect).
+// =====================================================================================
+
+@Stable
+class Backdrop(val layer: GraphicsLayer) {
+    var origin by mutableStateOf(Offset.Zero)   // posisi sumber (isi layar) di root
+}
+
+val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
+
+@Composable
+fun rememberBackdrop(): Backdrop {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { Backdrop(layer) }
+}
+
+/** Tandai isi layar yang mau di-blur di belakang kaca. Jangan dipasang di parent yang berisi kacanya sendiri. */
+fun Modifier.backdropSource(b: Backdrop): Modifier = this
+    .onGloballyPositioned { b.origin = it.positionInRoot() }
+    .drawWithContent {
+        b.layer.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) { this@drawWithContent.drawContent() }
+        drawLayer(b.layer)
+    }
+
+/**
+ * Kaca bening: konten di belakang tembus dan ke-blur. Isi (teks, ikon) tetap tajam.
+ * Kalau blur nggak tersedia otomatis pakai [refGlass].
+ */
+@Composable
+fun BackdropGlass(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    blur: Dp = 18.dp,
+    solid: Color = Color(0xEE2A2D3A),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val b = LocalBackdrop.current
+    val real = b != null && Build.VERSION.SDK_INT >= 31 && AppTheme.glass && !Perf.low
+    if (!real || b == null) {
+        Box(
+            modifier.refGlass(shape, solid).then(if (AppTheme.glass) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), shape)),
+            content = content
+        )
+        return
+    }
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    Box(modifier.clip(shape)) {
+        // 1) salinan isi layar di belakang, di-blur
+        Box(
+            Modifier.matchParentSize()
+                .onGloballyPositioned { pos = it.positionInRoot() }
+                .graphicsLayer {
+                    val r = blur.toPx()
+                    renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    clip = true
+                }
+                .drawBehind {
+                    translate(b.origin.x - pos.x, b.origin.y - pos.y) { drawLayer(b.layer) }
+                }
+        )
+        // 2) kaca: gelapan tipis biar teks kebaca + kilau putih (netral, tanpa warna)
+        Box(
+            Modifier.matchParentSize()
+                .background(Color.Black.copy(alpha = 0.16f))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))))
+        )
+        // 3) pinggir kaca
+        Box(
+            Modifier.matchParentSize().border(
+                1.dp,
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.34f))),
+                shape
+            )
+        )
+        content()
+    }
 }
 
 /** Latar jendela dialog: gelapin dikit + blur isi aplikasi di belakangnya (Android 12+, kalau perangkat mendukung). */

@@ -82,21 +82,21 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
         if (Perf.low) tween(140) else spring(dampingRatio = 0.75f, stiffness = 380f),
         label = "navPos"
     )
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(66.dp).refGlass(CircleShape, Color(0xE60E1322))
-    ) {
-        val pad = 6.dp
-        val itemW = (maxWidth - pad * 2) / n
-        // pil kaca tab aktif
-        Box(
-            Modifier.padding(vertical = 6.dp).offset(x = pad + itemW * pos).width(itemW).fillMaxHeight()
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(GlassViolet.copy(alpha = 0.62f), Color(0xFF5B4BE0).copy(alpha = 0.40f))))
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))), CircleShape)
-        )
-        Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
-            NavItems.forEachIndexed { i, nv ->
-                BarItem(if (i == selected) nv.solid else nv.outline, tx(nv.label), i == selected, Modifier.weight(1f)) { onSelect(i) }
+    BackdropGlass(CircleShape, Modifier.fillMaxWidth().height(66.dp), solid = Color(0xE60E1322)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val pad = 6.dp
+            val itemW = (maxWidth - pad * 2) / n
+            // pil kaca tab aktif (putih bening, netral)
+            Box(
+                Modifier.padding(vertical = 6.dp).offset(x = pad + itemW * pos).width(itemW).fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.10f))))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.12f))), CircleShape)
+            )
+            Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
+                NavItems.forEachIndexed { i, nv ->
+                    BarItem(if (i == selected) nv.solid else nv.outline, tx(nv.label), i == selected, Modifier.weight(1f)) { onSelect(i) }
+                }
             }
         }
     }

@@ -376,6 +376,7 @@ class GameModeService : Service() {
     private var missingSince = 0L
     private val modeIds = HashSet<String>()
     private var startedByMode = false
+    private var pausedByLeave = false                        // musik mode di-pause karena lu pindah ke app non-game
     private var fgPkg: String? = null
     private var lastQuery = 0L
 
@@ -530,6 +531,21 @@ class GameModeService : Service() {
             }
         }
 
+        // Musik Mode Game cuma boleh "numpang bareng" suara game selama game lagi di layar.
+        // Pindah ke app lain (TikTok, YouTube, video, dll): mode numpang dimatiin + musik di-pause, balik ke game: lanjut lagi.
+        val pm = player
+        if (startedByMode && pm != null) {
+            val inGame = fg != null
+            val inOurApp = fgPkg == packageName
+            if (inGame) {
+                if (!prefs().getBoolean(GameMode.KEY_MIX, false)) prefs().edit().putBoolean(GameMode.KEY_MIX, true).apply()
+                if (pausedByLeave) { pausedByLeave = false; pm.play() }
+            } else if (!inOurApp) {
+                if (prefs().getBoolean(GameMode.KEY_MIX, false)) prefs().edit().putBoolean(GameMode.KEY_MIX, false).apply()
+                if (pm.isPlaying || pm.playWhenReady) { pausedByLeave = true; pm.pause() }
+            }
+        }
+
         // Sesi main selesai: game benar-benar ditutup -> lepas kunci Wi-Fi + overlay
         val sg = sessionGame
         if (sg != null) {
@@ -575,6 +591,7 @@ class GameModeService : Service() {
         }
         prefs().edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         startedByMode = false
+        pausedByLeave = false
         modeGame = null
         missingSince = 0L
         modeIds.clear()
@@ -1204,6 +1221,7 @@ class GameModeService : Service() {
                 p.prepare()
                 p.play()
                 startedByMode = true
+                pausedByLeave = false
                 modeGame = game
                 missingSince = 0L
             }

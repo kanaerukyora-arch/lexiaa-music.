@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        FloatingTube.hide() // jendela video melayang butuh pemutar; tutup dulu sebelum pemutar dilepas
         ctrl.release() // service tetap jalan; musik lanjut di latar belakang
         super.onDestroy()
     }

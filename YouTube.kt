@@ -571,6 +571,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
     var details by remember { mutableStateOf<YtDetails?>(null) }
     var loadErr by remember { mutableStateOf(false) }
     var descOpen by remember { mutableStateOf(false) }
+    var lyricsOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var ctrlShown by remember { mutableStateOf(true) }
     var pipAsk by remember { mutableStateOf(false) }          // dialog minta izin "Tampil di atas app lain"
@@ -714,6 +715,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                                 )
                             }
                         }
+                        if (cur != null) YtLyricsCard(ctrl, cur, lyricsOpen) { lyricsOpen = !lyricsOpen }
                         if (d.desc.isNotBlank()) {
                             Text(
                                 d.desc, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 18.sp,
@@ -724,6 +726,7 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                         }
                     } else if (loadErr) {
                         Text(tx("Detail video gagal dimuat"), color = YtMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                        if (cur != null) YtLyricsCard(ctrl, cur, lyricsOpen) { lyricsOpen = !lyricsOpen }
                     } else if (cur != null) {
                         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = YtRed, strokeWidth = 2.dp, modifier = Modifier.size(26.dp)) }
                     }
@@ -735,6 +738,19 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                 items(rel, key = { "r" + it.id }) { v -> RelatedRow(v) { ctrl.playVideo(v.toSong()) } }
             }
         }
+    }
+}
+
+/** Lirik buat video musik: ketuk buat buka. Jalan otomatis ngikutin lagu (sama kayak di pemutar Musik) */
+@Composable
+private fun YtLyricsCard(ctrl: PlayerController, song: Song, open: Boolean, onToggle: () -> Unit) {
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Tile)) {
+        Row(Modifier.fillMaxWidth().pressable(0.99f) { onToggle() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Lyrics, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Text(tx("Lirik"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = YtMuted, modifier = Modifier.size(22.dp))
+        }
+        if (open) LyricsPanel(ctrl, song, Modifier.fillMaxWidth().height(380.dp).padding(horizontal = 4.dp, vertical = 4.dp))
     }
 }
 

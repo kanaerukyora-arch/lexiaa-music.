@@ -65,7 +65,12 @@ object Lyrics {
         }
         val title = clean(song.title).ifBlank { song.title }
         val artist = clean(song.artist).ifBlank { song.artist }
-        val found = runCatching { get(title, artist, song.durationSec) }.getOrNull()
+        // judul video YouTube biasanya "Artis - Judul": kalau ada pola itu, dicoba dulu dengan pembagian tersebut
+        val parts = title.split(" - ", " – ", " | ").map { it.trim() }.filter { it.isNotBlank() }
+        val alt = if (parts.size >= 2) parts[1] to parts[0] else null
+        val found = alt?.let { (t, a) -> runCatching { get(t, a, song.durationSec) }.getOrNull() }
+            ?: runCatching { get(title, artist, song.durationSec) }.getOrNull()
+            ?: alt?.let { (t, a) -> runCatching { search(t, a, song.durationSec) }.getOrNull() }
             ?: runCatching { search(title, artist, song.durationSec) }.getOrNull()
             ?: return NONE
         val (synced, plainText) = found

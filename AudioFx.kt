@@ -126,6 +126,9 @@ class AudioFxProcessor : BaseAudioProcessor() {
     override fun onFlush() { eng.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount) }
 
     override fun queueInput(input: ByteBuffer) {
+        // buffer kosong: jangan disalin. Pemutar kadang ngasih buffer kosong yang SAMA dengan buffer keluaran
+        // (EMPTY_BUFFER bersama), dan ByteBuffer.put(dirinya sendiri) melempar "The source buffer is this buffer".
+        if (!input.hasRemaining()) return
         val out = replaceOutputBuffer(input.remaining())
         val cfg = AudioFx.live
         eng.setConfig(cfg)

@@ -59,6 +59,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -478,18 +479,18 @@ private fun PickSection(ctrl: PlayerController, store: Store) {
     var searched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun search() {
+    // cari otomatis setelah berhenti ngetik (judul, artis, atau potongan lirik), tombol cari = langsung
+    var submit by remember { mutableIntStateOf(0) }
+    var seen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, tab, submit) {
+        if (tab == 2) return@LaunchedEffect
         val q = query.trim()
-        if (q.isEmpty() || loading) return
+        if (q.length < 2) { results = emptyList(); searched = false; failed = false; loading = false; return@LaunchedEffect }
+        if (submit == seen) delay(PARTY_SEARCH_DELAY) else seen = submit
         loading = true; failed = false; searched = true
-        val t = tab
-        scope.launch {
-            val r = withContext(Dispatchers.IO) {
-                // sumber YouTube di mode dengerin = suaranya saja (video = false); nonton videonya lewat Tube Cinema
-                runCatching { if (t == 0) Yt.search(q) else YtTube.search(q).first.map { it.toSong().copy(video = false) } }
-            }
-            results = r.getOrDefault(emptyList()); failed = r.isFailure; loading = false
-        }
+        // sumber YouTube di mode dengerin = suaranya saja (video = false); nonton videonya lewat Tube Cinema
+        val r = withContext(Dispatchers.IO) { runCatching { partySearch(q, video = tab == 1).map { it.copy(video = false) } } }
+        results = r.getOrDefault(emptyList()); failed = r.isFailure; loading = false
     }
 
     Column {
@@ -526,10 +527,10 @@ private fun PickSection(ctrl: PlayerController, store: Store) {
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    RoomField(query, { query = it }, if (tab == 0) tx("Cari lagu atau artis") else tx("Cari video YouTube"))
+                    RoomField(query, { query = it }, if (tab == 0) tx("Cari judul, artis, atau lirik") else tx("Cari judul, channel, atau lirik"))
                 }
                 Spacer(Modifier.width(10.dp))
-                RoundIcon(Icons.Rounded.Search) { search() }
+                RoundIcon(Icons.Rounded.Search) { submit++ }
             }
             Spacer(Modifier.height(10.dp))
             when {

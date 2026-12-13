@@ -65,6 +65,27 @@ import kotlinx.coroutines.withContext
 //  semua anggota otomatis menyamakan video dan detiknya. Video layar penuh cuma lewat tombol layar penuh.
 // =====================================================================================
 
+/**
+ * Pencarian Watch Party (blocking, panggil dari thread IO).
+ * video = true: pencarian YouTube umum (judul, nama channel, atau potongan lirik).
+ * video = false: YT Music; kalau hasilnya sedikit atau query mirip potongan lirik (4 kata+), digabung dengan
+ * pencarian YouTube umum (+ "lirik") yang lebih jago mencocokkan lirik, jadi lagu bisa ketemu cuma dari liriknya.
+ */
+internal fun partySearch(q: String, video: Boolean): List<Song> {
+    fun tube(query: String) = YtTube.search(query).first.map { it.toSong().copy(video = video) }
+    if (video) return tube(q)
+    val lyricLike = q.trim().split(Regex("\\s+")).size >= 4
+    val music = runCatching { Yt.search(q) }
+    val m = music.getOrDefault(emptyList())
+    if (m.size >= 6 && !lyricLike) return m
+    val extra = runCatching { tube(if (lyricLike) "$q lirik" else q).map { it.copy(video = false) } }.getOrDefault(emptyList())
+    if (m.isEmpty() && extra.isEmpty()) music.exceptionOrNull()?.let { throw it }
+    return (m + extra).distinctBy { it.id }.take(25)
+}
+
+/** Pencarian otomatis: berhenti ngetik sebentar -> langsung nyari (tombol cari = langsung tanpa nunggu) */
+internal const val PARTY_SEARCH_DELAY = 600L
+
 private val WpMuted = Color(0xFF9AA0B0)
 private val WpRed = Color(0xFFFF6B6B)
 
@@ -298,21 +319,23 @@ private fun CinemaPick(ctrl: PlayerController) {
         recLoading = false
     }
 
-    fun search() {
+    // cari otomatis setelah berhenti ngetik (bisa judul, channel, atau potongan lirik), tombol cari = langsung
+    var submit by remember { mutableIntStateOf(0) }
+    var seen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, submit) {
         val q = query.trim()
-        if (q.isEmpty() || loading) return
+        if (q.length < 2) { results = emptyList(); searched = false; failed = false; loading = false; return@LaunchedEffect }
+        if (submit == seen) delay(PARTY_SEARCH_DELAY) else seen = submit
         loading = true; failed = false; searched = true
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { YtTube.search(q).first.map { it.toSong() } } }
-            results = r.getOrDefault(emptyList()); failed = r.isFailure; loading = false
-        }
+        val r = withContext(Dispatchers.IO) { runCatching { partySearch(q, video = true) } }
+        results = r.getOrDefault(emptyList()); failed = r.isFailure; loading = false
     }
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { RoomInput(query, { query = it }, tx("Cari video YouTube")) }
+            Box(Modifier.weight(1f)) { RoomInput(query, { query = it }, tx("Cari judul, channel, atau lirik")) }
             Spacer(Modifier.width(10.dp))
-            RoundIcon(Icons.Rounded.Search) { search() }
+            RoundIcon(Icons.Rounded.Search) { submit++ }
         }
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

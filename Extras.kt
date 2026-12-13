@@ -75,6 +75,7 @@ fun PlayerMenu(ctrl: PlayerController, store: Store, song: Song, onArtist: () ->
             if (store.lyricKaraoke) 1 else 0, onClose) { store.chooseLyricKaraoke(it == 1) }
         "speed" -> SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, onClose)
         "timer" -> TimerDialog(left, onClose)
+        "fx" -> AudioFxDialog(onClose)
         else -> Box(
             Modifier.fillMaxSize().background(Color(0x55000000)).pointerInput(Unit) { detectTapGestures { onClose() } }
                 .statusBarsPadding().navigationBarsPadding().padding(12.dp),
@@ -107,6 +108,7 @@ fun PlayerMenu(ctrl: PlayerController, store: Store, song: Song, onArtist: () ->
                 Section("Suara")
                 Item("Gaya suara", Icons.Rounded.AutoAwesome, ctrl.style.title) { page = "style" }
                 Item("Kecepatan", Icons.Rounded.Speed, speedLabel(ctrl.speed)) { page = "speed" }
+                Item(tx("Equalizer & efek audio"), Icons.Rounded.Equalizer, AudioFx.summary()) { page = "fx" }
                 Section("Tampilan")
                 Item("Tampilan lirik", Icons.Rounded.Fullscreen, if (store.bigLyrics) "Penuh" else "Klasik") { store.chooseBigLyrics(!store.bigLyrics) }
                 Item("Font lirik", Icons.Rounded.TextFields, LyricFonts[store.lyricFont]) { page = "font" }

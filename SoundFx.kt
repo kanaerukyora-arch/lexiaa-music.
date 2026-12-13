@@ -46,9 +46,10 @@ class SoundFxProcessor : BaseAudioProcessor() {
     override fun queueInput(input: ByteBuffer) {
         val out = replaceOutputBuffer(input.remaining())
         val s = SoundFx.style
+        val rot = s.rotate && AudioFx.live.mode != FX_8D // 8D dari menu Equalizer menggantikan gaya suara 8D (biar nggak berputar dobel)
         val ch = inputAudioFormat.channelCount
         while (input.remaining() >= ch * 2) {
-            if (s.rotate) angle += 2 * PI / (inputAudioFormat.sampleRate * 8) // satu putaran 8 detik
+            if (rot) angle += 2 * PI / (inputAudioFormat.sampleRate * 8) // satu putaran 8 detik
             for (c in 0 until ch) {
                 var x = input.short.toFloat()
                 if (s.tone < 1f) { low[c] += s.tone * (x - low[c]); x = low[c] }
@@ -62,7 +63,7 @@ class SoundFxProcessor : BaseAudioProcessor() {
                     }
                     x = x * (1f - s.wet * 0.5f) + echo * s.wet
                 }
-                if (s.rotate && ch == 2) {
+                if (rot && ch == 2) {
                     val a = (sin(angle) + 1) * PI / 4
                     x *= (if (c == 0) cos(a) else sin(a)).toFloat() * 1.2f
                 }

@@ -266,9 +266,29 @@ class PlayerController(private val ctx: Context, private val store: Store) {
 
     /** Ulangi video terus-terusan (true) atau balik normal (false) */
     fun setRepeatOne(on: Boolean) {
+        if (!Room.allowChange()) return
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(GameMode.KEY_REPEAT, false).apply()
         videoRepeat = on
         player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (Room.inRoom) Room.onLocalChange(false, withMode = true) // di room: ulangi ikut ke semua anggota
+    }
+
+    /** Watch Party / Dengerin Bareng: kecepatan dan ulangi video ikut status room (biar posisi semua anggota tetap nyambung) */
+    fun applyRoomMode(spd: Float, repeatOne: Boolean) {
+        val p = player ?: return
+        if (kotlin.math.abs(p.playbackParameters.speed - spd) > 0.01f) p.playbackParameters = p.playbackParameters.withSpeed(spd)
+        videoRepeat = repeatOne
+        val m = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (p.repeatMode != m) p.repeatMode = m
+    }
+
+    /** Keluar dari room: balik ke kecepatan pilihan pribadi, ulangi mati */
+    fun restoreLocalPlayback() {
+        val p = player ?: return
+        videoRepeat = false
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        val saved = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_SPEED, 1f)
+        p.playbackParameters = androidx.media3.common.PlaybackParameters(saved, style.pitch)
     }
 
     /** Nyalain/matiin gambar video. Dimatikan saat app di latar atau layar mati: suara lanjut, data & baterai hemat. */
@@ -313,9 +333,12 @@ class PlayerController(private val ctx: Context, private val store: Store) {
 
     /** Kecepatan putar (0.5x - 2x), pitch tetap normal. Disimpan biar kebawa terus. */
     fun changeSpeed(s: Float) {
+        if (!Room.allowChange()) return
         player?.setPlaybackSpeed(s)
         speed = s
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putFloat(KEY_SPEED, s).apply()
+        // di room: kecepatan dikabarkan ke semua anggota dan nggak disimpan sebagai pilihan pribadi
+        if (Room.inRoom) Room.onLocalChange(false, withMode = true)
+        else ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putFloat(KEY_SPEED, s).apply()
     }
 
     // ---- antrean ----

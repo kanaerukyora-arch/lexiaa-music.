@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -84,6 +85,7 @@ fun CinemaPage(
     val view = LocalView.current
     val cur = ctrl.current?.takeIf { it.video }
     var overlayOn by remember { mutableStateOf(true) }
+    var menuOpen by remember { mutableStateOf(false) }
     val pvRef = remember { arrayOfNulls<PlayerView>(1) }
 
     // gambar video nyala selama halaman ini kelihatan; app ke latar / layar mati -> gambar dimatikan, suara lanjut
@@ -156,11 +158,20 @@ fun CinemaPage(
             if (ctrl.buffering) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
             // lapisan ketuk: tampil / sembunyikan kontrol
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { overlayOn = !overlayOn } })
-            if (!full || overlayOn) Box(
-                Modifier.align(Alignment.TopEnd).padding(10.dp).size(38.dp).clip(CircleShape).background(Color(0x99000000))
-                    .pressable(0.88f) { onFull(!full); overlayOn = true },
-                contentAlignment = Alignment.Center
-            ) { Icon(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+            // pengaturan video (kualitas, kecepatan, ulangi, layar penuh, equalizer) + tombol layar penuh
+            if (!full || overlayOn) Row(
+                Modifier.align(Alignment.TopEnd).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Color(0x99000000)).pressable(0.88f) { menuOpen = true; overlayOn = true },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.MoreVert, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Color(0x99000000)).pressable(0.88f) { onFull(!full); overlayOn = true },
+                    contentAlignment = Alignment.Center
+                ) { Icon(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+            }
             if (full && overlayOn) Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
@@ -168,6 +179,7 @@ fun CinemaPage(
             ) { PartyControls(ctrl, canControl) }
         }
     }
+    if (menuOpen) VideoMenu(ctrl, full, { onFull(!full) }, { menuOpen = false })
     if (full) return
 
     // ---- isi di bawah video ----

@@ -47,6 +47,7 @@ fun VideoMenu(ctrl: PlayerController, full: Boolean, onFull: () -> Unit, onClose
         ) { ctrl.changeVideoQuality(VideoHeights[it]); onClose() }
         "speed" -> SpeedDialog(ctrl.speed, { ctrl.changeSpeed(it) }, onClose)
         "timer" -> TimerDialog(left, onClose)
+        "fx" -> AudioFxDialog(onClose)
         else -> GlassDialog(onClose, maxWidth = 360.dp) {
             GlassTitle("Pengaturan video")
             val maxH = (LocalConfiguration.current.screenHeightDp - 200).coerceIn(120, 380).dp
@@ -57,6 +58,7 @@ fun VideoMenu(ctrl: PlayerController, full: Boolean, onFull: () -> Unit, onClose
                     ctrl.setRepeatOne(!repeatOn)
                 }
                 VmItem(Icons.Rounded.Speed, "Kecepatan", speedLabel(ctrl.speed)) { page = "speed" }
+                VmItem(Icons.Rounded.Equalizer, tx("Equalizer & efek audio"), AudioFx.summary(), highlight = AudioFx.cfg.active) { page = "fx" }
                 VmItem(Icons.Rounded.Timer, "Timer tidur", left.ifEmpty { "Mati" }, highlight = left.isNotEmpty()) { page = "timer" }
                 VmItem(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (full) "Keluar layar penuh" else "Layar penuh", "") {
                     onClose(); onFull()

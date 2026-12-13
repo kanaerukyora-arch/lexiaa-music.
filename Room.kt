@@ -398,6 +398,7 @@ object Room {
     private fun stopLocal() {
         suppress()
         ctrl?.player?.let { runCatching { it.pause(); it.clearMediaItems() } }
+        ctrl?.restoreLocalPlayback()
     }
 
     private fun suppress() { suppressUntil = System.currentTimeMillis() + 2500 }
@@ -467,7 +468,9 @@ object Room {
         val playing = f.fBool("playing")
         val idx = f.fLng("idx").toInt()
         val pos = f.fLng("pos"); val posAt = f.fLng("posAt")
-        val expected = (if (playing) pos + (serverNow() - posAt) else pos).coerceAtLeast(0L)
+        val rSpd = f.fStr("spd").toFloatOrNull()?.coerceIn(0.25f, 3f) ?: 1f // kecepatan room (room lama tanpa field ini = 1x)
+        val rRep = f.fBool("rep")
+        val expected = (if (playing) pos + ((serverNow() - posAt) * rSpd).toLong() else pos).coerceAtLeast(0L)
 
         if (seq != lastSeq || forceApply) {
             val changedByOther = by != me || forceApply
@@ -487,6 +490,7 @@ object Room {
                 if (p.playbackState == androidx.media3.common.Player.STATE_IDLE) p.prepare()
                 p.playWhenReady = playing
             }
+            c.applyRoomMode(rSpd, rRep)
         } else if (playing && p.isPlaying && kotlin.math.abs(p.currentPosition - expected) > (if (c.current?.video == true) WATCH_DRIFT_MS else DRIFT_MS)) {
             suppress(); p.seekTo(expected) // geser kejauhan (internet lambat / buffering): samakan lagi
         }
@@ -511,9 +515,9 @@ object Room {
     }
 
     /** Aksi lokal (putar lagu, jeda, geser, antrean) selesai: kabarkan ke room */
-    fun onLocalChange(withQueue: Boolean) {
+    fun onLocalChange(withQueue: Boolean, withMode: Boolean = false) {
         if (info == null || quiet() || !canControl) return
-        scope.launch { delay(250); publish(withQueue) }
+        scope.launch { delay(250); publish(withQueue, withMode) }
     }
 
     /** Lagu berganti sendiri (habis -> lagu berikutnya): hanya host yang mengabarkan, biar nggak dobel */
@@ -522,7 +526,7 @@ object Room {
         scope.launch { delay(250); publish(false) }
     }
 
-    private suspend fun publish(withQueue: Boolean) {
+    private suspend fun publish(withQueue: Boolean, withMode: Boolean = false) {
         val i = info ?: return
         val me = Account.uid ?: return
         val p = ctrl?.player ?: return
@@ -534,6 +538,12 @@ object Room {
         val seq = ++lastSeq
         val keys = arrayListOf("playing", "idx", "pos", "posAt", "seq", "by")
         val kv = arrayListOf<Pair<String, Any>>("playing" to playing, "idx" to idx.toLong(), "pos" to pos, "posAt" to at, "seq" to seq, "by" to me)
+        // kecepatan & ulangi: host selalu menyertakan; anggota yang diizinkan cuma kalau memang dia yang mengubahnya
+        if (withMode || isHost) {
+            keys += "spd"; keys += "rep"
+            kv += "spd" to p.playbackParameters.speed.toString()
+            kv += "rep" to (p.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE)
+        }
         if (withQueue) {
             val a = JSONArray()
             for (k in 0 until minOf(p.mediaItemCount, 200)) {

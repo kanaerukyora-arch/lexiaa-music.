@@ -317,6 +317,7 @@ private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) 
     val info = Room.info ?: return
     var showShare by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showFx by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     val canControl = Room.canControl
 
@@ -341,11 +342,14 @@ private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) 
         } else {
             LazyColumn(Modifier.fillMaxSize().enter(1), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 140.dp)) {
                 item {
-                    Text(
-                        (if (Room.isHost) tx("Lu host room ini") else txf("Host: {n}", "n" to info.hostName.ifBlank { "-" })) +
-                            " · " + txf("{n} anggota", "n" to maxOf(Room.members.size, 1)),
-                        color = RMuted, fontSize = 13.sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (Room.isHost) tx("Lu host room ini") else txf("Host: {n}", "n" to info.hostName.ifBlank { "-" })) +
+                                " · " + txf("{n} anggota", "n" to maxOf(Room.members.size, 1)),
+                            color = RMuted, fontSize = 13.sp, modifier = Modifier.weight(1f)
+                        )
+                        AudioFxButton { showFx = true }
+                    }
                     Spacer(Modifier.height(14.dp))
                     NowCard(ctrl, canControl)
                     Spacer(Modifier.height(18.dp))
@@ -361,6 +365,7 @@ private fun RoomLive(ctrl: PlayerController, store: Store, onClose: () -> Unit) 
     }
 
     if (showShare) ShareDialog(info.name, Room.currentPw) { showShare = false }
+    if (showFx) AudioFxDialog { showFx = false }
     if (showSettings) SettingsDialog(info, onDismiss = { showSettings = false }, onDelete = { showSettings = false; Room.deleteRoom() })
     if (confirmLeave) {
         ConfirmDialog(

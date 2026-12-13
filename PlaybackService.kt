@@ -166,11 +166,12 @@ class PlaybackService : MediaSessionService() {
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+        AudioFx.load(appCtx)
         SoundFx.style = SoundStyle.entries.getOrElse(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_STYLE, 0)) { SoundStyle.NORMAL }
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
                 BeatSink(androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor())).build())
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(SoundFxProcessor(), AudioFxProcessor())).build())
         }
         val dataFactory = DefaultDataSource.Factory(appCtx, cached)
         val player = ExoPlayer.Builder(this, renderers)

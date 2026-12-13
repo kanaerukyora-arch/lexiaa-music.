@@ -350,5 +350,21 @@ private val D: Map<String, List<String>> = mapOf(
     "Sudah diunduh. Hapus lewat Koleksi › Diunduh." to listOf("Already downloaded. Remove it from Collection › Downloaded.", "Sudah dimuat turun. Padam melalui Koleksi › Dimuat turun.", "Ya descargada. Elimínala en Colección › Descargado.", "ダウンロード済みです。コレクション › ダウンロード済みから削除できます。"),
     "Unduhan dibatalkan" to listOf("Download cancelled", "Muat turun dibatalkan", "Descarga cancelada", "ダウンロードを中止しました"),
     "Udah masuk antrean" to listOf("Added to queue", "Sudah masuk giliran", "Añadida a la cola", "キューに追加しました"),
-    "Bakal muter abis ini" to listOf("Will play next", "Akan dimainkan seterusnya", "Sonará a continuación", "次に再生します")
+    "Bakal muter abis ini" to listOf("Will play next", "Akan dimainkan seterusnya", "Sonará a continuación", "次に再生します"),
+    // ---- equalizer & efek audio ----
+    "Equalizer & efek audio" to listOf("Equalizer & audio effects", "Penyama & kesan audio", "Ecualizador y efectos de audio", "イコライザーとオーディオエフェクト"),
+    "Audio" to listOf("Audio", "Audio", "Audio", "オーディオ"),
+    "Equalizer" to listOf("Equalizer", "Penyama", "Ecualizador", "イコライザー"),
+    "Bass boost" to listOf("Bass boost", "Penggalak bass", "Refuerzo de graves", "バスブースト"),
+    "Suara ruang" to listOf("Spatial sound", "Bunyi ruang", "Sonido espacial", "空間サウンド"),
+    "Suara lebih lebar dan terasa punya ruang." to listOf("Wider sound with a sense of space.", "Bunyi lebih luas dan terasa berruang.", "Sonido más amplio y con sensación de espacio.", "音が広がり、空間を感じられます。"),
+    "Suara berputar mengelilingi kepala." to listOf("Sound circles around your head.", "Bunyi berpusing mengelilingi kepala.", "El sonido gira alrededor de tu cabeza.", "音が頭の周りを回ります。"),
+    "Paling terasa kalau pakai headphone." to listOf("Best with headphones.", "Paling terasa jika guna fon kepala.", "Se nota más con auriculares.", "ヘッドホン使用時に最も効果的です。"),
+    "Berlaku di HP ini aja, buat musik, video Tube, dan Watch Party." to listOf("Applies to this phone only, for music, Tube videos and Watch Party.", "Hanya untuk telefon ini, bagi muzik, video Tube dan Watch Party.", "Solo se aplica a este teléfono, para música, vídeos de Tube y Watch Party.", "この端末のみ有効です。音楽、Tube の動画、Watch Party に適用されます。"),
+    "Lambat" to listOf("Slow", "Perlahan", "Lento", "ゆっくり"),
+    "Normal" to listOf("Normal", "Biasa", "Normal", "標準"),
+    "Cepat" to listOf("Fast", "Pantas", "Rápido", "速い"),
+    "Reset" to listOf("Reset", "Set semula", "Restablecer", "リセット"),
+    "Vokal" to listOf("Vocal", "Vokal", "Vocal", "ボーカル"),
+    "Elektronik" to listOf("Electronic", "Elektronik", "Electrónica", "エレクトロニック")
 )

@@ -924,6 +924,7 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
     var histOn by remember { mutableStateOf(YtTube.historyOn(ctx)) }
     var qOn by remember { mutableStateOf(YtTube.queriesOn(ctx)) }
     var qualityPick by remember { mutableStateOf(false) }
+    var fxOpen by remember { mutableStateOf(false) }
     var overlayOk by remember { mutableStateOf(FloatingTube.canDraw(ctx)) }
     LaunchedEffect(Unit) { while (true) { overlayOk = FloatingTube.canDraw(ctx); delay(1000) } } // ikut berubah setelah balik dari halaman izin
     var confirm by remember { mutableStateOf("") } // "hist" | "query" | "liked"
@@ -937,6 +938,7 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             YtSectionTitle(tx("Pemutaran"))
             YtSetRow(Icons.Rounded.HighQuality, tx("Kualitas video"), "${ctrl.videoH}p") { qualityPick = true }
+            YtSetRow(Icons.Rounded.Equalizer, tx("Equalizer & efek audio"), AudioFx.summary()) { fxOpen = true }
 
             YtSectionTitle(tx("Mini-player melayang"))
             YtSetRow(PipIcon, tx("Izin tampil di atas app lain"), if (overlayOk) tx("Aktif") else tx("Belum aktif")) { FloatingTube.askPermission(ctx) }
@@ -961,6 +963,7 @@ private fun YtSettings(ctrl: PlayerController, nav: YtNav) {
             )
         }
     }
+    if (fxOpen) AudioFxDialog { fxOpen = false }
     if (qualityPick) PickDialog(
         tx("Kualitas video"), VideoHeights.map { "${it}p" to "" }, VideoHeights.indexOf(ctrl.videoH), { qualityPick = false }
     ) { ctrl.changeVideoQuality(VideoHeights[it]); qualityPick = false }

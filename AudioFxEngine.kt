@@ -34,22 +34,23 @@ data class FxCfg(
     val gains: List<Float> = List(FX_BANDS) { 0f }, // dB per pita, -12..+12
     val bass: Int = 0,                                // 0..100
     val mode: Int = FX_OFF,                           // FX_OFF / FX_SPATIAL / FX_8D
-    val rotate: Int = 1                               // kecepatan putar 8D
+    val rotate: Int = 1,                              // kecepatan putar 8D
+    val volume: Int = 0                               // volume ekstra 0..100 (maks +6 dB)
 ) {
     val eqActive: Boolean get() = eqOn && gains.any { abs(it) >= 0.1f }
-    val active: Boolean get() = eqActive || bass > 0 || mode != FX_OFF
+    val active: Boolean get() = eqActive || bass > 0 || volume > 0 || mode != FX_OFF
 }
 
-class FxPreset(val name: String, val gains: List<Float>)
+class FxPreset(val name: String, val desc: String, val gains: List<Float>)
 
 val FxPresets = listOf(
-    FxPreset("Normal", listOf(0f, 0f, 0f, 0f, 0f)),
-    FxPreset("Bass", listOf(6f, 4f, 0f, -1f, 0f)),
-    FxPreset("Treble", listOf(0f, 0f, 0f, 3f, 5f)),
-    FxPreset("Vokal", listOf(-2f, 0f, 3f, 3f, 0f)),
-    FxPreset("Pop", listOf(-1f, 2f, 4f, 2f, -1f)),
-    FxPreset("Rock", listOf(5f, 3f, -1f, 3f, 5f)),
-    FxPreset("Elektronik", listOf(5f, 3f, 0f, 2f, 4f))
+    FxPreset("Normal", "Suara asli, tanpa diubah.", listOf(0f, 0f, 0f, 0f, 0f)),
+    FxPreset("Bass", "Dentuman lebih nendang.", listOf(6f, 4f, 0f, -1f, 0f)),
+    FxPreset("Treble", "Lebih jernih dan cring.", listOf(0f, 0f, 0f, 3f, 5f)),
+    FxPreset("Vokal", "Suara penyanyi lebih maju.", listOf(-2f, 0f, 3f, 3f, 0f)),
+    FxPreset("Pop", "Vokal dan melodi lebih hidup.", listOf(-1f, 2f, 4f, 2f, -1f)),
+    FxPreset("Rock", "Drum dan gitar lebih galak.", listOf(5f, 3f, -1f, 3f, 5f)),
+    FxPreset("Elektronik", "Beat tebal, synth terang.", listOf(5f, 3f, 0f, 2f, 4f))
 )
 
 private const val RING = 2048
@@ -107,8 +108,9 @@ class FxEngine {
         if (used[FX_BANDS]) lowShelf(co[FX_BANDS], BASS_HZ, bd)
         // sisakan ruang (headroom) supaya dongkrak frekuensi nggak bikin suara pecah
         val boost = eqBoost + bd * 0.7
-        pre = if (boost > 0) 10.0.pow(-(boost * 0.5) / 20.0).coerceAtLeast(0.4) else 1.0
-        shaped = used.any { it }
+        val head = if (boost > 0) 10.0.pow(-(boost * 0.5) / 20.0).coerceAtLeast(0.4) else 1.0
+        pre = head * 10.0.pow(c.volume.coerceIn(0, 100) * 0.06 / 20.0) // puncaknya ditahan soft()
+        shaped = used.any { it } || c.volume > 0
     }
 
     private fun peaking(o: DoubleArray, f: Double, gainDb: Double) {

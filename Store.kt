@@ -10,8 +10,6 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val DAY_MS = 24L * 60 * 60 * 1000
-private const val MAX_RECOVERY = 3
 
 data class Playlist(val id: String, val name: String, val songs: List<Song>)
 
@@ -125,34 +123,18 @@ class Store private constructor(ctx: Context) {
     private val artistSkips = HashMap<String, Int>()
     private val plays = HashMap<String, Int>() // id lagu -> berapa kali diputar (buat "Paling sering diputar")
 
-    // ---- streak api ----
-    // Aturan: >=3 lagu BERBEDA dalam sehari = hari itu "lolos". Api baru NYALA (biru) di hari ke-3 berturut-turut.
-    // Tidak setel lagu 24 jam = api mati. Pemulihan: 3x per minggu (minggu mulai Senin).
-    var streak by mutableIntStateOf(0); private set
-    var todayCount by mutableIntStateOf(0); private set
-    var lostStreak by mutableIntStateOf(0); private set
-    var recoveriesUsed by mutableIntStateOf(0); private set
-    val recoveriesLeft: Int get() = (MAX_RECOVERY - recoveriesUsed).coerceAtLeast(0)
-    private var lastQualDay = -1L
-    private var countDay = -1L
-    private var lostDay = -1L
-    private var recWeek = -1L
-    private var lastPlayMs = 0L
-    private val todayIds = HashSet<String>()
-
     init { loadData() }
 
     /** Muat ulang semua data dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
     fun reload() {
         favs.clear(); history.clear(); downloads.clear(); playlists.clear(); searchPicks.clear()
-        savedAlbums.clear(); followed.clear(); skips.clear(); artistSkips.clear(); plays.clear(); todayIds.clear()
+        savedAlbums.clear(); followed.clear(); skips.clear(); artistSkips.clear(); plays.clear()
         loadData()
         favListeners.toList().forEach { it() }
     }
 
     private fun loadData() {
         loadMap("skips", skips); loadMap("askips", artistSkips); loadMap("plays", plays)
-        loadStreak()
         favs.addAll(load("favs"))
         history.addAll(load("history"))
         if (plays.isEmpty()) history.forEach { plays[it.id] = 1 } // user lama: riwayat dihitung sekali
@@ -170,92 +152,6 @@ class Store private constructor(ctx: Context) {
             val a = JSONArray(sp.getString("followed", "[]"))
             for (i in 0 until a.length()) followed.add(a.getString(i))
         } catch (e: Exception) { }
-    }
-
-    // ---- streak api ----
-    private fun dayOf(ms: Long): Long = (ms + java.util.TimeZone.getDefault().getOffset(ms)) / DAY_MS
-
-    /** Cek hari/minggu baru + api mati. Aman dipanggil berkali-kali. */
-    fun refreshStreak() {
-        val now = System.currentTimeMillis()
-        val day = dayOf(now)
-        var changed = false
-        if (countDay != day) { countDay = day; todayIds.clear(); todayCount = 0; changed = true }
-        val week = (day + 3) / 7 // minggu mulai Senin
-        if (recWeek != week) { recWeek = week; recoveriesUsed = 0; changed = true }
-        if (streak > 0 && (day - lastQualDay > 1 || now - lastPlayMs > DAY_MS)) {
-            lostStreak = streak; lostDay = day; streak = 0; changed = true
-        }
-        if (lostStreak > 0 && day - lostDay > 3) { lostStreak = 0; changed = true } // pemulihan hangus setelah 3 hari
-        if (changed) saveStreak()
-    }
-
-    /** Dipanggil tiap lagu baru mulai diputar */
-    fun onSongPlayed(id: String) {
-        if (id.isEmpty()) return
-        refreshStreak()
-        val now = System.currentTimeMillis()
-        val day = dayOf(now)
-        lastPlayMs = now
-        todayIds.add(id)
-        todayCount = todayIds.size
-        if (todayCount >= 3 && lastQualDay != day) {
-            streak = if (streak > 0 && lastQualDay == day - 1) streak + 1 else 1
-            lastQualDay = day
-        }
-        saveStreak()
-    }
-
-    /** Pulihkan streak yang mati. false kalau tidak ada yang bisa dipulihkan / jatah habis. */
-    fun recoverStreak(): Boolean {
-        refreshStreak()
-        if (lostStreak <= 0 || recoveriesLeft <= 0) return false
-        val now = System.currentTimeMillis()
-        val day = dayOf(now)
-        if (streak > 0) streak += lostStreak
-        else { streak = lostStreak; lastQualDay = day - 1; lastPlayMs = now }
-        lostStreak = 0
-        recoveriesUsed++
-        saveStreak()
-        return true
-    }
-
-    private fun saveStreak() {
-        // satu salinan JSON utuh (st_json) supaya Account bisa sinkron streak sebagai satu dokumen
-        val js = JSONObject().put("s", streak).put("q", lastQualDay).put("cd", countDay).put("ld", lostDay)
-            .put("l", lostStreak).put("w", recWeek).put("u", recoveriesUsed).put("last", lastPlayMs)
-            .put("ids", JSONArray(todayIds.toList()))
-        sp.edit()
-            .putString("st_json", js.toString())
-            .putInt("st_streak", streak).putLong("st_qual", lastQualDay).putLong("st_countDay", countDay)
-            .putLong("st_lostDay", lostDay).putInt("st_lost", lostStreak).putLong("st_week", recWeek)
-            .putInt("st_used", recoveriesUsed).putLong("st_last", lastPlayMs)
-            .putString("st_ids", JSONArray(todayIds.toList()).toString())
-            .apply()
-    }
-
-    private fun loadStreak() {
-        val js = sp.getString("st_json", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (js != null) {
-            streak = js.optInt("s"); lastQualDay = js.optLong("q", -1L); countDay = js.optLong("cd", -1L)
-            lostDay = js.optLong("ld", -1L); lostStreak = js.optInt("l"); recWeek = js.optLong("w", -1L)
-            recoveriesUsed = js.optInt("u"); lastPlayMs = js.optLong("last")
-            todayIds.clear()
-            js.optJSONArray("ids")?.let { a -> for (i in 0 until a.length()) todayIds.add(a.getString(i)) }
-            todayCount = todayIds.size
-            refreshStreak()
-            return
-        }
-        streak = sp.getInt("st_streak", 0); lastQualDay = sp.getLong("st_qual", -1L)
-        countDay = sp.getLong("st_countDay", -1L); lostDay = sp.getLong("st_lostDay", -1L)
-        lostStreak = sp.getInt("st_lost", 0); recWeek = sp.getLong("st_week", -1L)
-        recoveriesUsed = sp.getInt("st_used", 0); lastPlayMs = sp.getLong("st_last", 0L)
-        try {
-            val a = JSONArray(sp.getString("st_ids", "[]"))
-            for (i in 0 until a.length()) todayIds.add(a.getString(i))
-        } catch (e: Exception) { }
-        todayCount = todayIds.size
-        refreshStreak()
     }
 
     // ---- favorit & riwayat ----

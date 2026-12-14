@@ -88,7 +88,7 @@ class PlayerController(private val ctx: Context, private val store: Store) {
                     if (it.id != lastStarted) {
                         lastStarted = it.id
                         // video YouTube punya riwayat sendiri (terpisah dari riwayat & statistik lagu)
-                        if (it.video) YtTube.addHistory(ctx, it) else { store.addHistory(it); store.onSongPlayed(it.id) }
+                        if (it.video) YtTube.addHistory(ctx, it) else store.addHistory(it)
                     }
                 }
                 Room.onTransition() // dengarkan bersama: host mengabarkan lagu yang berganti sendiri

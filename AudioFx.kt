@@ -57,6 +57,20 @@ object AudioFx {
     private const val K_BASS = "fx_bass"
     private const val K_MODE = "fx_mode"
     private const val K_ROT = "fx_rot"
+    private const val K_VOL = "fx_vol"
+    private const val K_MINE = "fx_mine"
+
+    /** Gaya buatan sendiri (null = belum pernah disimpan) */
+    var mine by mutableStateOf<List<Float>?>(null); private set
+
+    fun saveMine(ctx: Context) {
+        mine = cfg.gains
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(K_MINE, cfg.gains.joinToString(",")).apply()
+    }
+
+    /** true = sementara putar suara asli (buat membandingkan), setelan tidak berubah */
+    fun compare(on: Boolean) { live = if (on) FxCfg() else cfg }
 
     var cfg by mutableStateOf(FxCfg()); private set
     @Volatile var live = FxCfg(); private set
@@ -75,8 +89,10 @@ object AudioFx {
         val g = sp.getString(K_GAINS, null)?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
             ?.takeIf { it.size == FX_BANDS }?.map { it.coerceIn(-FX_MAX_DB, FX_MAX_DB) }
             ?: List(FX_BANDS) { 0f }
+        mine = sp.getString(K_MINE, null)?.split(",")?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == FX_BANDS }
         put(
             FxCfg(
+                volume = sp.getInt(K_VOL, 0).coerceIn(0, 100),
                 eqOn = sp.getBoolean(K_EQ, false), gains = g,
                 bass = sp.getInt(K_BASS, 0).coerceIn(0, 100),
                 mode = sp.getInt(K_MODE, FX_OFF).coerceIn(FX_OFF, FX_8D),
@@ -100,7 +116,7 @@ object AudioFx {
     private fun save(ctx: Context, c: FxCfg) {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(K_EQ, c.eqOn).putString(K_GAINS, c.gains.joinToString(","))
-            .putInt(K_BASS, c.bass).putInt(K_MODE, c.mode).putInt(K_ROT, c.rotate).apply()
+            .putInt(K_BASS, c.bass).putInt(K_MODE, c.mode).putInt(K_ROT, c.rotate).putInt(K_VOL, c.volume).apply()
     }
 
     /** Ringkasan singkat buat nilai di menu, contoh: "EQ · Bass · 8D" */
@@ -109,6 +125,7 @@ object AudioFx {
         val p = ArrayList<String>()
         if (c.eqActive) p += "EQ"
         if (c.bass > 0) p += "Bass"
+        if (c.volume > 0) p += "Vol+"
         if (c.mode == FX_SPATIAL) p += "Spatial" else if (c.mode == FX_8D) p += "8D"
         return if (p.isEmpty()) tx("Mati") else p.joinToString(" · ")
     }
@@ -235,82 +252,137 @@ private fun EqBand(gain: Float, onChange: (Float) -> Unit) {
     }
 }
 
-/**
- * Pop-up Equalizer & efek audio: equalizer 5 pita + preset, bass boost, dan suara ruang (Spatial / 8D).
- * Langsung kepake pas diubah, berlaku buat semua yang diputar (musik, video Tube, Watch Party).
- */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FxSlider(title: String, hint: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, onChange: (Float) -> Unit) {
+    Column(Modifier.padding(top = 14.dp)) {
+        FxHead(title) { Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp) }
+        Text(hint, color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+        Slider(
+            value = value, onValueChange = onChange, valueRange = range,
+            thumb = { Box(Modifier.size(16.dp).background(Color.White, CircleShape)) },
+            colors = SliderDefaults.colors(activeTrackColor = Color.White, inactiveTrackColor = Color(0x40FFFFFF))
+        )
+    }
+}
+
+@Composable
+private fun FxNote(text: String) = Text(text, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+
+/**
+ * Pop-up Equalizer: 1) pilih gaya, 2) atur sendiri (mode Gampang 3 slider / Detail 5 pita), lalu efek tambahan.
+ * Langsung kedengeran, berlaku buat semua yang diputar (musik, video Tube, Watch Party).
+ */
 @Composable
 fun AudioFxDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = AudioFx.cfg
+    var detail by remember { mutableStateOf(false) }
+    var comparing by remember { mutableStateOf(false) }
     fun upd(f: (FxCfg) -> FxCfg) = AudioFx.update(ctx, f)
+    fun setBands(v: Float, main: Int, side: Int = -1) = upd { cur ->
+        cur.copy(eqOn = true, gains = cur.gains.toMutableList().also {
+            val g = (v * 2).roundToInt() / 2f
+            it[main] = g
+            if (side >= 0) it[side] = g * 0.6f
+        })
+    }
+    DisposableEffect(Unit) { onDispose { AudioFx.compare(false) } }
     GlassDialog(onDismiss, maxWidth = 380.dp) {
         GlassTitle(tx("Equalizer & efek audio"))
-        val maxH = (LocalConfiguration.current.screenHeightDp - 190).coerceIn(160, 520).dp
+        val maxH = (LocalConfiguration.current.screenHeightDp - 190).coerceIn(160, 560).dp
         Column(Modifier.padding(top = 14.dp).heightIn(max = maxH).verticalScroll(rememberScrollState())) {
-            // ---- equalizer ----
             FxHead(tx("Equalizer")) { LexSwitch(c.eqOn) { on -> upd { it.copy(eqOn = on) } } }
-            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FxNote(tx("Putar lagu dulu, terus coba-coba. Perubahannya langsung kedengeran."))
+            Text(
+                if (comparing) tx("Lagi muter suara asli") else tx("Tahan buat dengar suara asli"),
+                color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (comparing) 0.28f else 0.09f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onPress = {
+                            comparing = true; AudioFx.compare(true)
+                            tryAwaitRelease()
+                            comparing = false; AudioFx.compare(false)
+                        })
+                    }
+                    .padding(vertical = 11.dp)
+            )
+
+            Spacer(Modifier.height(20.dp))
+            FxHead(tx("1. Pilih gaya"))
+            Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AudioFx.mine?.let { m -> FxChip(tx("Punya gue"), c.eqOn && c.gains == m) { upd { it.copy(eqOn = true, gains = m) } } }
                 FxPresets.forEach { p ->
                     FxChip(tx(p.name), c.eqOn && c.gains == p.gains) { upd { it.copy(eqOn = true, gains = p.gains) } }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 14.dp).alpha(if (c.eqOn) 1f else 0.45f),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                for (i in 0 until FX_BANDS) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(dbLabel(c.gains[i]), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
-                        EqBand(c.gains[i]) { g ->
-                            upd { cur -> cur.copy(eqOn = true, gains = cur.gains.toMutableList().also { l -> l[i] = g }) }
-                        }
-                        Text(freqLabel(i), color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
-                    }
+            val picked = FxPresets.firstOrNull { c.eqOn && c.gains == it.gains }
+            FxNote(
+                when {
+                    !c.eqOn -> tx("Equalizer lagi mati. Pilih gaya buat nyalain.")
+                    picked != null -> tx(picked.desc)
+                    else -> tx("Racikan lu sendiri.")
                 }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            // ---- bass boost ----
-            FxHead(tx("Bass boost")) { Text("${c.bass}%", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
-            Slider(
-                value = c.bass.toFloat(),
-                onValueChange = { v -> upd { it.copy(bass = v.roundToInt()) } },
-                valueRange = 0f..100f,
-                thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x40FFFFFF)
-                )
             )
 
-            Spacer(Modifier.height(14.dp))
-            // ---- suara ruang ----
+            Spacer(Modifier.height(20.dp))
+            FxHead(tx("2. Atur sendiri"))
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FxChip(tx("Gampang"), !detail, Modifier.weight(1f)) { detail = false }
+                FxChip(tx("Detail"), detail, Modifier.weight(1f)) { detail = true }
+            }
+            Column(Modifier.alpha(if (c.eqOn) 1f else 0.5f)) {
+                if (!detail) {
+                    val r = -FX_MAX_DB..FX_MAX_DB
+                    FxSlider(tx("Nada rendah"), tx("Dentuman drum dan bass"), c.gains[0], r, dbLabel(c.gains[0]) + " dB") { setBands(it, 0, 1) }
+                    FxSlider(tx("Nada tengah"), tx("Suara penyanyi dan gitar"), c.gains[2], r, dbLabel(c.gains[2]) + " dB") { setBands(it, 2) }
+                    FxSlider(tx("Nada tinggi"), tx("Kejernihan dan cring-cring"), c.gains[4], r, dbLabel(c.gains[4]) + " dB") { setBands(it, 4, 3) }
+                    FxNote(tx("Geser ke kanan buat nambah, ke kiri buat ngurangin."))
+                } else {
+                    val names = listOf("Dentum", "Bass", "Vokal", "Jelas", "Kilau")
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        for (i in 0 until FX_BANDS) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(dbLabel(c.gains[i]), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                                EqBand(c.gains[i]) { g -> setBands(g, i) }
+                                Text(tx(names[i]), color = Color.White, fontSize = 12.sp)
+                                Text(freqLabel(i) + " Hz", color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    FxNote(tx("Titik ke atas = lebih keras, ke bawah = lebih pelan."))
+                }
+            }
+            if (c.eqOn && picked == null && c.gains != AudioFx.mine) {
+                Spacer(Modifier.height(10.dp))
+                FxChip(tx("Simpan jadi gaya gue"), false, Modifier.fillMaxWidth()) { AudioFx.saveMine(ctx) }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            FxHead(tx("Efek tambahan"))
+            FxSlider(tx("Bass ekstra"), tx("Tambahan gebukan di nada paling bawah"), c.bass.toFloat(), 0f..100f, "${c.bass}%") { v -> upd { it.copy(bass = v.roundToInt()) } }
+            FxSlider(tx("Volume ekstra"), tx("Buat lagu yang kekecilan. Jangan kelamaan kenceng ya."), c.volume.toFloat(), 0f..100f, "${c.volume}%") { v -> upd { it.copy(volume = v.roundToInt()) } }
+
+            Spacer(Modifier.height(12.dp))
             FxHead(tx("Suara ruang"))
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FxChip(tx("Mati"), c.mode == FX_OFF, Modifier.weight(1f)) { upd { it.copy(mode = FX_OFF) } }
                 FxChip("Spatial", c.mode == FX_SPATIAL, Modifier.weight(1f)) { upd { it.copy(mode = FX_SPATIAL) } }
                 FxChip("8D", c.mode == FX_8D, Modifier.weight(1f)) { upd { it.copy(mode = FX_8D) } }
             }
             if (c.mode != FX_OFF) {
-                GlassBody(
-                    if (c.mode == FX_SPATIAL) tx("Suara lebih lebar dan terasa punya ruang.")
-                    else tx("Suara berputar mengelilingi kepala."),
-                    Modifier.padding(top = 10.dp)
-                )
+                FxNote(if (c.mode == FX_SPATIAL) tx("Suara lebih lebar dan terasa punya ruang.") else tx("Suara berputar mengelilingi kepala."))
+                FxNote(tx("Paling terasa kalau pakai headphone."))
             }
             if (c.mode == FX_8D) {
-                Text(tx("Kecepatan putar"), color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(tx("Lambat"), tx("Normal"), tx("Cepat")).forEachIndexed { i, t ->
-                        FxChip(t, c.rotate == i, Modifier.weight(1f)) { upd { it.copy(rotate = i) } }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Lambat", "Normal", "Cepat").forEachIndexed { i, t ->
+                        FxChip(tx(t), c.rotate == i, Modifier.weight(1f)) { upd { it.copy(rotate = i) } }
                     }
                 }
             }
-            if (c.mode != FX_OFF) {
-                Text(tx("Paling terasa kalau pakai headphone."), color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-            }
-            Text(tx("Berlaku di HP ini aja, buat musik, video Tube, dan Watch Party."), color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+            FxNote(tx("Berlaku di HP ini aja, buat musik, video Tube, dan Watch Party."))
         }
         GlassActions {
             if (c.active || c.eqOn || c.gains.any { it != 0f }) GlassGhost(tx("Reset")) { upd { FxCfg() } }

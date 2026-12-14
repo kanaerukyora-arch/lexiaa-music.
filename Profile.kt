@@ -110,8 +110,6 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(18.dp))
             Entrance(1) { AccountCard() }
             Spacer(Modifier.height(14.dp))
-            Entrance(1) { StreakCard(store, Modifier) }
-            Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.Groups, "Watch Party", Room.info?.let { txf("Lagi di room: {n}", "n" to it.name) } ?: "Dengerin musik & nonton Tube bareng teman") { onRoom() }

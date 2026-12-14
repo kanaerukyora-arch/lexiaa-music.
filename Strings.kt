@@ -29,8 +29,8 @@ object Lang {
         LangOpt("ja", "日本語")
     )
     private const val KEY = "app_lang"
-    var code by mutableStateOf("id"); private set
-    fun load(sp: SharedPreferences) { code = sp.getString(KEY, "id")?.takeIf { c -> all.any { it.code == c } } ?: "id" }
+    var code by mutableStateOf("en"); private set
+    fun load(sp: SharedPreferences) { code = sp.getString(KEY, "en")?.takeIf { c -> all.any { it.code == c } } ?: "en" }
     fun choose(sp: SharedPreferences, c: String) { code = c; sp.edit().putString(KEY, c).apply() }
     fun index(c: String) = all.indexOfFirst { it.code == c }.coerceAtLeast(0)
 }
@@ -70,6 +70,17 @@ private val D: Map<String, List<String>> = mapOf(
     "Ketuk video buat muter. Ikon + buat masuk antrean." to listOf("Tap a video to play it. Use + to add it to the queue.", "Ketik video untuk main. Ikon + untuk masuk giliran.", "Toca un vídeo para reproducirlo. Usa + para añadirlo a la cola.", "動画をタップで再生。＋でキューに追加します。"),
     "Lu host: kalau keluar, semua anggota ikut keluar dan putarannya berhenti. Room-nya tetap ada dan bisa dimasuki lagi kapan aja." to listOf("You're the host: if you leave, everyone leaves and playback stops. The room stays and can be rejoined anytime.", "Anda hos: jika keluar, semua ahli turut keluar dan main balik berhenti. Bilik kekal dan boleh dimasuki bila-bila masa.", "Eres el anfitrión: si sales, todos salen y la reproducción se detiene. La sala sigue y puedes volver a entrar.", "あなたはホストです。退出すると全員が退出し、再生が止まります。ルームは残り、いつでも再入室できます。"),
     "Putaran di HP lu bakal berhenti. Anggota lain tetap lanjut. Lu bisa masuk lagi dari Room saya." to listOf("Playback on your phone will stop. Others keep going. You can rejoin from My rooms.", "Main balik di telefon anda akan berhenti. Ahli lain terus. Anda boleh masuk semula dari Bilik saya.", "La reproducción en tu móvil se detendrá. Los demás siguen. Puedes volver desde Mis salas.", "このスマホの再生は止まります。他のメンバーは続けます。「マイルーム」から再入室できます。"),
+    // ---- profil channel (Tube & Cinema) ----
+    "Kembali" to listOf("Back", "Kembali", "Atrás", "戻る"),
+    "Gagal memuat profil. Cek internet, lalu buka lagi." to listOf("Couldn't load the profile. Check your connection, then open it again.", "Gagal memuatkan profil. Semak internet, kemudian buka semula.", "No se pudo cargar el perfil. Revisa tu conexión y ábrelo de nuevo.", "プロフィールを読み込めませんでした。接続を確認して、もう一度開いてください。"),
+    "Muat lebih banyak" to listOf("Load more", "Muat lebih banyak", "Cargar más", "もっと読み込む"),
+    "Memuat…" to listOf("Loading…", "Memuatkan…", "Cargando…", "読み込み中…"),
+    "{n} subscribers" to listOf("{n} subscribers", "{n} pelanggan", "{n} suscriptores", "登録者 {n} 人"),
+    "{n} videos" to listOf("{n} videos", "{n} video", "{n} vídeos", "{n} 本の動画"),
+    "Shorts" to listOf("Shorts", "Shorts", "Shorts", "ショート"),
+    "Live" to listOf("Live", "Langsung", "En vivo", "ライブ"),
+    "Belum ada konten di tab ini." to listOf("No content in this tab yet.", "Belum ada kandungan dalam tab ini.", "Aún no hay contenido en esta pestaña.", "このタブにはまだコンテンツがありません。"),
+    "Belum ada konten di channel ini." to listOf("No content on this channel yet.", "Belum ada kandungan pada saluran ini.", "Aún no hay contenido en este canal.", "このチャンネルにはまだコンテンツがありません。"),
     // ---- navigasi ----
     // ---- manga ----
     "Lanjut baca" to listOf("Continue reading", "Sambung baca", "Seguir leyendo", "続きを読む"),

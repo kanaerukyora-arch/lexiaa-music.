@@ -279,6 +279,7 @@ object YtTube {
 // =====================================================================================
 
 class YtNav {
+    var profileOf by mutableStateOf<String?>(null)
     var open by mutableStateOf(false)
     var tab by mutableIntStateOf(0)         // 0 Beranda, 1 Cari, 2 Koleksi, 3 Riwayat, 4 Pengaturan
     var watching by mutableStateOf(false)   // halaman nonton terbuka
@@ -354,6 +355,9 @@ fun YtApp(ctrl: PlayerController, nav: YtNav) {
             enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180))
         ) { YtWatch(ctrl, nav) }
+        nav.profileOf?.let { id ->
+            ChannelPage(id, { nav.profileOf = null }) { ctrl.playVideo(it.toSong()); nav.watching = true }
+        }
     }
 }
 
@@ -699,8 +703,8 @@ private fun YtWatch(ctrl: PlayerController, nav: YtNav) {
                         if (stats.isNotEmpty()) Text(stats, color = YtMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (d.avatar != null) AsyncImage(d.avatar, null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(CircleShape).background(Tile))
-                            Text(d.channel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                            Text(d.channel + "  ›", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).pressable(0.97f) { nav.profileOf = cur?.id }.padding(horizontal = 12.dp, vertical = 10.dp))
                             // tombol suka: simpan / buang video dari Koleksi
                             Row(
                                 Modifier.clip(RoundedCornerShape(18.dp)).background(ChipOff)

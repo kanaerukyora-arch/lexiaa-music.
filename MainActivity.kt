@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
         GameMode.sync(applicationContext)
         ctrl = PlayerController(applicationContext, store)
         ctrl.connect()
+        MangaUpdateWorker.schedule(applicationContext)
+        if (intent?.getBooleanExtra("openManga", false) == true) openMangaRequest.value = true
         Room.attach(applicationContext, ctrl) // dengarkan bersama
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -80,6 +82,11 @@ class MainActivity : ComponentActivity() {
                 App(ctrl, store, onMic = { startVoice() }, voiceText = voiceText, onVoiceConsumed = { voiceText = null })
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("openManga", false)) openMangaRequest.value = true
     }
 
     override fun onDestroy() {
@@ -101,6 +108,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showPlayer by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
+    LaunchedEffect(openMangaRequest.value) { if (openMangaRequest.value) { showManga = true; openMangaRequest.value = false } }
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed

@@ -1,5 +1,10 @@
 package com.lexiaa.music
 
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -203,12 +208,16 @@ fun CinemaPage(
     if (menuOpen) VideoMenu(ctrl, full, { onFull(!full) }, { menuOpen = false })
     if (full) return
 
-    // ---- isi di bawah video ----
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 140.dp)) {
+    // ---- isi di bawah video + bar menu ----
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var profileOf by remember { mutableStateOf<String?>(null) }
+    profileOf?.let { id -> ChannelPage(id, { profileOf = null }) { if (canControl) ctrl.playVideo(it.toSong()) } }
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)) {
         item {
             if (cur != null) {
                 Text(cur.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 23.sp)
-                if (cur.artist.isNotBlank()) Text(cur.artist, color = WpMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                if (cur.artist.isNotBlank()) Text(cur.artist + "  ›", color = WpMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pressable(0.97f) { profileOf = cur.id }.padding(vertical = 8.dp))
                 Spacer(Modifier.height(10.dp))
             }
             Text(
@@ -222,13 +231,26 @@ fun CinemaPage(
             }
             Spacer(Modifier.height(22.dp))
         }
-        if (canControl) {
-            item { CinemaPick(ctrl) }
-        } else {
-            item { RoomNoPickNotice() }
+        if (tab <= 1) {
+            if (canControl) item(key = "pick$tab") { CinemaPick(ctrl, search = tab == 1) { profileOf = it } }
+            else item { RoomNoPickNotice() }
+        }
+        if (tab == 2 || tab == 3) {
+            val saved = if (tab == 2) YtTube.liked(ctx) else YtTube.history(ctx)
+            if (saved.isEmpty()) item { Text(tx(if (tab == 2) "Belum ada video disukai." else "Belum ada riwayat."), color = WpMuted) }
+            items(saved.size) { i ->
+                val v = saved[i]
+                Row(Modifier.fillMaxWidth().then(if (canControl) Modifier.pressable(0.98f) { ctrl.playVideo(v.toSong()) } else Modifier).padding(vertical = 6.dp)) {
+                    Art(v.toSong(), Modifier.width(112.dp).aspectRatio(16f / 9f), RoundedCornerShape(8.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(v.title, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(v.channel + "  ›", color = WpMuted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.pressable(0.95f) { profileOf = v.id }.padding(vertical = 4.dp))
+                    }
+                }
+            }
         }
         val upcoming = ctrl.queue.drop(ctrl.queueIndex + 1).take(8)
-        if (upcoming.isNotEmpty()) {
+        if ((tab == 0 || tab == 4) && upcoming.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(24.dp))
                 Text(tx("Berikutnya"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -249,7 +271,20 @@ fun CinemaPage(
                 }
             }
         }
-        tail()
+        if (tab == 0 || tab == 4) tail()
+    }
+    Row(Modifier.fillMaxWidth().background(Color(0xFF0E1322)).navigationBarsPadding().height(60.dp)) {
+        listOf("Beranda" to Icons.Rounded.Home, "Cari" to Icons.Rounded.Search, "Koleksi" to Icons.Rounded.VideoLibrary,
+            "Riwayat" to Icons.Rounded.History, "Antrean" to Icons.Rounded.QueueMusic).forEachIndexed { i, (label, icon) ->
+            val color = if (tab == i) Color.White else WpMuted
+            Column(Modifier.weight(1f).fillMaxHeight().pressable(0.9f) { tab = i },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.width(34.dp).height(3.dp).background(if (tab == i) WpRed else Color.Transparent))
+                Icon(icon, null, tint = color, modifier = Modifier.padding(top = 5.dp).size(24.dp))
+                Text(tx(label), color = color, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+    }
     }
 }
 
@@ -297,7 +332,7 @@ private fun PartyControls(ctrl: PlayerController, canControl: Boolean) {
 
 /** Pencarian + video rekomendasi. Ketuk video = putar di layar kecil (BUKAN layar penuh); ikon + = masuk antrean. */
 @Composable
-private fun CinemaPick(ctrl: PlayerController) {
+private fun CinemaPick(ctrl: PlayerController, search: Boolean, onProfile: (String) -> Unit) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -332,7 +367,7 @@ private fun CinemaPick(ctrl: PlayerController) {
     }
 
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (search) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { RoomInput(query, { query = it }, tx("Cari judul, channel, atau lirik")) }
             Spacer(Modifier.width(10.dp))
             RoundIcon(Icons.Rounded.Search) { submit++ }
@@ -365,7 +400,7 @@ private fun CinemaPick(ctrl: PlayerController) {
                 Art(s, Modifier.width(112.dp).aspectRatio(16f / 9f), RoundedCornerShape(8.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(s.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(s.artist, color = WpMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.artist + "  ›", color = WpMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pressable(0.95f) { onProfile(s.id) }.padding(vertical = 4.dp))
                 }
                 Box(Modifier.size(40.dp).pressable(0.85f) { ctrl.addToQueue(s) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Add, null, tint = WpMuted, modifier = Modifier.size(24.dp))

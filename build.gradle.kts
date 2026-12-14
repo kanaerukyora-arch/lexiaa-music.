@@ -139,6 +139,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1") // nonton anime: stream .m3u8
     implementation("androidx.media3:media3-ui:1.4.1")            // nonton anime: PlayerView + kontrol
 
+    implementation("androidx.work:work-runtime-ktx:2.9.1") // cek update manga di latar
+
     // Cover lagu
     implementation("io.coil-kt:coil-compose:2.7.0")
 

@@ -42,16 +42,16 @@ object Dracin {
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).followRedirects(true).build()
 
     private val logs = java.util.ArrayDeque<String>()
-    @Synchronized fun note(s: String) { logs.addLast(s.take(400)); while (logs.size > 30) logs.removeFirst() }
+    @Synchronized fun note(s: String) { logs.addLast(s.take(1500)); while (logs.size > 60) logs.removeFirst() }
     @Synchronized fun dump(): String = logs.joinToString("\n")
 
-    private suspend fun get(url: String, api: Boolean = false): String = withContext(Dispatchers.IO) {
+    private suspend fun get(url: String, api: Boolean = false, log: Boolean = true): String = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(url).header("User-Agent", UA)
         if (api) b.header("Referer", "$BASE/").header("X-API-Key", API_KEY).header("Accept", "application/json, text/plain, */*")
         else b.header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8").header("Accept-Language", "id-ID,id;q=0.9,en;q=0.5")
         client.newCall(b.build()).execute().use { r ->
             val body = r.body?.string().orEmpty()
-            note("GET $url -> ${r.code}, ${body.length} B: ${body.replace(Regex("\\s+"), " ").take(120)}")
+            if (log) note("GET $url -> ${r.code}, ${body.length} B: ${body.replace(Regex("\\s+"), " ").take(120)}")
             if (!r.isSuccessful) throw DracinException("Situs membalas HTTP ${r.code}")
             body
         }
@@ -202,8 +202,39 @@ object Dracin {
                 .map { it.replace("\\/", "/").replace("\\u0026", "&") }.distinct()
                 .forEach { out.add(DStream(it, 0, null)) }
         }
-        if (out.isEmpty()) throw DracinException("Link video nggak ketemu di halaman episode ini")
+        if (out.isEmpty()) {
+            diagnose(html, text)
+            throw DracinException("Link video nggak ketemu di halaman episode ini")
+        }
         return out.distinctBy { it.url }.sortedByDescending { it.quality }
+    }
+
+    private var diagDone = false
+
+    /** Dipanggil kalau link video nggak ketemu: catat petunjuk ke log (kata kunci di data halaman + endpoint /api/ di file JS situs) supaya bisa disalin lewat "Salin log". */
+    private suspend fun diagnose(html: String, text: String) {
+        if (diagDone) return
+        diagDone = true
+        runCatching {
+            for (kw in listOf("videoUrl", "chapterId", "bookId", "episode", "stream", "/api/", "m3u8", "mp4")) {
+                val i = text.indexOf(kw, ignoreCase = true)
+                if (i >= 0) note("flight '$kw' @$i: " + text.substring((i - 80).coerceAtLeast(0), (i + 200).coerceAtMost(text.length)).replace(Regex("\\s+"), " "))
+                else note("flight '$kw': tidak ada")
+            }
+            val srcs = Regex("/_next/static/[^\"'\\\\ ]+?\\.js").findAll(html).map { it.value }.distinct().toList()
+            note("html punya ${srcs.size} file JS")
+            val apiRe = Regex("[\"'`](/api/[A-Za-z0-9_\\-/.?=&]{1,80})")
+            val apis = LinkedHashSet<String>()
+            for (src in srcs.take(40)) {
+                val js = runCatching { get(BASE + src, log = false) }.getOrNull() ?: continue
+                apiRe.findAll(js).forEach { apis.add(it.groupValues[1]) }
+                for (kw in listOf("videoUrls", "x-api-key", "m3u8")) {
+                    val i = js.indexOf(kw, ignoreCase = true)
+                    if (i >= 0) note("js ${src.substringAfterLast('/')} '$kw': " + js.substring((i - 150).coerceAtLeast(0), (i + 250).coerceAtMost(js.length)).replace(Regex("\\s+"), " "))
+                }
+            }
+            note("endpoint /api/ di JS: " + apis.joinToString(" | ").take(1300))
+        }.onFailure { note("diagnose gagal: ${it.message}") }
     }
 
     /** Ambil array JSON setelah `"key":` dengan pencocokan kurung (aman terhadap kurung di dalam string). */

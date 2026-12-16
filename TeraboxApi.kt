@@ -75,7 +75,15 @@ object Terabox {
             client.newCall(req).execute().use { r ->
                 val t = r.body?.string().orEmpty()
                 note("POST fetch-video url=$url -> ${r.code}, ${t.length} B: ${t.replace(Regex("\\s+"), " ").take(300)}")
-                if (!r.isSuccessful) throw TeraboxException("Layanan membalas HTTP ${r.code}")
+                if (!r.isSuccessful) {
+                    val why = runCatching { JSONObject(t).let { it.optString("error").ifBlank { it.optString("message") } } }.getOrNull().orEmpty()
+                    val hint = when {
+                        why.contains("expired", true) || why.contains("401") -> "Kunci API layanan playterabox sudah kedaluwarsa. Ini masalah di sisi mereka, bukan di app; coba lagi nanti."
+                        why.contains("timeout", true) -> "Layanan playterabox kehabisan waktu saat mengambil link. Coba lagi sebentar lagi."
+                        else -> ""
+                    }
+                    throw TeraboxException("HTTP ${r.code}: " + hint.ifBlank { why.ifBlank { "layanan error" } })
+                }
                 t
             }
         } catch (e: TeraboxException) { throw e }

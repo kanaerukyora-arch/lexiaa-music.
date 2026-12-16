@@ -3,9 +3,15 @@ package com.lexiaa.music
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Process
+import androidx.annotation.RequiresApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -90,15 +96,42 @@ object SongDetect {
 
     /** Rekam suara dari mic (mono 16 kHz) lalu bungkus jadi WAV. Panggil setelah izin RECORD_AUDIO diberikan. */
     @SuppressLint("MissingPermission")
-    suspend fun record(): Rec = withContext(Dispatchers.IO) {
+    suspend fun record(): Rec = capture(400) {
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = AudioRecord(
+        AudioRecord(
             MediaRecorder.AudioSource.MIC, RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, RATE)
         )
+    }
+
+    /** Rekam audio yang diputar app lain di HP ini (TikTok dll) lewat MediaProjection. Android 10+. */
+    @RequiresApi(29)
+    @SuppressLint("MissingPermission")
+    suspend fun recordPlayback(proj: MediaProjection): Rec = capture(100) {
+        val cfg = AudioPlaybackCaptureConfiguration.Builder(proj)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .excludeUid(Process.myUid()) // suara dari Lexiaa sendiri jangan ikut
+            .build()
+        AudioRecord.Builder()
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(RATE * 2)
+            .setAudioPlaybackCaptureConfig(cfg)
+            .build()
+    }
+
+    private suspend fun capture(silentPeak: Int, make: () -> AudioRecord): Rec = withContext(Dispatchers.IO) {
+        val rec = make()
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
-            throw IOException("Mic nggak bisa dipakai, coba lagi")
+            throw IOException("Perekam suara nggak bisa dipakai, coba lagi")
         }
         val total = RATE * 2 * REC_SEC
         val pcm = ByteArray(total)
@@ -115,11 +148,11 @@ object SongDetect {
             runCatching { rec.stop() }
             rec.release()
         }
-        Rec(wav(pcm), isSilent(pcm))
+        Rec(wav(pcm), isSilent(pcm, silentPeak))
     }
 
     /** Rekaman nyaris hening: nggak usah kirim ke server (hemat jatah request) */
-    private fun isSilent(pcm: ByteArray): Boolean {
+    private fun isSilent(pcm: ByteArray, threshold: Int): Boolean {
         var peak = 0
         var i = 0
         while (i + 1 < pcm.size) {
@@ -128,7 +161,7 @@ object SongDetect {
             if (abs(s) > peak) peak = abs(s)
             i += 2
         }
-        return peak < 400
+        return peak < threshold
     }
 
     private fun wav(pcm: ByteArray): ByteArray {
@@ -238,6 +271,7 @@ fun DetectSongDialog(ctrl: PlayerController, yt: YtNav, onSearch: (String) -> Un
     val ctx = LocalContext.current
     var st by remember { mutableStateOf<Det>(Det.Listening) }
     var round by remember { mutableIntStateOf(0) }
+    var bubbleOn by remember { mutableStateOf(DetectBg.enabled(ctx)) }
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -302,6 +336,23 @@ fun DetectSongDialog(ctrl: PlayerController, yt: YtNav, onSearch: (String) -> Un
             Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(22.dp).aspectRatio(810f / 646f))
             Spacer(Modifier.width(10.dp))
             GlassTitle(tx("Deteksi Lagu"))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Text(tx("Tombol melayang"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(tx("Deteksi lagu dari app lain (TikTok dll) tanpa buka Lexiaa"), color = DetMuted, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            LexSwitch(bubbleOn) { want ->
+                if (!want) {
+                    DetectBg.disable(ctx); bubbleOn = false
+                } else when {
+                    Build.VERSION.SDK_INT < 29 -> ctrl.showMessage("Fitur ini butuh Android 10 ke atas")
+                    !granted -> ask.launch(Manifest.permission.RECORD_AUDIO)
+                    !FloatingTube.canDraw(ctx) -> { ctrl.showMessage("Aktifkan dulu izin \"Tampil di atas app lain\", lalu nyalakan lagi"); FloatingTube.askPermission(ctx) }
+                    else -> { DetectBg.enable(ctx); bubbleOn = true }
+                }
+            }
         }
         when (val s = st) {
             Det.Listening -> {

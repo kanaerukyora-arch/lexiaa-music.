@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
         ctrl.connect()
         MangaUpdateWorker.schedule(applicationContext)
         if (intent?.getBooleanExtra("openManga", false) == true) openMangaRequest.value = true
+        handleDetectIntent(intent)
+        DetectBg.resume(applicationContext) // tombol melayang deteksi lagu: muncul lagi kalau saklarnya menyala
         Room.attach(applicationContext, ctrl) // dengarkan bersama
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -88,6 +90,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("openManga", false)) openMangaRequest.value = true
+        handleDetectIntent(intent)
+    }
+
+    /** Ketukan notifikasi hasil deteksi lagu */
+    private fun handleDetectIntent(i: Intent?) {
+        if (i == null) return
+        if (i.getBooleanExtra("detectPlay", false)) detectPlayRequest.value = true
+        if (i.getBooleanExtra("detectSearch", false)) detectSearchRequest.value = true
+        if (i.getBooleanExtra("detectMic", false)) detectMicRequest.value = true
     }
 
     override fun onDestroy() {
@@ -131,6 +142,29 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         if (i == tab) libNav.reset() // ketuk tab Koleksi lagi = balik ke halaman utamanya
         profNav.reset()              // Profil selalu mulai dari halaman awal (bukan nyangkut di Pengaturan/Riwayat)
         tab = i
+    }
+
+    // ketukan notifikasi hasil deteksi lagu (latar belakang)
+    LaunchedEffect(detectPlayRequest.value) {
+        if (detectPlayRequest.value) {
+            detectPlayRequest.value = false
+            val s = detectPending
+            detectPending = null
+            if (s != null) {
+                var t = 0
+                while (ctrl.player == null && t < 20) { delay(250); t++ } // tunggu pemutar siap kalau app baru dibuka
+                if (s.video) { ctrl.playVideo(s); yt.open = true; yt.watching = true } else ctrl.play(s)
+            }
+        }
+    }
+    LaunchedEffect(detectSearchRequest.value) {
+        if (detectSearchRequest.value) {
+            detectSearchRequest.value = false
+            detectPendingQuery?.let { q -> detectPendingQuery = null; pendingQuery = q; go(1) }
+        }
+    }
+    LaunchedEffect(detectMicRequest.value) {
+        if (detectMicRequest.value) { detectMicRequest.value = false; showDetect = true }
     }
 
     // hasil suara -> buka Cari dengan kata itu

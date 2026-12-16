@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Booster perlu daftar app berikon (buat nutup proses latar) dan app launcher -->
@@ -62,5 +63,27 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Mendeteksi game yang dibuka untuk booster performa, overlay FPS/ping, dan mode musik" />
         </service>
+
+        <!-- Deteksi lagu di latar: tombol melayang, layar izin rekam, dan layanan perekam audio app lain -->
+        <service
+            android:name=".DetectBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Tombol melayang buat mendeteksi lagu dari app lain" />
+        </service>
+
+        <service
+            android:name=".DetectCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".DetectCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

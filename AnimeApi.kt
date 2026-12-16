@@ -243,7 +243,12 @@ private object StreamX {
         doc.select("select.mirror option[value], select#mirror option[value]").forEach { o ->
             val v = o.attr("value").trim()
             if (v.isEmpty()) return@forEach
-            val src = if (v.startsWith("http")) v else b64(v)?.let { Jsoup.parseBodyFragment(it).selectFirst("iframe[src]")?.attr("src") }
+            val src = if (v.startsWith("http")) v else b64(v)?.let { h ->
+                val f = Jsoup.parseBodyFragment(h)
+                f.selectFirst("iframe[src]")?.attr("src")?.takeIf { it.isNotBlank() }
+                    ?: f.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
+                    ?: f.selectFirst("iframe[data-src]")?.attr("data-src")
+            }
             add(o.text().trim(), src)
         }
         // AnimeSail: iframe ter-encode base64 di atribut data-em
@@ -260,6 +265,39 @@ private object StreamX {
         }
         directRe.findAll(rawHtml.replace("\\/", "/")).forEach { add("Langsung", it.value) }
         return out.values.sortedBy { if (it.direct) 0 else 1 }
+    }
+
+    // Host unduhan yang kemungkinan bisa diurai AnimeResolver jadi video langsung. Mega/GDrive/dll dilewati
+    // (nggak bisa diputar ExoPlayer, cuma bikin lambat).
+    private val dlHostOk = Regex("(?i)pixeldrain|pdrain|mp4upload|streamtape|strtape|dood|ds2play|streamwish|wishfast|filelions|vidhide|wibufile|blogger|acefile|krakenfiles|mixdrop|filemoon")
+
+    /**
+     * Link unduhan per kualitas di halaman episode (sumber utama pilihan 360p/480p/720p/1080p):
+     *  - Themesia/Animexin: .soraddlx > .soraurlx (strong = kualitas, a = host), cadangan .dlbox ul li
+     *  - Otakudesu: .download ul li (strong = kualitas, a = host)
+     */
+    fun downloads(doc: Document, pageUrl: String): List<AStream> {
+        val out = LinkedHashMap<String, AStream>()
+        fun add(host: String, href: String, qLabel: String) {
+            var u = href.trim()
+            if (u.isBlank() || u.startsWith("javascript") || u.startsWith("#")) return
+            if (u.startsWith("//")) u = "https:$u"
+            if (!u.startsWith("http")) u = tryOrNull { java.net.URI(pageUrl).resolve(u).toString() }.orEmpty()
+            if (u.isBlank()) return
+            if (!(dlHostOk.containsMatchIn(host) || dlHostOk.containsMatchIn(u) || isDirectUrl(u))) return
+            val q = qualityOfText(qLabel)
+            val label = (host.ifBlank { "Unduh" } + if (q > 0) " ${q}p" else "").trim()
+            out.putIfAbsent(u, AStream(label, u, isDirectUrl(u), quality = q))
+        }
+        doc.select(".soraddlx .soraurlx").forEach { b ->
+            val q = b.selectFirst("strong")?.text().orEmpty()
+            b.select("a[href]").forEach { add(it.text().trim(), it.attr("href"), q) }
+        }
+        doc.select(".download ul li, .dlbox ul li").forEach { li ->
+            val q = li.selectFirst("strong")?.text().orEmpty()
+            li.select("a[href]").forEach { add(it.text().trim(), it.attr("href"), q) }
+        }
+        return out.values.toList()
     }
 
     /** Samehadaku-style: tombol server di-load lewat admin-ajax (action=player_ajax) */
@@ -304,7 +342,7 @@ abstract class AnimeSource(val id: String, val name: String, val hosts: List<Str
         val (d, html) = docRaw(ep.url)
         val fromPage = StreamX.fromDoc(d, html, ep.url)
         val ajax = StreamX.ajax(d, base, ep.url)
-        val all = (ajax + fromPage).distinctBy { it.url }.sortedBy { if (it.direct) 0 else 1 }
+        val all = (ajax + fromPage + StreamX.downloads(d, ep.url)).distinctBy { it.url }.sortedBy { if (it.direct) 0 else 1 }
         AnimeHttp.note("streams ${ep.url}: iframe=${d.select("iframe").size} mirror=${d.select("select.mirror option").size} ajaxOpts=${d.select("[data-post][data-nume]").size} video=${d.select("video").size} -> ${all.size} kandidat (${all.count { it.direct }} langsung)")
         return all
     }
@@ -378,9 +416,12 @@ open class ThemesiaSource(id: String, name: String, hosts: List<String>, adult: 
     }
 
     override suspend fun latest(page: Int): List<Anime> {
-        val p = if (page <= 1) "" else "&page=$page"
-        val list = tryOrNull { parseCards(doc("/anime/?status=&type=&order=update$p")) }.orEmpty()
-        if (list.isNotEmpty()) return list
+        val tries = if (page <= 1) listOf("/anime/?status=&type=&order=update")
+        else listOf("/anime/?status=&type=&order=update&page=$page", "/anime/page/$page/?status=&type=&order=update")
+        for (u in tries) {
+            val r = tryOrNull { parseCards(doc(u)) }.orEmpty()
+            if (r.isNotEmpty()) return r
+        }
         return parseCards(doc(if (page <= 1) "/" else "/page/$page/"))
     }
 
@@ -441,7 +482,7 @@ object Anoboy : ThemesiaSource("anoboy", "Anoboy", listOf("anoboy.be"))
 //  OTAKUDESU
 // =====================================================================================
 
-object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.blog", "otakudesu.cloud")) {
+object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.show", "otakudesu.blog", "otakudesu.cloud", "otakudesu.io")) {
 
     private fun parseVenz(doc: Document): List<Anime> {
         val out = LinkedHashMap<String, Anime>()
@@ -514,7 +555,9 @@ object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.blog"
     override suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
         val (d, html) = docRaw(ep.url)
         val out = ArrayList<AStream>()
-        val ajaxUrl = "$base/wp-admin/admin-ajax.php"
+        // ajax HARUS ke host yang sama dengan halaman episode (POST yang kena redirect berubah jadi GET dan gagal)
+        val origin = ep.url.substringBefore("://") + "://" + ep.url.substringAfter("://").substringBefore("/")
+        val ajaxUrl = "$origin/wp-admin/admin-ajax.php"
         val nonce = tryOrNull { JSONObject(AnimeHttp.post(ajaxUrl, mapOf("action" to ACT_NONCE), ep.url)).optString("data") }.orEmpty()
         if (nonce.isNotBlank()) {
             for (ul in d.select(".mirrorstream ul")) {
@@ -535,8 +578,9 @@ object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.blog"
             }
         }
         val fromPage = StreamX.fromDoc(d, html, ep.url)
-        AnimeHttp.note("otakudesu streams ${ep.url}: ajax=${out.size} halaman=${fromPage.size}")
-        return (out + fromPage).distinctBy { it.url }
+        val dl = StreamX.downloads(d, ep.url)
+        AnimeHttp.note("otakudesu streams ${ep.url}: ajax=${out.size} halaman=${fromPage.size} unduhan=${dl.size}")
+        return (out + fromPage + dl).distinctBy { it.url }
     }
 }
 
@@ -605,7 +649,7 @@ object Alqanime : ThemesiaSource("alqanime", "Alqanime", listOf("alqanime.net"))
 object Anichin : ThemesiaSource("anichin", "Anichin", listOf("anichin.cafe", "anichin.team"))
 object Animasu : ThemesiaSource("animasu", "Animasu", listOf("animasu.cc", "animasu.top"))
 object AnimeSail : ThemesiaSource("animesail", "AnimeSail", listOf("animesail.in", "animesail.com"))
-object Animexin : ThemesiaSource("animexin", "Animexin", listOf("animexin.dev", "animexin.vip"))
+object Animexin : ThemesiaSource("animexin", "Animexin", listOf("animexin.top", "animexin.dev", "animexin.vip", "animexin.xyz"))
 object Donghub : ThemesiaSource("donghub", "Donghub", listOf("donghub.vip"))
 object Dubbindo : ThemesiaSource("dubbindo", "Dubbindo", listOf("dubbindo.site"))
 object Kuronime : ThemesiaSource("kuronime", "Kuronime", listOf("kuronime.biz", "kuronime.sbs"))

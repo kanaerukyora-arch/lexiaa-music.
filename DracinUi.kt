@@ -336,7 +336,11 @@ private fun DcPlayer(s: DStream, modifier: Modifier, onEnded: () -> Unit, onFull
         val http = DefaultHttpDataSource.Factory().setUserAgent(Dracin.UA)
             .setDefaultRequestProperties(mapOf("Referer" to Dracin.BASE + "/")).setAllowCrossProtocolRedirects(true)
         val item = MediaItem.Builder().setUri(s.url).apply { if (s.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build().apply {
+        // proxy HLS situs (/api/hlsq/...) minta X-API-Key; header ini hanya dikirim ke dracinema.com
+        val keyed = androidx.media3.datasource.ResolvingDataSource.Factory(http, androidx.media3.datasource.ResolvingDataSource.Resolver { spec ->
+            if (spec.uri.host?.endsWith("dracinema.com") == true) spec.withAdditionalHeaders(mapOf("X-API-Key" to Dracin.API_KEY, "Origin" to Dracin.BASE)) else spec
+        })
+        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(keyed)).build().apply {
             setMediaItem(item); prepare(); playWhenReady = true
         }
     }

@@ -2,8 +2,10 @@ package com.lexiaa.music
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -36,7 +38,7 @@ data class DStream(val url: String, val quality: Int, val cdn: String?) {
 object Dracin {
     const val BASE = "https://dracinema.com"
     const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-    private const val API_KEY = "xb3MdwdLrZrpaDXvrLLwfP=="
+    const val API_KEY = "xb3MdwdLrZrpaDXvrLLwfP=="
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).followRedirects(true).build()
@@ -168,11 +170,123 @@ object Dracin {
         return DDetail(fallback.copy(title = title, cover = cover, intro = synopsis), genres(doc), eps)
     }
 
-    // ------------------------------------------------------------------ link video
-    private val flight = Regex("self\\.__next_f\\.push\\(\\[\\d+,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\]\\)", RegexOption.DOT_MATCHES_ALL)
+    // ------------------------------------------------------------------ link video (API /api/playback)
+    // Alur dari kode situs (4199-*.js):  POST /api/playback  {movieKey, episode}
+    //   -> { token: "..." }  -> token didekode -> { kind:"ok", data:{detail:{videoUrls:[...]}}, subtitle, providerCode }
+    //   kind lain: "login_required" | "vip_required" | "unreleased".
+    // Video HLS lewat proxy situs: /api/hlsq/<angka>.m3u8?u=...  (player wajib kirim X-API-Key, lihat DracinUi.kt)
+
+    private fun postJson(path: String, body: JSONObject): Pair<Int, String> {
+        val req = Request.Builder().url(BASE + path)
+            .header("User-Agent", UA).header("Referer", "$BASE/").header("Origin", BASE)
+            .header("X-API-Key", API_KEY).header("Accept", "application/json, text/plain, */*")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        client.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            note("POST $path $body -> ${r.code}, ${txt.length} B: ${txt.replace(Regex("\\s+"), " ").take(400)}")
+            return r.code to txt
+        }
+    }
+
+    private fun b64(s: String): String? = runCatching {
+        val t = s.trim().replace('-', '+').replace('_', '/')
+        var bytes = android.util.Base64.decode(t, android.util.Base64.DEFAULT)
+        if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
+            bytes = java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes()
+        String(bytes, Charsets.UTF_8)
+    }.getOrNull()
+
+    /** Dekode `token` ke JSONObject: coba JSON langsung, base64(+gzip), JWT (bagian tengah), dan beberapa varian. */
+    private fun decodeToken(tok: Any?): JSONObject? {
+        if (tok is JSONObject) return tok
+        val t = (tok as? String)?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        val cands = ArrayList<String>()
+        cands.add(t)
+        cands.add(t.removePrefix("\"").removeSuffix("\""))
+        b64(t)?.let { cands.add(it) }
+        val parts = t.split('.')
+        if (parts.size >= 2) for (x in parts) b64(x)?.let { cands.add(it) }
+        if (t.contains(':')) b64(t.substringAfter(':'))?.let { cands.add(it) }
+        b64(t.reversed())?.let { cands.add(it) }
+        // base64 yang isinya base64 lagi
+        for (c in cands.toList()) b64(c)?.let { cands.add(it) }
+        for (c in cands) {
+            val j = runCatching { JSONObject(c.trim()) }.getOrNull() ?: continue
+            return j
+        }
+        return null
+    }
+
+    /** Cari array `videoUrls` di mana pun posisinya dalam JSON. */
+    private fun findVideoUrls(o: Any?): JSONArray? {
+        when (o) {
+            is JSONObject -> {
+                o.optJSONArray("videoUrls")?.let { return it }
+                for (k in o.keys()) findVideoUrls(o.opt(k))?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until o.length()) findVideoUrls(o.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    private fun parseVideoUrls(arr: JSONArray): List<DStream> {
+        val out = ArrayList<DStream>()
+        for (i in 0 until arr.length()) {
+            val e = arr.opt(i)
+            if (e is String) { abs(e)?.let { out.add(DStream(it, 0, null)) }; continue }
+            val o = e as? JSONObject ?: continue
+            val u = abs(listOf("url", "videoUrl", "src", "playUrl", "link").map { o.optString(it) }.firstOrNull { it.isNotBlank() }) ?: continue
+            val q = o.optInt("quality", o.optInt("definition", o.optInt("resolution", 0)))
+            val cdn = listOf("cdn", "provider", "name").map { o.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }
+            out.add(DStream(u, q, cdn))
+        }
+        return out
+    }
+
+    /** Resolusi pemutaran lewat API. Lempar DracinException kalau situs minta login/VIP/belum rilis; null kalau gagal teknis (lanjut ke cadangan). */
+    private suspend fun streamFromApi(playPath: String): List<DStream>? = withContext(Dispatchers.IO) {
+        val parts = playPath.removePrefix("/play/").substringBefore('?').trim('/').split('/')
+        val key = parts.firstOrNull().orEmpty()
+        val epStr = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "1"
+        if (key.isBlank()) return@withContext null
+        val variants = listOf<Any>(epStr.toIntOrNull() ?: epStr, epStr)
+        for (ep in variants.distinct()) {
+            val (code, txt) = try { postJson("/api/playback", JSONObject().put("movieKey", key).put("episode", ep)) }
+                              catch (e: Exception) { note("POST /api/playback error: ${e.message}"); return@withContext null }
+            if (code !in 200..299) continue
+            val resp = runCatching { JSONObject(txt) }.getOrNull() ?: run { note("playback: balasan bukan JSON"); null } ?: continue
+            val tokObj = resp.opt("token")
+            val dec = decodeToken(tokObj) ?: (if (resp.has("data") || resp.has("kind")) resp else null)
+            if (dec == null) {
+                note("playback: token TIDAK bisa didekode (bukan json/base64/jwt). token[0..160]=${resp.optString("token").take(160)}")
+                return@withContext null
+            }
+            note("playback: token terdekode, kunci=${dec.keys().asSequence().toList()} kind=${dec.optString("kind")} provider=${dec.optString("providerCode")} melolo=${dec.optBoolean("needsMeloloServiceWorker")}")
+            when (dec.optString("kind")) {
+                "login_required" -> throw DracinException("Episode ini butuh login di dracinema.com")
+                "vip_required" -> throw DracinException("Episode ini khusus VIP di dracinema.com")
+                "unreleased" -> throw DracinException("Episode ini belum dirilis")
+            }
+            val arr = findVideoUrls(dec)
+            if (arr == null || arr.length() == 0) { note("playback: videoUrls kosong. isi=${dec.toString().take(500)}"); return@withContext null }
+            val list = parseVideoUrls(arr)
+            note("playback: ${list.size} stream, contoh: ${list.take(2).joinToString { it.url.take(120) }}")
+            if (list.isNotEmpty()) return@withContext list.distinctBy { it.url }.sortedByDescending { it.quality }
+        }
+        null
+    }
 
     suspend fun stream(playPath: String): List<DStream> {
         val p = if (playPath.startsWith("/play/")) playPath else "/play/${playPath.trimStart('/')}"
+        streamFromApi(p)?.let { return it }
+        return streamFromHtml(p)   // cadangan lama (sekaligus menulis diagnosa ke log)
+    }
+
+    // ------------------------------------------------------------------ cadangan: link video dari HTML halaman
+    private val flight = Regex("self\\.__next_f\\.push\\(\\[\\d+,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\]\\)", RegexOption.DOT_MATCHES_ALL)
+
+    private suspend fun streamFromHtml(p: String): List<DStream> {
         val html = get(BASE + p)
 
         // gabungkan semua potongan data Next.js (string literal JS -> dekode lewat parser JSON)
@@ -228,7 +342,7 @@ object Dracin {
             for (src in srcs.take(40)) {
                 val js = runCatching { get(BASE + src, log = false) }.getOrNull() ?: continue
                 apiRe.findAll(js).forEach { apis.add(it.groupValues[1]) }
-                for (kw in listOf("/api/playback", "/api/hlsq")) {
+                for (kw in listOf("function it(", "const it=", "/api/hlsq", "atob(")) {
                     var from = 0; var shown = 0
                     while (shown < 4) {
                         val i = js.indexOf(kw, from)

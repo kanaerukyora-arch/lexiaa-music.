@@ -228,9 +228,16 @@ object Dracin {
             for (src in srcs.take(40)) {
                 val js = runCatching { get(BASE + src, log = false) }.getOrNull() ?: continue
                 apiRe.findAll(js).forEach { apis.add(it.groupValues[1]) }
-                for (kw in listOf("videoUrls", "x-api-key", "m3u8")) {
-                    val i = js.indexOf(kw, ignoreCase = true)
-                    if (i >= 0) note("js ${src.substringAfterLast('/')} '$kw': " + js.substring((i - 150).coerceAtLeast(0), (i + 250).coerceAtMost(js.length)).replace(Regex("\\s+"), " "))
+                for (kw in listOf("/api/playback", "/api/hlsq")) {
+                    var from = 0; var shown = 0
+                    while (shown < 4) {
+                        val i = js.indexOf(kw, from)
+                        if (i < 0) break
+                        from = i + kw.length
+                        if (js.startsWith("/event", from)) continue
+                        note("js ${src.substringAfterLast('/')} '$kw' @$i: " + js.substring((i - 500).coerceAtLeast(0), (i + 700).coerceAtMost(js.length)).replace(Regex("\\s+"), " "))
+                        shown++
+                    }
                 }
             }
             note("endpoint /api/ di JS: " + apis.joinToString(" | ").take(1300))

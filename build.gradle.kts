@@ -72,6 +72,8 @@ android {
         // versionCode otomatis naik tiap build di GitHub Actions, jadi APK baru selalu bisa menimpa yang lama
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.8"
+        // token AudD (deteksi lagu) diisi dari GitHub Secret AUDD_TOKEN saat build; kosong = fitur tampil pesan "token belum dipasang"
+        buildConfigField("String", "AUDD_TOKEN", "\"${System.getenv("AUDD_TOKEN") ?: ""}\"")
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub
@@ -92,7 +94,7 @@ android {
     // build release jangan digagalkan lint (kita cuma butuh APK-nya)
     lint { checkReleaseBuilds = false; abortOnError = false }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
     // video About harus tersimpan tanpa kompresi supaya bisa dibuka lewat file descriptor
     androidResources { noCompress += listOf("mp4") }

@@ -25,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
@@ -106,6 +107,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     val profNav = remember { ProfNav() }
     val yt = remember { YtNav() } // menu YouTube (dibuka dari sidebar)
     var showPlayer by remember { mutableStateOf(false) }
+    var showDetect by remember { mutableStateOf(false) } // pop-up deteksi lagu
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
     LaunchedEffect(openMangaRequest.value) { if (openMangaRequest.value) { showManga = true; openMangaRequest.value = false } }
@@ -173,6 +175,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Search) { go(1) }
+                PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.GraphicEq) { showDetect = true }
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Mic) { onMic() }
             }
             MiniPlayer(ctrl, store, onOpen = { showPlayer = true })
@@ -216,6 +219,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
     AddToPlaylistDialog(store, ctrl)
     if (showNovelClosed) NovelClosedDialog { showNovelClosed = false }
+    if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
     BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showNovel && !showRoom) { tab = 0 }

@@ -325,18 +325,26 @@ class DetectCaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun foreground(text: String) {
-        val n = NotificationCompat.Builder(this, DetectBg.CH_BUBBLE)
+    private fun buildNotif(text: String): Notification =
+        NotificationCompat.Builder(this, DetectBg.CH_BUBBLE)
             .setSmallIcon(R.drawable.ic_stat_lexiaa)
             .setContentTitle("Deteksi lagu")
             .setContentText(text)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+
+    /** Dipanggil SEKALI di awal: wajib langsung jadi foreground bertipe mediaProjection selagi izin rekam masih aktif */
+    private fun foreground(text: String) {
         ServiceCompat.startForeground(
-            this, DetectBg.ID_CAPTURE, n,
+            this, DetectBg.ID_CAPTURE, buildNotif(text),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
         )
+    }
+
+    /** Ganti teks notifikasi tanpa memanggil startForeground lagi (setelah rekaman selesai izin rekam sudah dicabut, jadi startForeground tipe mediaProjection akan ditolak sistem) */
+    private fun updateNotif(text: String) {
+        getSystemService(NotificationManager::class.java).notify(DetectBg.ID_CAPTURE, buildNotif(text))
     }
 
     private fun endService() {
@@ -363,7 +371,7 @@ class DetectCaptureService : Service() {
                 ))
                 return
             }
-            foreground("Mencari lagunya…")
+            updateNotif("Mencari lagunya…")
             val out = withContext(Dispatchers.IO) {
                 val heard = SongDetect.recognize(rec.wav)
                     ?: return@withContext BgOutcome("Lagu belum dikenali", "Coba lagi pas bagian lagunya lebih jelas.")

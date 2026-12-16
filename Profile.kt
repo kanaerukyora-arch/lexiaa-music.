@@ -124,10 +124,12 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                 )
             }
             Spacer(Modifier.height(14.dp))
+            val recCtx = androidx.compose.ui.platform.LocalContext.current
             Entrance(3) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.History, "Riwayat", null) { nav.page = P_HISTORY },
-                    MenuItem(Icons.Outlined.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati") { nav.page = P_GAME }
+                    MenuItem(Icons.Outlined.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati") { nav.page = P_GAME },
+                    MenuItem(Icons.Outlined.Videocam, "Rekam layar", null) { recCtx.startActivity(android.content.Intent(recCtx, ScreenRecordActivity::class.java)) }
                 )
             }
             Spacer(Modifier.height(14.dp))

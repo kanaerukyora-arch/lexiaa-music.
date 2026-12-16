@@ -96,7 +96,10 @@ object Webtoon {
         if (body.isBlank()) throw IOException("Webtoon kosong")
         Log.d(TAG, "$path -> ${body.take(300)}")
 
-        val parsed: Any = try { JSONTokener(body).nextValue() } catch (e: Exception) { throw IOException("Respons Webtoon bukan JSON") }
+        val snippet = body.trim().take(120).replace(Regex("\\s+"), " ")
+        val clean = body.trim().removePrefix("\uFEFF").let { b -> val i = b.indexOfFirst { it == '{' || it == '[' }; if (i > 0) b.substring(i) else b }
+        val parsed: Any = try { JSONTokener(clean).nextValue() } catch (e: Exception) { throw IOException("Respons Webtoon bukan JSON: $snippet") }
+        if (parsed !is JSONObject && parsed !is JSONArray) throw IOException("Respons Webtoon bukan JSON: $snippet")
         if (parsed is JSONObject && (parsed.opt("success") == false || parsed.opt("status") == false)) {
             throw IOException(parsed.str("message", "error") ?: "Webtoon error")
         }

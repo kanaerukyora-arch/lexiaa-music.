@@ -96,6 +96,19 @@ fun Modifier.mgGlass(shape: Shape = RoundedCornerShape(20.dp), a: Float = 0.10f)
 @Composable
 fun mgImg(url: String?): Any? {
     if (url == null) return null
+    if (Webtoon.isCdnImage(url) || Webtoon.isApiImage(url)) {
+        val ctx = LocalContext.current
+        return remember(url) {
+            val b = ImageRequest.Builder(ctx)
+            if (Webtoon.isApiImage(url) || Webtoon.proxyImages) {
+                b.data(if (Webtoon.isApiImage(url)) url else Webtoon.proxied(url))
+                    .addHeader("Authorization", "Bearer " + BuildConfig.WEBTOON_KEY)
+            } else {
+                b.data(url).addHeader("Referer", Webtoon.REFERER)
+            }
+            b.build()
+        }
+    }
     if (!Komiku.isKomikuImage(url)) return url
     val ctx = LocalContext.current
     return remember(url) {
@@ -260,6 +273,18 @@ class MangaHomeData {
         key = ""; hero = null; latest = null; rows.clear(); failed = false
         val langs = MKinds[ms.kind].langs
         val lang = ms.lang
+        if (Webtoon.isKind(langs)) {
+            // Webtoon: satu panggilan /home, dibagi ke hero + 3 baris
+            val all = mgTry { Webtoon.home() }
+            hero = all?.take(10) ?: emptyList()
+            latest = emptyList()
+            rows["pop"] = all?.take(15) ?: emptyList()
+            rows["new"] = all?.drop(15)?.take(15) ?: emptyList()
+            rows["top"] = all?.shuffled()?.take(15) ?: emptyList()
+            failed = all.isNullOrEmpty()
+            key = k
+            return
+        }
         val defs = if (lang == "id") listOf("pop" to "followedCount", "new" to "createdAt", "top" to "random")
                    else listOf("pop" to "followedCount", "top" to "rating", "new" to "createdAt")
         coroutineScope {
@@ -287,6 +312,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
     val loading = data.hero == null
 
     fun openGenre(name: String) {
+        if (Webtoon.isKind(langs)) { nav.push(MDest.Browse(MQuery(title = name, origLang = langs, heading = name))); return }
         if (ms.lang == "id") { nav.push(MDest.Browse(MQuery(genre = Komiku.genreSlug(name), origLang = langs, heading = name))); return }
         scope.launch {
             val id = mgTry { MangaDex.tags() }?.get(name.lowercase()) ?: return@launch
@@ -302,7 +328,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text("Lexiaa Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Text("MangaDex + Komiku · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
+                        Text("MangaDex + Komiku + Webtoon · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MgIcon(Icons.Rounded.Search) { nav.push(MDest.Browse(MQuery(origLang = langs), true)) }
@@ -398,7 +424,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
             }
             item {
                 Text(
-                    tx("Sumber: MangaDex & Komiku. Bab dibaca langsung dari server sumbernya."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    tx("Sumber: MangaDex, Komiku & Webtoon. Bab dibaca langsung dari server sumbernya."), color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
             }

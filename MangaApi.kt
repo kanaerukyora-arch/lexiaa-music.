@@ -62,7 +62,11 @@ data class MChapter(
     val mangaId: String = ""
 ) {
     /** "mangadex" atau "komiku" (bab Komiku id-nya berawalan "kmk:") */
-    val source: String get() = if (id.startsWith(Komiku.PREFIX)) Komiku.SRC else "mangadex"
+    val source: String get() = when {
+        id.startsWith(Komiku.PREFIX) -> Komiku.SRC
+        id.startsWith(Webtoon.PREFIX) -> Webtoon.SRC
+        else -> "mangadex"
+    }
     val label: String get() = if (num != null) "Ch. $num" else "Oneshot"
 }
 
@@ -88,7 +92,8 @@ val MKinds = listOf(
     MKind("Semua", emptyList()),
     MKind("Manga", listOf("ja")),
     MKind("Manhwa", listOf("ko")),
-    MKind("Manhua", listOf("zh", "zh-hk"))
+    MKind("Manhua", listOf("zh", "zh-hk")),
+    MKind("Webtoon", Webtoon.LANGS)
 )
 
 /** Bahasa bacaan: kode MangaDex -> nama */

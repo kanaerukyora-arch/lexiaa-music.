@@ -165,6 +165,7 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(m.tags) { t ->
                         MgChip(t, false) {
+                            if (m.sourceId == Webtoon.SRC) { nav.push(MDest.Browse(MQuery(title = t, origLang = Webtoon.LANGS, heading = t))); return@MgChip }
                             if (m.sourceId == Komiku.SRC || ms.lang == "id") { nav.push(MDest.Browse(MQuery(genre = Komiku.genreSlug(t), heading = t))); return@MgChip }
                             scope.launch {
                                 val id = try { MangaDex.tags()[t.lowercase()] } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
@@ -182,7 +183,8 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
                         Text(
                             run {
                                 val fromKomiku = chapters.firstOrNull()?.source == Komiku.SRC
-                                val langName = if (fromKomiku) "Bahasa Indonesia · Komiku" else (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang)
+                                val fromWebtoon = chapters.firstOrNull()?.source == Webtoon.SRC
+                                val langName = if (fromWebtoon) "Webtoon" else if (fromKomiku) "Bahasa Indonesia · Komiku" else (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang)
                                 if (chapters.isEmpty()) langName else txf("{n} bab", "n" to chapters.size) + " · " + langName
                             },
                             color = MgMuted, fontSize = 12.sp

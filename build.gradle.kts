@@ -74,6 +74,8 @@ android {
         versionName = "1.8"
         // token AudD (deteksi lagu) diisi dari GitHub Secret AUDD_TOKEN saat build; kosong = fitur tampil pesan "token belum dipasang"
         buildConfigField("String", "AUDD_TOKEN", "\"${System.getenv("AUDD_TOKEN") ?: ""}\"")
+        // kunci API Webtoon (fazzcode) diisi dari GitHub Secret WEBTOON_KEY saat build; kosong = Webtoon tampil pesan "kunci belum dipasang"
+        buildConfigField("String", "WEBTOON_KEY", "\"${System.getenv("WEBTOON_KEY") ?: ""}\"")
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub

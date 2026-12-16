@@ -215,20 +215,17 @@ object Dracin {
         val t = (tok as? String)?.trim().orEmpty()
         if (t.isEmpty()) return null
         val cands = ArrayList<String>()
+        val parts = t.split('.')
+        if (parts.size >= 2) b64(parts[1])?.let { cands.add(it) }   // JWT: payload = bagian tengah
         cands.add(t)
         cands.add(t.removePrefix("\"").removeSuffix("\""))
         b64(t)?.let { cands.add(it) }
-        val parts = t.split('.')
         if (parts.size >= 2) for (x in parts) b64(x)?.let { cands.add(it) }
         if (t.contains(':')) b64(t.substringAfter(':'))?.let { cands.add(it) }
-        b64(t.reversed())?.let { cands.add(it) }
-        // base64 yang isinya base64 lagi
         for (c in cands.toList()) b64(c)?.let { cands.add(it) }
-        for (c in cands) {
-            val j = runCatching { JSONObject(c.trim()) }.getOrNull() ?: continue
-            return j
-        }
-        return null
+        val parsed = cands.mapNotNull { c -> runCatching { JSONObject(c.trim()) }.getOrNull() }
+        // utamakan objek yang punya isi (kind/data), bukan header JWT {alg,typ}
+        return parsed.firstOrNull { it.has("kind") || it.has("data") || it.has("videoUrls") } ?: parsed.firstOrNull { !it.has("alg") }
     }
 
     /** Cari array `videoUrls` di mana pun posisinya dalam JSON. */
@@ -247,9 +244,10 @@ object Dracin {
         val out = ArrayList<DStream>()
         for (i in 0 until arr.length()) {
             val e = arr.opt(i)
-            if (e is String) { abs(e)?.let { out.add(DStream(it, 0, null)) }; continue }
+            if (e is String) { (if (e.startsWith("/") && !e.startsWith("//")) "https://www.dracinema.com$e" else abs(e))?.let { out.add(DStream(it, 0, null)) }; continue }
             val o = e as? JSONObject ?: continue
-            val u = abs(listOf("url", "videoUrl", "src", "playUrl", "link").map { o.optString(it) }.firstOrNull { it.isNotBlank() }) ?: continue
+            val raw = listOf("url", "videoUrl", "src", "playUrl", "link").map { o.optString(it) }.firstOrNull { it.isNotBlank() } ?: continue
+            val u = if (raw.startsWith("/") && !raw.startsWith("//")) "https://www.dracinema.com$raw" else abs(raw) ?: continue
             val q = o.optInt("quality", o.optInt("definition", o.optInt("resolution", 0)))
             val cdn = listOf("cdn", "provider", "name").map { o.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }
             out.add(DStream(u, q, cdn))
@@ -269,10 +267,10 @@ object Dracin {
         var code = 0; var txt = ""
         var warmed = false
         loop@ for (attempt in 0..3) {
-            val origin = origins[attempt % 2]
-            val meta = attempt >= 1
-            if (attempt >= 1 && !warmed) { warmed = true; runCatching { get(pageUrl) } }   // ambil cookie dari halaman episode
-            val referer = if (attempt >= 1) pageUrl else "$BASE/"
+            val origin = origins[(attempt + 1) % 2]
+            val meta = true
+            if (!warmed) { warmed = true; runCatching { get(pageUrl) } }   // ambil cookie dari halaman episode
+            val referer = pageUrl
             val r = try { postJson("/api/playback", JSONObject().put("movieKey", key).put("episode", ep), origin, referer, meta) }
                     catch (e: Exception) { note("POST /api/playback error: ${e.message}"); return@withContext null }
             code = r.first; txt = r.second

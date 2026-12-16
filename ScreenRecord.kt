@@ -5,8 +5,12 @@ import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.*
 import android.graphics.Color
-import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.view.animation.DecelerateInterpolator
+import kotlin.math.abs
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.*
@@ -20,16 +24,6 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.*
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts as C
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Button
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import java.io.File
@@ -38,20 +32,20 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 @Suppress("DEPRECATION")
-private fun screen(c: Context): DisplayMetrics = DisplayMetrics().also {
+internal fun screen(c: Context): DisplayMetrics = DisplayMetrics().also {
     c.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(it)
 }
 
 /** sisi pendek = res, sisi panjang ikut rasio layar */
-private fun sizeFor(c: Context, res: Int): Pair<Int, Int> {
+internal fun sizeFor(c: Context, res: Int): Pair<Int, Int> {
     val m = screen(c)
     val short = minOf(m.widthPixels, m.heightPixels)
-    val s = minOf(res, short) / 8 * 8
+    val s = res / 8 * 8
     val l = s * maxOf(m.widthPixels, m.heightPixels) / short / 8 * 8
     return if (m.widthPixels < m.heightPixels) s to l else l to s
 }
 
-private fun supported(c: Context, res: Int, fps: Int): Boolean = runCatching {
+internal fun supported(c: Context, res: Int, fps: Int): Boolean = runCatching {
     val codec = MediaCodec.createEncoderByType("video/avc")
     val v = codec.codecInfo.getCapabilitiesForType("video/avc").videoCapabilities
     codec.release()
@@ -59,83 +53,6 @@ private fun supported(c: Context, res: Int, fps: Int): Boolean = runCatching {
     // banyak encoder cuma daftar ukuran lanskap
     v.areSizeAndRateSupported(maxOf(w, h), minOf(w, h), fps.toDouble()) || v.areSizeAndRateSupported(w, h, fps.toDouble())
 }.getOrDefault(false)
-
-class ScreenRecordActivity : ComponentActivity() {
-    private var res = 1080
-    private var fps = 60
-    private var sound = true
-    private var mic = false
-    private var hide = true
-
-    private val projection = registerForActivityResult(C.StartActivityForResult()) { r ->
-        val d = r.data ?: return@registerForActivityResult
-        if (r.resultCode != RESULT_OK) return@registerForActivityResult
-        startForegroundService(Intent(this, ScreenRecordService::class.java)
-            .putExtra("code", r.resultCode).putExtra("data", d).putExtra("res", res).putExtra("fps", fps)
-            .putExtra("sound", sound).putExtra("mic", mic).putExtra("hide", hide))
-        moveTaskToBack(true)
-        finish()
-    }
-    private val perms = registerForActivityResult(C.RequestMultiplePermissions()) { ask() }
-
-    private fun begin() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            return
-        }
-        val need = buildList {
-            if (sound || mic) add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (need.isEmpty()) ask() else perms.launch(need.toTypedArray())
-    }
-
-    private fun ask() {
-        if ((sound || mic) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Izin audio ditolak", Toast.LENGTH_SHORT).show(); return
-        }
-        projection.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
-    }
-
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        if (Build.VERSION.SDK_INT < 26) { finish(); return }
-        val m = screen(this)
-        val short = minOf(m.widthPixels, m.heightPixels)
-        val hz = windowManager.defaultDisplay.supportedModes.maxOf { it.refreshRate }.toInt() + 1
-        val resList = listOf(480, 720, 1080).filter { it <= maxOf(short, 480) }
-        res = resList.last()
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    var tick by remember { mutableIntStateOf(0) }
-                    val fpsList = remember(tick) {
-                        listOf(30, 60, 90, 120).filter { it <= hz && supported(this, res, it) }.ifEmpty { listOf(30) }
-                    }
-                    if (fps !in fpsList) fps = fpsList.last()
-                    Column(Modifier.safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        key(tick) {
-                            Text("Rekam Layar", style = MaterialTheme.typography.headlineSmall)
-                            Text("Resolusi")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                resList.forEach { FilterChip(res == it, { res = it; tick++ }, { Text("${it}p") }) }
-                            }
-                            Text("FPS (sesuai kemampuan HP)")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                fpsList.forEach { FilterChip(fps == it, { fps = it; tick++ }, { Text("$it") }) }
-                            }
-                            if (Build.VERSION.SDK_INT >= 29) FilterChip(sound, { sound = !sound; tick++ }, { Text("Suara HP") })
-                            else sound = false
-                            FilterChip(mic, { mic = !mic; tick++ }, { Text("Mikrofon") })
-                            FilterChip(hide, { hide = !hide; tick++ }, { Text("Sembunyikan tombol saat merekam") })
-                            Button({ begin() }, Modifier.fillMaxWidth()) { Text("Tampilkan tombol rekam") }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 class ScreenRecordService : Service() {
     private var proj: MediaProjection? = null
@@ -184,22 +101,70 @@ class ScreenRecordService : Service() {
         return b.addAction(0, "Stop", pi("stop")).build()
     }
 
+    private var pos: WindowManager.LayoutParams? = null
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun glassBg() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xF22A3145.toInt(), 0xE6121828.toInt())).apply {
+        cornerRadius = dp(32).toFloat(); setStroke(dp(1), 0x40FFFFFF)
+    }
+
+    private fun item(v: ImageView, pad: Int, tap: () -> Unit) = v.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        setPadding(dp(pad), dp(pad), dp(pad), dp(pad))
+        setOnClickListener {
+            animate().scaleX(0.82f).scaleY(0.82f).setDuration(70).withEndAction {
+                animate().scaleX(1f).scaleY(1f).setDuration(130).withEndAction { tap() }.start()
+            }.start()
+        }
+    }
+
     private fun showOverlay(open: Boolean = false) {
         removeOverlay()
-        val box = LinearLayout(this).apply { setBackgroundColor(0xDD111111.toInt()) }
-        fun btn(t: String, f: () -> Unit) = box.addView(TextView(this).apply {
-            text = t; setTextColor(Color.WHITE); textSize = 16f; setPadding(32, 24, 32, 24); setOnClickListener { f() }
-        })
-        if (!open) btn("⏺") { showOverlay(true) } else {
-            if (recorder == null) btn("Mulai") { removeOverlay(); main.postDelayed({ start() }, 400) }
-            else btn(if (paused) "Lanjut" else "Jeda") { togglePause() }
-            btn("Stop") { finishRecording() }
-            btn("✕") { showOverlay() }
+        val box = LinearLayout(this).apply { background = glassBg(); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        fun icon(kind: Int, f: () -> Unit) = box.addView(item(ImageView(this).apply { setImageDrawable(Glyph(kind)) }, 14, f))
+        val logo = item(ImageView(this).apply { setImageResource(R.drawable.lexiaa_symbol) }, 9) {
+            if (open) collapse() else showOverlay(true)
         }
-        val lp = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        box.addView(logo)
+        if (open) {
+            if (recorder == null) icon(Glyph.REC) { removeOverlay(); main.postDelayed({ start() }, 400) }
+            else icon(if (paused) Glyph.PLAY else Glyph.PAUSE) { togglePause() }
+            icon(Glyph.STOP) { finishRecording() }
+        }
+        val lp = pos ?: WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START; x = dp(12); y = resources.displayMetrics.heightPixels / 3
+        }.also { pos = it }
+        var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var moved = false
+        logo.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; sx = lp.x; sy = lp.y; moved = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
+                    if (abs(mx) + abs(my) > dp(8)) moved = true
+                    if (moved) { lp.x = sx + mx; lp.y = sy + my; runCatching { wm.updateViewLayout(box, lp) } }
+                }
+                MotionEvent.ACTION_UP -> if (!moved) v.performClick()
+            }
+            true
+        }
         wm.addView(box, lp)
         overlay = box
+        // ikon muncul bergantian, halus
+        for (k in 1 until box.childCount) box.getChildAt(k).apply {
+            alpha = 0f; translationX = -dp(16).toFloat(); scaleX = 0.6f; scaleY = 0.6f
+            animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setStartDelay(k * 45L)
+                .setDuration(240).setInterpolator(DecelerateInterpolator(2f)).start()
+        }
+    }
+
+    private fun collapse() {
+        val box = overlay ?: return
+        for (k in 1 until box.childCount) box.getChildAt(k).animate()
+            .alpha(0f).translationX(-dp(16).toFloat()).setStartDelay(0).setDuration(150).start()
+        main.postDelayed({ if (overlay === box) showOverlay() }, 160)
     }
 
     private fun removeOverlay() { overlay?.let { runCatching { wm.removeView(it) } }; overlay = null }
@@ -280,7 +245,14 @@ private class Recorder(
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps)
             setFloat("max-fps-to-encoder", fps.toFloat())
         }
-        video.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        // encoder hardware jalan realtime di kecepatan target (lebih ringan, bitrate tetap)
+        f.setInteger(MediaFormat.KEY_PRIORITY, 0)
+        f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
+        try { video.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) } catch (e: Exception) {
+            video.reset()
+            f.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
+            video.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
         surface = video.createInputSurface()
 
         val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000)
@@ -408,4 +380,24 @@ private class Recorder(
         ctx.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
         file.delete()
     }
+}
+
+/** ikon digambar langsung: tajam di semua layar */
+private class Glyph(private val kind: Int) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun draw(c: Canvas) {
+        val r = RectF(bounds); val w = r.width(); val x = r.centerX(); val y = r.centerY()
+        p.color = if (kind == REC) 0xFFFF4D5E.toInt() else Color.WHITE
+        when (kind) {
+            REC -> { c.drawCircle(x, y, w * 0.27f, p); p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.08f
+                c.drawCircle(x, y, w * 0.45f, p); p.style = Paint.Style.FILL }
+            PAUSE -> for (o in listOf(-0.22f, 0.08f)) c.drawRoundRect(x + w * o, y - w * 0.32f, x + w * (o + 0.14f), y + w * 0.32f, w * 0.07f, w * 0.07f, p)
+            PLAY -> c.drawPath(Path().apply { moveTo(x - w * 0.2f, y - w * 0.32f); lineTo(x + w * 0.32f, y); lineTo(x - w * 0.2f, y + w * 0.32f); close() }, p)
+            else -> c.drawRoundRect(x - w * 0.27f, y - w * 0.27f, x + w * 0.27f, y + w * 0.27f, w * 0.1f, w * 0.1f, p)
+        }
+    }
+    override fun setAlpha(a: Int) { p.alpha = a }
+    override fun setColorFilter(f: ColorFilter?) { p.colorFilter = f }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    companion object { const val REC = 0; const val PAUSE = 1; const val PLAY = 2; const val STOP = 3 }
 }

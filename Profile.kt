@@ -57,6 +57,7 @@ private val CardShape = RoundedCornerShape(14.dp)
 private const val P_ROOT = 0
 private const val P_HISTORY = 1
 private const val P_GAME = 2
+private const val P_REC = 77
 private const val P_SETTINGS = 3
 private const val P_THEME = 4
 
@@ -87,6 +88,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
         when (p) {
             P_HISTORY -> HistoryPage(store, ctrl, nav)
             P_GAME -> GameModePage(store, nav)
+            P_REC -> RecordPage(nav)
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
             else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onNovel, onRoom)
@@ -124,12 +126,11 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                 )
             }
             Spacer(Modifier.height(14.dp))
-            val recCtx = androidx.compose.ui.platform.LocalContext.current
             Entrance(3) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.History, "Riwayat", null) { nav.page = P_HISTORY },
                     MenuItem(Icons.Outlined.SportsEsports, "Mode Game", if (store.gameMode) "Aktif" else "Mati") { nav.page = P_GAME },
-                    MenuItem(Icons.Outlined.Videocam, "Rekam layar", null) { recCtx.startActivity(android.content.Intent(recCtx, ScreenRecordActivity::class.java)) }
+                    MenuItem(Icons.Outlined.Videocam, "Rekam layar", null) { nav.page = P_REC }
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -179,7 +180,7 @@ private fun MenuGroup(vararg items: MenuItem) {
 }
 
 @Composable
-private fun PageFrame(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+internal fun PageFrame(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
             Row(Modifier.enter(0), verticalAlignment = Alignment.CenterVertically) {

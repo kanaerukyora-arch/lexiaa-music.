@@ -87,7 +87,6 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <activity android:name=".ScreenRecordActivity" android:exported="false" />
         <service
             android:name=".ScreenRecordService"
             android:exported="false"

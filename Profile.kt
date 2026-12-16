@@ -70,7 +70,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}, onAi: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -91,7 +91,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_REC -> RecordPage(nav)
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onNovel, onRoom)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onNovel, onRoom, onAi)
         }
     }
 }
@@ -99,7 +99,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))
@@ -115,6 +115,12 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.Groups, "Watch Party", Room.info?.let { txf("Lagi di room: {n}", "n" to it.name) } ?: "Dengerin musik & nonton Tube bareng teman") { onRoom() }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Entrance(2) {
+                MenuGroup(
+                    MenuItem(Icons.Outlined.AutoAwesome, "Lexiaa AI", "Rekomendasi lagu, bikin playlist & ngobrol · Gemini") { onAi() }
                 )
             }
             Spacer(Modifier.height(14.dp))

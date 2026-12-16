@@ -123,6 +123,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
     LaunchedEffect(openMangaRequest.value) { if (openMangaRequest.value) { showManga = true; openMangaRequest.value = false } }
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
+    var showDracin by rememberSaveable { mutableStateOf(false) } // nonton dracin (menutupi seluruh layar)
     var showHd by rememberSaveable { mutableStateOf(false) } // HD-in foto & video (menutupi seluruh layar)
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed
@@ -183,7 +184,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -238,6 +239,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             AnimeApp(ctrl, onClose = { showAnime = false })
         }
 
+        // Nonton Dracin: layar penuh di atas semuanya (musik dijeda saat video diputar)
+        AnimatedVisibility(showDracin, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            DracinApp(ctrl, onClose = { showDracin = false })
+        }
+
         // HD-in Foto & Video: layar penuh di atas semuanya
         AnimatedVisibility(showHd, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
             HdApp(onClose = { showHd = false })
@@ -262,7 +268,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showHd && !showNovel && !showRoom) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showHd && !showNovel && !showRoom) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu

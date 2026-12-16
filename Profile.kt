@@ -70,7 +70,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -91,7 +91,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_REC -> RecordPage(nav)
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onNovel, onRoom)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onNovel, onRoom)
         }
     }
 }
@@ -99,7 +99,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))
@@ -123,6 +123,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                     MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
                     MenuItem(Icons.Outlined.MenuBook, "Light Novel", "SakuraNovel · MeioNovel · Reader internal") { onNovel() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() },
+                    MenuItem(Icons.Outlined.LiveTv, "Nonton Dracin", "Drama pendek China · Sub Indo · Dracinema") { onDracin() },
                     MenuItem(Icons.Outlined.AutoFixHigh, "HD-in Foto & Video", "Perbesar resolusi pakai AI · PixelCut · PhotoCat") { onHd() }
                 )
             }

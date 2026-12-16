@@ -404,5 +404,21 @@ private val D: Map<String, List<String>> = mapOf(
     "Cepat" to listOf("Fast", "Pantas", "Rápido", "速い"),
     "Reset" to listOf("Reset", "Set semula", "Restablecer", "リセット"),
     "Vokal" to listOf("Vocal", "Vokal", "Vocal", "ボーカル"),
-    "Elektronik" to listOf("Electronic", "Elektronik", "Electrónica", "エレクトロニック")
+    "Elektronik" to listOf("Electronic", "Elektronik", "Electrónica", "エレクトロニック"),
+    "Nonton Dracin" to listOf("Watch Dracin", "Tonton Dracin", "Ver Dracin", "ドラシンを観る"),
+    "Drama pendek China · Sub Indo · Dracinema" to listOf("Chinese short dramas · Indo subs · Dracinema", "Drama pendek China · Sub Indo · Dracinema", "Dramas cortos chinos · Sub indonesio · Dracinema", "中国ショートドラマ · インドネシア語字幕 · Dracinema"),
+    "Cari judul drama…" to listOf("Search drama title…", "Cari tajuk drama…", "Buscar título de drama…", "ドラマのタイトルを検索…"),
+    "Terbaru" to listOf("Latest", "Terbaharu", "Más recientes", "最新"),
+    "Genre" to listOf("Genre", "Genre", "Género", "ジャンル"),
+    "Nggak ada hasil." to listOf("No results.", "Tiada hasil.", "Sin resultados.", "結果がありません。"),
+    "Gagal memuat" to listOf("Failed to load", "Gagal memuatkan", "Error al cargar", "読み込めませんでした"),
+    "Gagal memuat detail" to listOf("Failed to load details", "Gagal memuatkan butiran", "Error al cargar los detalles", "詳細を読み込めませんでした"),
+    "Salin log" to listOf("Copy log", "Salin log", "Copiar registro", "ログをコピー"),
+    "{n} episode" to listOf("{n} episodes", "{n} episod", "{n} episodios", "{n} 話"),
+    "Putar" to listOf("Play", "Main", "Reproducir", "再生"),
+    "Daftar episode" to listOf("Episode list", "Senarai episod", "Lista de episodios", "エピソード一覧"),
+    "Daftar episode nggak ketemu di halaman ini." to listOf("Episode list not found on this page.", "Senarai episod tidak dijumpai di halaman ini.", "No se encontró la lista de episodios en esta página.", "このページでエピソード一覧が見つかりません。"),
+    "Episode nggak bisa diputar" to listOf("Episode can't be played", "Episod tidak boleh dimainkan", "No se puede reproducir el episodio", "このエピソードは再生できません"),
+    "Sebelumnya" to listOf("Previous", "Sebelumnya", "Anterior", "前へ"),
+    "Kualitas" to listOf("Quality", "Kualiti", "Calidad", "画質")
 )

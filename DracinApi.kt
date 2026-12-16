@@ -1,0 +1,223 @@
+package com.lexiaa.music
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+// =====================================================================================
+//  NONTON DRACIN - lapisan data
+//  Port dari script Node.js "DracinScraper" (Khafa / dracinema.com).
+//  BEDA dari script aslinya: TIDAK ADA data cadangan palsu. Kalau situs gagal, error-nya
+//  ditampilkan apa adanya (dan "Salin log" menyalin catatan request terakhir).
+//  Perbaikan dari script asli:
+//   - regex self.__next_f.push dibenerin (di script asli kerusakan "$$$" bikin stream nggak pernah ketemu)
+//   - link /play/ nggak diasumsikan berakhiran nomor episode
+// =====================================================================================
+
+class DracinException(msg: String) : IOException(msg)
+
+data class Drama(val id: String, val title: String, val cover: String?, val intro: String, val url: String, val epCount: Int = 0)
+data class DEpisode(val url: String, val label: String)
+data class DGenre(val name: String, val slug: String)
+data class DDetail(val drama: Drama, val genres: List<DGenre>, val episodes: List<DEpisode>)
+data class DCatalog(val items: List<Drama>, val genres: List<DGenre>)
+data class DStream(val url: String, val quality: Int, val cdn: String?) {
+    val hls: Boolean get() = url.contains(".m3u8", ignoreCase = true)
+    val label: String get() = (if (quality > 0) "${quality}p" else "Auto") + (cdn?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+}
+
+object Dracin {
+    const val BASE = "https://dracinema.com"
+    const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    private const val API_KEY = "xb3MdwdLrZrpaDXvrLLwfP=="
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).followRedirects(true).build()
+
+    private val logs = java.util.ArrayDeque<String>()
+    @Synchronized fun note(s: String) { logs.addLast(s.take(400)); while (logs.size > 30) logs.removeFirst() }
+    @Synchronized fun dump(): String = logs.joinToString("\n")
+
+    private suspend fun get(url: String, api: Boolean = false): String = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(url).header("User-Agent", UA)
+        if (api) b.header("Referer", "$BASE/").header("X-API-Key", API_KEY).header("Accept", "application/json, text/plain, */*")
+        else b.header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8").header("Accept-Language", "id-ID,id;q=0.9,en;q=0.5")
+        client.newCall(b.build()).execute().use { r ->
+            val body = r.body?.string().orEmpty()
+            note("GET $url -> ${r.code}, ${body.length} B: ${body.replace(Regex("\\s+"), " ").take(120)}")
+            if (!r.isSuccessful) throw DracinException("Situs membalas HTTP ${r.code}")
+            body
+        }
+    }
+
+    private fun abs(u: String?): String? {
+        val s = u?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        return when {
+            s.startsWith("http") -> s
+            s.startsWith("//") -> "https:$s"
+            s.startsWith("/") -> BASE + s
+            else -> "$BASE/$s"
+        }
+    }
+
+    private fun cleanTitle(t: String): String = t
+        .replace(Regex("\\s+Full\\s+Episode\\s+Subtitle\\s+Indonesia\\s+-\\s+Dracinema", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+Sub\\s+Indo\\s+-\\s+Dracinema", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+-\\s+Dracinema", RegexOption.IGNORE_CASE), "")
+        .trim()
+
+    private fun slugOf(t: String): String = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+    /** "/movie/<slug>-<id>" -> id */
+    private fun idOf(path: String): String = path.substringAfterLast('/').substringAfterLast('-')
+
+    // ------------------------------------------------------------------ cari (API resmi situs, pakai X-API-Key)
+    suspend fun search(keyword: String): List<Drama> {
+        val k = keyword.trim()
+        if (k.isEmpty()) return emptyList()
+        val body = get("$BASE/api/search?keyword=${java.net.URLEncoder.encode(k, "UTF-8")}", api = true)
+        val arr: JSONArray = try { JSONObject(body).optJSONArray("data") ?: JSONArray() }
+        catch (e: Exception) { throw DracinException("Balasan pencarian bukan JSON") }
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("originalBookId").ifBlank { o.optString("id") }
+            val title = cleanTitle(Jsoup.parse(o.optString("bookName")).text())
+            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            Drama(
+                id = id, title = title, cover = abs(o.optString("cover")),
+                intro = Jsoup.parse(o.optString("introduction")).text(),
+                url = "/movie/${slugOf(title)}-$id", epCount = o.optInt("chapterCount", 0)
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ beranda & genre (HTML: kartu <a href="/movie/..">)
+    private fun cards(doc: Document): List<Drama> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Drama>()
+        for (a in doc.select("a[href^=/movie/]")) {
+            val href = a.attr("href").substringBefore('?')
+            val id = idOf(href)
+            if (id.isBlank() || !seen.add(id)) continue
+            val img = a.selectFirst("img")
+            val title = cleanTitle((img?.attr("alt").orEmpty()).ifBlank { a.text() })
+            if (title.isBlank()) continue
+            val src = img?.attr("src").orEmpty().ifBlank { img?.attr("data-src").orEmpty() }
+            out.add(Drama(id, title, abs(src), "", href))
+        }
+        return out
+    }
+
+    private fun genres(doc: Document): List<DGenre> {
+        val seen = HashSet<String>()
+        return doc.select("a[href^=/genre/]").mapNotNull { a ->
+            val slug = a.attr("href").removePrefix("/genre/").substringBefore('?').trim('/')
+            val name = a.text().trim()
+            if (slug.isBlank() || name.isBlank() || !seen.add(slug)) null else DGenre(name, slug)
+        }
+    }
+
+    suspend fun catalog(genreSlug: String? = null): DCatalog {
+        val path = if (genreSlug == null) "/" else "/genre/$genreSlug"
+        val doc = Jsoup.parse(get(BASE + path), BASE)
+        val items = cards(doc)
+        if (items.isEmpty()) throw DracinException("Daftar kosong: susunan halaman situs mungkin berubah")
+        return DCatalog(items, genres(doc))
+    }
+
+    // ------------------------------------------------------------------ detail drama
+    suspend fun detail(path: String, fallback: Drama): DDetail {
+        val p = if (path.startsWith("/movie/")) path else "/movie/$path"
+        val doc = Jsoup.parse(get(BASE + p), BASE)
+        val title = cleanTitle(
+            doc.select("h1").map { it.text().trim() }.firstOrNull { it.isNotBlank() && !it.equals("Dracinema", true) }
+                ?: doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()
+        ).ifBlank { fallback.title }
+        val cover = abs(doc.selectFirst("meta[property=og:image]")?.attr("content")) ?: fallback.cover
+
+        var synopsis = doc.select("p[itemprop=description]").text().trim()
+        if (synopsis.isBlank()) {
+            val h = doc.select("h2").firstOrNull { it.text().trim() == "Sinopsis" }
+            var sib = h?.nextElementSibling()
+            while (sib != null && sib.tagName() != "h2") {
+                val t = sib.text().trim()
+                if (t.length > synopsis.length) synopsis = t
+                sib = sib.nextElementSibling()
+            }
+        }
+        if (synopsis.isBlank()) synopsis = fallback.intro
+
+        val seen = HashSet<String>()
+        val eps = ArrayList<DEpisode>()
+        for (a in doc.select("a[href*=/play/]")) {
+            val href = a.attr("href").substringBefore('#')
+            if (href.isBlank() || !seen.add(href)) continue
+            eps.add(DEpisode(href, "Eps ${eps.size + 1}"))
+        }
+        note("detail $p: ${eps.size} link /play/, contoh: ${eps.take(3).joinToString { it.url }}")
+        return DDetail(fallback.copy(title = title, cover = cover, intro = synopsis), genres(doc), eps)
+    }
+
+    // ------------------------------------------------------------------ link video
+    private val flight = Regex("self\\.__next_f\\.push\\(\\[\\d+,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\]\\)", RegexOption.DOT_MATCHES_ALL)
+
+    suspend fun stream(playPath: String): List<DStream> {
+        val p = if (playPath.startsWith("/play/")) playPath else "/play/${playPath.trimStart('/')}"
+        val html = get(BASE + p)
+
+        // gabungkan semua potongan data Next.js (string literal JS -> dekode lewat parser JSON)
+        val merged = StringBuilder()
+        for (m in flight.findAll(html)) {
+            val raw = m.groupValues[1]
+            merged.append(runCatching { JSONArray("[\"$raw\"]").getString(0) }.getOrElse { raw.replace("\\\"", "\"").replace("\\\\", "\\") })
+        }
+        val text = merged.toString()
+        note("play $p: ${flight.findAll(html).count()} potongan flight, ${text.length} B, videoUrls=${text.contains("\"videoUrls\"")}")
+
+        val out = ArrayList<DStream>()
+        val arrText = arrayAfter(text, "\"videoUrls\"")
+        if (arrText != null) {
+            runCatching {
+                val arr = JSONArray(arrText)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.optString("url")
+                    if (u.isNotBlank()) out.add(DStream(u, o.optInt("quality", 0), o.optString("cdn").takeIf { it.isNotBlank() && it != "null" }))
+                }
+            }.onFailure { note("videoUrls gagal di-parse: ${it.message}") }
+        }
+        if (out.isEmpty()) { // cadangan: cari URL .m3u8/.mp4 mentah
+            val direct = Regex("https?:(?:\\\\?/){2}[^\\s\"'\\\\]+?\\.(?:m3u8|mp4)[^\\s\"'\\\\]*")
+            (direct.findAll(text).map { it.value } + direct.findAll(html).map { it.value })
+                .map { it.replace("\\/", "/").replace("\\u0026", "&") }.distinct()
+                .forEach { out.add(DStream(it, 0, null)) }
+        }
+        if (out.isEmpty()) throw DracinException("Link video nggak ketemu di halaman episode ini")
+        return out.distinctBy { it.url }.sortedByDescending { it.quality }
+    }
+
+    /** Ambil array JSON setelah `"key":` dengan pencocokan kurung (aman terhadap kurung di dalam string). */
+    private fun arrayAfter(s: String, key: String): String? {
+        val k = s.indexOf(key)
+        if (k < 0) return null
+        val start = s.indexOf('[', k)
+        if (start < 0) return null
+        var depth = 0; var inStr = false; var esc = false
+        for (i in start until s.length) {
+            val c = s[i]
+            if (inStr) { if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') inStr = false; continue }
+            when (c) { '"' -> inStr = true; '[' -> depth++; ']' -> { depth--; if (depth == 0) return s.substring(start, i + 1) } }
+        }
+        return null
+    }
+}

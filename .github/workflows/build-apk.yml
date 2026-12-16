@@ -23,6 +23,7 @@ jobs:
       - name: Build release APK
         env:
           AUDD_TOKEN: ${{ secrets.AUDD_TOKEN }}
+          WEBTOON_KEY: ${{ secrets.WEBTOON_KEY }}
         run: gradle assembleRelease --no-daemon
       - name: Copy APK
         run: cp ../musikku-build/outputs/apk/release/*.apk lexiaa-music.apk

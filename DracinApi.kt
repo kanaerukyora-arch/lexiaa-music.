@@ -40,7 +40,17 @@ object Dracin {
     const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     const val API_KEY = "xb3MdwdLrZrpaDXvrLLwfP=="
 
-    private val client = OkHttpClient.Builder()
+    private val jar = object : okhttp3.CookieJar {
+        private val store = HashMap<String, MutableList<okhttp3.Cookie>>()
+        @Synchronized override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+            val l = store.getOrPut(url.host) { ArrayList() }
+            for (c in cookies) { l.removeAll { it.name == c.name }; l.add(c) }
+        }
+        @Synchronized override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> =
+            store[url.host].orEmpty().filter { it.matches(url) }
+    }
+
+    private val client = OkHttpClient.Builder().cookieJar(jar)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).followRedirects(true).build()
 
     private val logs = java.util.ArrayDeque<String>()
@@ -176,14 +186,17 @@ object Dracin {
     //   kind lain: "login_required" | "vip_required" | "unreleased".
     // Video HLS lewat proxy situs: /api/hlsq/<angka>.m3u8?u=...  (player wajib kirim X-API-Key, lihat DracinUi.kt)
 
-    private fun postJson(path: String, body: JSONObject): Pair<Int, String> {
-        val req = Request.Builder().url(BASE + path)
-            .header("User-Agent", UA).header("Referer", "$BASE/").header("Origin", BASE)
+    private fun postJson(path: String, body: JSONObject, origin: String, referer: String, fetchMeta: Boolean): Pair<Int, String> {
+        val rb = Request.Builder().url(BASE + path)
+            .header("User-Agent", UA).header("Referer", referer).header("Origin", origin)
             .header("X-API-Key", API_KEY).header("Accept", "application/json, text/plain, */*")
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        client.newCall(req).execute().use { r ->
+            .header("Accept-Language", "id-ID,id;q=0.9,en;q=0.5")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+        if (fetchMeta) rb.header("Sec-Fetch-Site", "same-origin").header("Sec-Fetch-Mode", "cors").header("Sec-Fetch-Dest", "empty")
+            .header("Sec-CH-UA-Mobile", "?1").header("Sec-CH-UA-Platform", "\"Android\"")
+        client.newCall(rb.build()).execute().use { r ->
             val txt = r.body?.string().orEmpty()
-            note("POST $path $body -> ${r.code}, ${txt.length} B: ${txt.replace(Regex("\\s+"), " ").take(400)}")
+            note("POST $path origin=$origin meta=$fetchMeta ${body} -> ${r.code} (${r.request.url.host}), ${txt.length} B: ${txt.replace(Regex("\\s+"), " ").take(400)}")
             return r.code to txt
         }
     }
@@ -250,12 +263,25 @@ object Dracin {
         val key = parts.firstOrNull().orEmpty()
         val epStr = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "1"
         if (key.isBlank()) return@withContext null
-        val variants = listOf<Any>(epStr.toIntOrNull() ?: epStr, epStr)
-        for (ep in variants.distinct()) {
-            val (code, txt) = try { postJson("/api/playback", JSONObject().put("movieKey", key).put("episode", ep)) }
-                              catch (e: Exception) { note("POST /api/playback error: ${e.message}"); return@withContext null }
-            if (code !in 200..299) continue
-            val resp = runCatching { JSONObject(txt) }.getOrNull() ?: run { note("playback: balasan bukan JSON"); null } ?: continue
+        val ep: Any = epStr.toIntOrNull() ?: epStr
+        val pageUrl = BASE + playPath
+        val origins = listOf(BASE, "https://www.dracinema.com")
+        var code = 0; var txt = ""
+        var warmed = false
+        loop@ for (attempt in 0..3) {
+            val origin = origins[attempt % 2]
+            val meta = attempt >= 1
+            if (attempt >= 1 && !warmed) { warmed = true; runCatching { get(pageUrl) } }   // ambil cookie dari halaman episode
+            val referer = if (attempt >= 1) pageUrl else "$BASE/"
+            val r = try { postJson("/api/playback", JSONObject().put("movieKey", key).put("episode", ep), origin, referer, meta) }
+                    catch (e: Exception) { note("POST /api/playback error: ${e.message}"); return@withContext null }
+            code = r.first; txt = r.second
+            if (code in 200..299) break@loop
+            if (!txt.contains("origin_refused")) break@loop
+        }
+        run {
+            if (code !in 200..299) return@withContext null
+            val resp = runCatching { JSONObject(txt) }.getOrNull() ?: run { note("playback: balasan bukan JSON"); return@withContext null }
             val tokObj = resp.opt("token")
             val dec = decodeToken(tokObj) ?: (if (resp.has("data") || resp.has("kind")) resp else null)
             if (dec == null) {
@@ -342,7 +368,7 @@ object Dracin {
             for (src in srcs.take(40)) {
                 val js = runCatching { get(BASE + src, log = false) }.getOrNull() ?: continue
                 apiRe.findAll(js).forEach { apis.add(it.groupValues[1]) }
-                for (kw in listOf("function it(", "const it=", "/api/hlsq", "atob(")) {
+                for (kw in listOf("X-API-Key", "baseURL", "withCredentials", "/api/hlsq")) {
                     var from = 0; var shown = 0
                     while (shown < 4) {
                         val i = js.indexOf(kw, from)

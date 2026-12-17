@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -151,7 +153,7 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                         Spacer(Modifier.size(6.dp))
                         Text("Lexiaa AI", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(tx("Teman ngobrol & tukang rekomendasi"), color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(chat.provider.label + " • " + tx("Teman ngobrol & tukang rekomendasi"), color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (chat.convs.isNotEmpty()) MgIcon(Icons.Rounded.History) { showHist = true }
                 if (chat.msgs.isNotEmpty()) { Spacer(Modifier.size(8.dp)); MgIcon(Icons.Rounded.Edit) { if (!chat.busy) chat.reset() } }
@@ -182,6 +184,24 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
+                // ---- pilih model AI
+                Box {
+                    var pickOpen by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(ChipOff)
+                            .pressable(0.9f) { if (!chat.busy) pickOpen = true },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.AutoAwesome, "Pilih AI", tint = AiAccent, modifier = Modifier.size(22.dp)) }
+                    DropdownMenu(expanded = pickOpen, onDismissRequest = { pickOpen = false }) {
+                        AiProvider.values().forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text((if (p == chat.provider) "✓ " else "    ") + p.label) },
+                                onClick = { chat.pick(p); pickOpen = false }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.size(8.dp))
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(FieldBg)
                         .padding(horizontal = 18.dp, vertical = 12.dp)

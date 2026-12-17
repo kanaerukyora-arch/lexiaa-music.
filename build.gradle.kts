@@ -76,6 +76,7 @@ android {
         buildConfigField("String", "AUDD_TOKEN", "\"${System.getenv("AUDD_TOKEN") ?: ""}\"")
         // Token API pencarian Sticker.ly (GitHub Secret STICKERLY_TOKEN)
         buildConfigField("String", "STICKERLY_TOKEN", "\"${System.getenv("STICKERLY_TOKEN") ?: ""}\"")
+        buildConfigField("String", "KYZZ_API_KEY", "\"${System.getenv("KYZZ_API_KEY") ?: ""}\"")
         // kunci Lexiaa AI (Gemini fazzcode): GitHub Secret GEMINI_KEY; kalau kosong ikut WEBTOON_KEY (kuncinya sama-sama fazzcode)
         val geminiKey = System.getenv("GEMINI_KEY")?.takeIf { it.isNotBlank() } ?: System.getenv("WEBTOON_KEY") ?: ""
         buildConfigField("String", "GEMINI_KEY", "\"$geminiKey\"")

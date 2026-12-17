@@ -25,6 +25,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +48,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +69,7 @@ private const val P_GAME = 2
 private const val P_REC = 77
 private const val P_SETTINGS = 3
 private const val P_THEME = 4
+private const val P_VERIFY = 5
 
 /** Halaman yang lagi dibuka di tab Profil. Dipegang App supaya tombol back HP bisa mundur satu langkah. */
 class ProfNav {
@@ -70,7 +80,7 @@ class ProfNav {
     var pendingImport by mutableStateOf(false) // diminta tombol Lexiaa AI: buka dialog Import dari Spotify
     /** Dipakai tombol Lexiaa AI: lompat ke halaman Profil tertentu */
     fun openPage(key: String) {
-        page = when (key) { "history" -> P_HISTORY; "game" -> P_GAME; "record" -> P_REC; "settings" -> P_SETTINGS; "theme" -> P_THEME; else -> P_ROOT }
+        page = when (key) { "history" -> P_HISTORY; "game" -> P_GAME; "record" -> P_REC; "settings" -> P_SETTINGS; "theme" -> P_THEME; "verify" -> P_VERIFY; else -> P_ROOT }
     }
 }
 
@@ -96,6 +106,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_REC -> RecordPage(nav)
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
+            P_VERIFY -> LexiaaVerificationPage(nav)
             else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onNovel, onRoom, onAi)
         }
     }
@@ -127,6 +138,12 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.AutoAwesome, "Lexiaa AI", "Rekomendasi lagu, bikin playlist & ngobrol · GPT-4o") { onAi() }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Entrance(2) {
+                MenuGroup(
+                    MenuItem(Icons.Outlined.VerifiedUser, "Lexiaa Verifikasi", "Verifikasi akun menggunakan Magic Link") { nav.page = P_VERIFY }
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -716,5 +733,115 @@ private fun ActionRow(icon: ImageVector, title: String, sub: String, onClick: ()
             Text(sub, color = Muted, fontSize = 12.sp)
         }
         Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF7A8196), modifier = Modifier.size(22.dp))
+    }
+}
+
+
+// ------------------------------------------------------------------ Lexiaa Verifikasi (Magic Link)
+
+private val verifyHttp by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build() }
+private const val VERIFY_BASE = "https://satriam.satriadeveloperz.workers.dev"
+
+@Composable
+private fun LexiaaVerificationPage(nav: ProfNav) {
+    var email by remember { mutableStateOf("") }
+    var magicLink by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var stage by remember { mutableStateOf(0) }
+    var message by remember { mutableStateOf("Masukkan email untuk meminta Magic Link.") }
+    var uid by remember { mutableStateOf("") }
+    var plan by remember { mutableStateOf("") }
+    var validUntil by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    PageFrame("Lexiaa Verifikasi", { nav.back() }) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.VerifiedUser, null, tint = Blue, modifier = Modifier.size(30.dp))
+                Text("Verifikasi akun", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Kirim Magic Link ke email, lalu salin tautan dari inbox untuk menyelesaikan verifikasi.", color = Muted, fontSize = 13.sp)
+            }
+            OutlinedTextField(
+                value = email, onValueChange = { email = it.trim() }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Alamat email") }, singleLine = true
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true; message = "Mengirim Magic Link…"
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                val body = JSONObject().put("email", email).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                                val req = Request.Builder().url("$VERIFY_BASE/api/satriam/send-link")
+                                    .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                                    .header("Origin", VERIFY_BASE).header("Referer", "$VERIFY_BASE/")
+                                    .post(body).build()
+                                verifyHttp.newCall(req).execute().use { r ->
+                                    val raw = r.body?.string().orEmpty()
+                                    if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}: ${raw.take(300)}")
+                                    JSONObject(raw)
+                                }
+                            }
+                            if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "Gagal mengirim Magic Link"))
+                            stage = 1
+                            message = result.optString("message", "Magic Link berhasil dikirim. Periksa inbox email lu.")
+                        } catch (e: Exception) { message = "Gagal: ${e.message ?: "Terjadi kesalahan"}" }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy && email.contains("@") && email.substringAfter('@').contains('.') , modifier = Modifier.fillMaxWidth()
+            ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Kirim Magic Link") }
+
+            if (stage >= 1) {
+                OutlinedTextField(
+                    value = magicLink, onValueChange = { magicLink = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("URL Magic Link") }, placeholder = { Text("https://…") }, minLines = 2
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true; message = "Memverifikasi Magic Link…"
+                            try {
+                                val uri = android.net.Uri.parse(magicLink.trim())
+                                if (uri.scheme != "https" || uri.host.isNullOrBlank()) throw IllegalArgumentException("Masukkan URL HTTPS yang valid.")
+                                val result = withContext(Dispatchers.IO) {
+                                    val body = JSONObject().put("email", email).put("magicLink", magicLink.trim()).toString()
+                                        .toRequestBody("application/json; charset=utf-8".toMediaType())
+                                    val req = Request.Builder().url("$VERIFY_BASE/api/satriam/verify-link")
+                                        .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                                        .header("Origin", VERIFY_BASE).header("Referer", "$VERIFY_BASE/")
+                                        .post(body).build()
+                                    verifyHttp.newCall(req).execute().use { r ->
+                                        val raw = r.body?.string().orEmpty()
+                                        if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}: ${raw.take(300)}")
+                                        JSONObject(raw)
+                                    }
+                                }
+                                if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "Verifikasi gagal"))
+                                uid = result.optString("uid")
+                                plan = result.optString("planName")
+                                validUntil = result.optString("validUntil")
+                                message = "Verifikasi berhasil."
+                            } catch (e: Exception) { message = "Gagal: ${e.message ?: "Terjadi kesalahan"}" }
+                            finally { busy = false }
+                        }
+                    }, enabled = !busy && magicLink.trim().startsWith("https://"), modifier = Modifier.fillMaxWidth()
+                ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Verifikasi") }
+            }
+
+            Column(Modifier.fillMaxWidth().surfaceCard(CardShape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Status", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(message, color = Muted, fontSize = 13.sp)
+                if (uid.isNotBlank()) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Text("UID: $uid", color = Color.White, fontSize = 13.sp)
+                    Text("Plan: ${plan.ifBlank { "—" }}", color = Color.White, fontSize = 13.sp)
+                    Text("Valid Until: ${validUntil.ifBlank { "—" }}", color = Color.White, fontSize = 13.sp)
+                }
+            }
+            Text("Gunakan hanya email dan tautan milik akun lu sendiri. Magic Link bersifat rahasia; jangan bagikan ke orang lain.", color = Muted, fontSize = 11.sp)
+        }
     }
 }

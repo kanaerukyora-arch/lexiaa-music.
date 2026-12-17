@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +131,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showAi by rememberSaveable { mutableStateOf(false) } // Lexiaa AI (menutupi seluruh layar)
     var showHd by rememberSaveable { mutableStateOf(false) } // HD-in foto & video (menutupi seluruh layar)
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
+    var showStickerSearch by rememberSaveable { mutableStateOf(false) } // pencarian sticker pack Sticker.ly
     var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed
     var showNovelClosed by rememberSaveable { mutableStateOf(false) } // pop-up "baca novel lagi ditutup"
     var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
@@ -244,6 +246,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Search) { go(1) }
+                PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.EmojiEmotions) { showStickerSearch = true }
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.GraphicEq) { showDetect = true }
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Mic) { onMic() }
             }
@@ -255,6 +258,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })
+        }
+
+        // Pencarian sticker pack Sticker.ly
+        AnimatedVisibility(showStickerSearch, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            StickerSearchApp(onClose = { showStickerSearch = false })
         }
 
         // Menu YouTube: layar penuh di atas aplikasi. Video diputar lewat service pemutar, jadi suara tetap jalan di latar / layar mati.
@@ -317,5 +325,6 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu
     BackHandler(showPlayer) { showPlayer = false }
     BackHandler(showRoom) { showRoom = false }
+    BackHandler(showStickerSearch) { showStickerSearch = false }
     BackHandler(yt.open) { yt.back() } // YouTube: layar penuh -> nonton -> cari -> tutup menu
 }

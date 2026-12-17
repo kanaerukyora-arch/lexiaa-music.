@@ -221,13 +221,18 @@ sealed class MDest {
 class MNav(val push: (MDest) -> Unit, val back: () -> Unit)
 
 @Composable
-fun MangaApp(onClose: () -> Unit) {
+fun MangaApp(initialSearch: String? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val ms = remember { MangaStore.get(ctx) }
     val stack = remember { mutableStateListOf<MDest>() }
     val nav = remember { MNav(push = { stack.add(it) }, back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else onClose() }) }
     val home = remember { MangaHomeData() }
     val homeList = rememberLazyListState()
+    // dari tombol Lexiaa AI: langsung buka halaman Cari dengan judul itu
+    LaunchedEffect(initialSearch) {
+        val q = initialSearch?.trim().orEmpty()
+        if (q.isNotEmpty() && stack.isEmpty()) stack.add(MDest.Browse(MQuery(), true, MBrowseState().also { it.text = q; it.focused = true }))
+    }
     LaunchedEffect(ms.kind, ms.lang) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) { // blokir ketukan tembus ke aplikasi di belakang

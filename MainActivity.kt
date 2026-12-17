@@ -125,6 +125,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
     var showDracin by rememberSaveable { mutableStateOf(false) } // nonton dracin (menutupi seluruh layar)
     var showTerabox by rememberSaveable { mutableStateOf(false) } // terabox (menutupi seluruh layar)
+    var aiAnimeQ by remember { mutableStateOf<String?>(null) } // judul dari tombol Lexiaa AI
+    var aiMangaQ by remember { mutableStateOf<String?>(null) }
     var showAi by rememberSaveable { mutableStateOf(false) } // Lexiaa AI (menutupi seluruh layar)
     var showHd by rememberSaveable { mutableStateOf(false) } // HD-in foto & video (menutupi seluruh layar)
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
@@ -150,7 +152,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
     // tombol "Buka ..." dari Lexiaa AI: tutup chat AI, lalu buka menu yang diminta
     SideEffect {
-        AiNav.handler = { key ->
+        AiNav.handler = { key, arg ->
             showAi = false
             when (key) {
                 "home" -> go(0)
@@ -158,9 +160,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 "library" -> go(2)
                 "profile" -> go(3)
                 "about" -> go(4)
-                "manga" -> showManga = true
+                "manga" -> { aiMangaQ = null; showManga = true }
+                "cari_manga" -> { aiMangaQ = arg; showManga = true }
                 "novel" -> showNovelClosed = true
-                "anime" -> showAnime = true
+                "anime" -> { aiAnimeQ = null; showAnime = true }
+                "cari_anime" -> { aiAnimeQ = arg; showAnime = true }
                 "dracin" -> showDracin = true
                 "terabox" -> showTerabox = true
                 "hd" -> showHd = true
@@ -260,12 +264,12 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         // Baca Manga: layar penuh di atas semuanya (musik tetap jalan di latar)
         AnimatedVisibility(showManga, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            MangaApp(onClose = { showManga = false })
+            MangaApp(initialSearch = aiMangaQ, onClose = { showManga = false; aiMangaQ = null })
         }
 
         // Nonton Anime: layar penuh di atas semuanya (musik dijeda saat video diputar)
         AnimatedVisibility(showAnime, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            AnimeApp(ctrl, onClose = { showAnime = false })
+            AnimeApp(ctrl, initialSearch = aiAnimeQ, onClose = { showAnime = false; aiAnimeQ = null })
         }
 
         // Nonton Dracin: layar penuh di atas semuanya (musik dijeda saat video diputar)

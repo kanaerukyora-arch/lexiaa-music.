@@ -219,7 +219,7 @@ sealed class ADest {
 class ANav(val push: (ADest) -> Unit, val back: () -> Unit)
 
 @Composable
-fun AnimeApp(ctrl: PlayerController, onClose: () -> Unit) {
+fun AnimeApp(ctrl: PlayerController, initialSearch: String? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val st = remember { AnimeStore.get(ctx) }
     val stack = remember { mutableStateListOf<ADest>() }
@@ -227,6 +227,11 @@ fun AnimeApp(ctrl: PlayerController, onClose: () -> Unit) {
     val home = remember { AnimeHomeData() }
     val homeList = rememberLazyListState()
     var watchFull by remember { mutableStateOf(false) }
+    // dari tombol Lexiaa AI: langsung buka halaman Cari dengan judul itu
+    LaunchedEffect(initialSearch) {
+        val q = initialSearch?.trim().orEmpty()
+        if (q.isNotEmpty() && stack.isEmpty()) stack.add(ADest.Browse(AQuery(null), true, ABrowseState().also { it.text = q; it.focused = true }))
+    }
     LaunchedEffect(st.source, st.enabled.entries.joinToString { "${it.key}${it.value}" }) { home.load(st) }
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {

@@ -1,6 +1,19 @@
 package com.lexiaa.music
 
 import android.widget.Toast
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -87,14 +100,39 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var input by remember { mutableStateOf("") }
+    var showHist by remember { mutableStateOf(false) }
+    val store = remember { Store.get(ctx) }
 
     BackHandler { onClose() }
 
+    // konteks pribadi (lagu diputar, favorit, riwayat, dll) ikut dikirim ke AI tiap pesan
+    SideEffect { chat.ctxProvider = { aiContext(ctrl, store) } }
+    DisposableEffect(Unit) { onDispose { chat.ctxProvider = null } }
+
+    // input suara
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val t = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == android.app.Activity.RESULT_OK && !t.isNullOrBlank()) input = (input + " " + t).trim().take(LexAi.MAX_PROMPT)
+    }
+    fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ngomong aja, nanti aku tulis")
+        }
+        try { voice.launch(i) } catch (e: Exception) {
+            Toast.makeText(ctx, tx("HP lu nggak support pengenal suara"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // gulir ke pesan terbaru tiap ada pesan baru / AI lagi mikir
-    LaunchedEffect(chat.msgs.size, chat.busy) {
-        val n = chat.msgs.size + (if (chat.busy) 1 else 0)
+    LaunchedEffect(chat.msgs.size, chat.busy, chat.session) {
+        val n = chat.msgs.size + (if (chat.busy && chat.msgs.lastOrNull()?.mine != false) 1 else 0)
         if (n > 0) list.animateScrollToItem(n - 1)
     }
+    // jawaban lagi mengalir: terus ikuti sampai bawah
+    val tailLen = chat.msgs.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(tailLen) { if (chat.busy && chat.msgs.isNotEmpty()) list.scrollBy(100_000f) }
 
     fun send(t: String) {
         if (t.isBlank() || chat.busy) return
@@ -115,7 +153,8 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                     }
                     Text(tx("Teman ngobrol & tukang rekomendasi"), color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (chat.msgs.isNotEmpty()) MgIcon(Icons.Rounded.Edit) { if (!chat.busy) chat.reset() }
+                if (chat.convs.isNotEmpty()) MgIcon(Icons.Rounded.History) { showHist = true }
+                if (chat.msgs.isNotEmpty()) { Spacer(Modifier.size(8.dp)); MgIcon(Icons.Rounded.Edit) { if (!chat.busy) chat.reset() } }
             }
 
             // ---- isi
@@ -133,7 +172,7 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                             else if (m.err) ErrorBubble(m.text) { chat.retry(scope) }
                             else AiBubble(m.text, ctrl, last = i == chat.msgs.lastIndex)
                         }
-                        if (chat.busy) item { Typing() }
+                        if (chat.busy && chat.msgs.lastOrNull()?.mine != false) item { Typing() }
                     }
                 }
             }
@@ -147,7 +186,7 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                     Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(FieldBg)
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
-                    if (input.isEmpty()) Text(tx("Tanya apa aja soal musik…"), color = MgMuted, fontSize = 15.sp)
+                    if (input.isEmpty()) Text(tx("Tanya soal musik, menu, atau apa aja…"), color = MgMuted, fontSize = 15.sp)
                     BasicTextField(
                         value = input, onValueChange = { if (it.length <= LexAi.MAX_PROMPT) input = it },
                         maxLines = 4,
@@ -159,6 +198,11 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.size(10.dp))
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(ChipOff).pressable(0.9f) { if (!chat.busy) startVoice() },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Mic, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                Spacer(Modifier.size(8.dp))
                 val ready = input.isNotBlank() && !chat.busy
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).background(if (ready) AiAccent else ChipOff)
@@ -170,18 +214,59 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
             }
         }
     }
+    if (showHist) AiHistoryDialog(chat) { showHist = false }
+}
+
+@Composable
+private fun AiHistoryDialog(chat: AiChat, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF181C2B)).padding(16.dp)) {
+            Text(tx("Riwayat obrolan"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            if (chat.convs.isEmpty()) {
+                Text(tx("Belum ada obrolan tersimpan"), color = MgMuted, fontSize = 14.sp)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(chat.convs.toList(), key = { it.id }) { c ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(if (c.id == chat.session) AiAccent.copy(alpha = 0.25f) else FieldBg)
+                                .pressable(0.98f) { chat.open(c.id); onDismiss() }
+                                .padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(c.title.ifBlank { "…" }, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Rounded.Delete, null, tint = MgMuted,
+                                modifier = Modifier.size(40.dp).pressable(0.9f) { chat.delete(c.id) }.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AiWelcome(now: Song?, onPick: (String) -> Unit) {
-    val ideas = buildList {
-        if (now != null) add(tx("Ceritain soal lagu") + " \"${now.title}\" – ${now.artist}")
-        add(tx("Rekomendasiin lagu buat nemenin malam ini"))
-        add(tx("Bikinin playlist buat fokus belajar atau kerja"))
-        add(tx("Lagu galau yang bikin nangis tapi enak didengar"))
-        add(tx("Lagu semangat buat olahraga"))
-        add(tx("Rekomen anime yang seru buat maraton"))
-        add(tx("Menu baca manga di mana?"))
+    val ideas = remember(now?.id) {
+        val pool = listOf(
+            tx("Rekomendasiin lagu buat nemenin malam ini"),
+            tx("Bikinin playlist buat fokus belajar atau kerja"),
+            tx("Lagu galau yang bikin nangis tapi enak didengar"),
+            tx("Lagu semangat buat olahraga"),
+            tx("Rekomen anime yang seru buat maraton"),
+            tx("Menu baca manga di mana?"),
+            tx("Rekomen manga action yang lagi populer"),
+            tx("Gimana cara download lagu biar bisa offline?"),
+            tx("Lagu yang mirip sama favorit gue apa aja?"),
+            tx("Bikinin playlist buat road trip"),
+            tx("Lagu indie santai buat sore hari"),
+            tx("Apa aja fitur di Lexiaa Music?"),
+            tx("Rekomen anime romance yang nggak bikin bosen")
+        ).shuffled().take(5)
+        if (now != null) listOf(tx("Ceritain soal lagu") + " \"${now.title}\" – ${now.artist}") + pool.take(4) else pool
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(28.dp))
@@ -226,6 +311,8 @@ private fun AiBubble(text: String, ctrl: PlayerController, last: Boolean) {
     val songs = remember(text) { aiSongs(text) }
     val shown = remember(text) { aiClean(text) }
     val acts = remember(text) { aiActions(text) }
+    val plName = remember(text) { aiPlaylistName(text) }
+    val store = remember { Store.get(ctx) }
     var loadingKey by remember { mutableStateOf<String?>(null) }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -264,25 +351,49 @@ private fun AiBubble(text: String, ctrl: PlayerController, last: Boolean) {
                         }
                     }
                 }
-                if (songs.size > 1) Text(
-                    if (loadingKey == "all") tx("Menyiapkan…") else tx("Putar semua"),
-                    color = AiAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp).pressable(0.95f) {
-                        if (loadingKey != null) return@pressable
-                        loadingKey = "all"
-                        scope.launch {
-                            val found = try {
-                                coroutineScope { songs.map { async { aiResolve(it) } }.awaitAll() }.filterNotNull()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                emptyList()
+                if (songs.size > 1) Row(Modifier.padding(start = 4.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text(
+                        if (loadingKey == "all") tx("Menyiapkan…") else tx("Putar semua"),
+                        color = AiAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.pressable(0.95f) {
+                            if (loadingKey != null) return@pressable
+                            loadingKey = "all"
+                            scope.launch {
+                                val found = try {
+                                    coroutineScope { songs.map { async { aiResolve(it) } }.awaitAll() }.filterNotNull()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    emptyList()
+                                }
+                                loadingKey = null
+                                if (found.isNotEmpty()) ctrl.playList(found, 0) else toast(tx("Lagunya nggak ketemu"))
                             }
-                            loadingKey = null
-                            if (found.isNotEmpty()) ctrl.playList(found, 0) else toast(tx("Lagunya nggak ketemu"))
                         }
-                    }
-                )
+                    )
+                    Text(
+                        if (loadingKey == "save") tx("Menyimpan…") else tx("Simpan jadi playlist"),
+                        color = AiAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.pressable(0.95f) {
+                            if (loadingKey != null) return@pressable
+                            loadingKey = "save"
+                            scope.launch {
+                                val found = try {
+                                    coroutineScope { songs.map { async { aiResolve(it) } }.awaitAll() }.filterNotNull()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    emptyList()
+                                }
+                                loadingKey = null
+                                if (found.isNotEmpty()) {
+                                    val p = store.createPlaylistWith(plName ?: tx("Playlist Lexiaa AI"), found)
+                                    toast(tx("Playlist disimpan di Koleksi") + ": " + p.name + " (" + found.size + ")")
+                                } else toast(tx("Lagunya nggak ketemu"))
+                            }
+                        }
+                    )
+                }
             }
         }
         if (acts.isNotEmpty()) {
@@ -293,13 +404,46 @@ private fun AiBubble(text: String, ctrl: PlayerController, last: Boolean) {
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AiAccent.copy(alpha = 0.22f))
                             .pressable(0.98f) {
                                 val h = AiNav.handler
-                                if (h != null) h(a.key) else toast(tx("Menunya belum bisa dibuka"))
+                                when (a.kind) {
+                                    "buka" -> if (h != null) h(a.arg, null) else toast(tx("Menunya belum bisa dibuka"))
+                                    "anime" -> if (h != null) h("cari_anime", a.arg) else toast(tx("Menunya belum bisa dibuka"))
+                                    "manga" -> if (h != null) h("cari_manga", a.arg) else toast(tx("Menunya belum bisa dibuka"))
+                                    "kontrol" -> when (a.arg) {
+                                        "play", "pause" -> if (ctrl.current != null) ctrl.toggle() else toast(tx("Belum ada lagu yang muter nih"))
+                                        "next" -> ctrl.next()
+                                        "prev" -> ctrl.previous()
+                                        "acak" -> ctrl.toggleShuffle()
+                                        "ulang" -> ctrl.cycleRepeat()
+                                        "favorit" -> {
+                                            val cur = ctrl.current
+                                            if (cur == null || cur.id.isEmpty()) toast(tx("Belum ada lagu yang muter nih"))
+                                            else {
+                                                val was = store.isFav(cur.id)
+                                                store.toggleFav(cur)
+                                                toast(if (was) tx("Dihapus dari favorit") else tx("Ditambahkan ke favorit"))
+                                            }
+                                        }
+                                        else -> {}
+                                    }
+                                    else -> {}
+                                }
                             }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(tx("Buka") + " " + tx(a.label), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = AiAccent, modifier = Modifier.size(20.dp))
+                        Text(
+                            if (a.kind == "anime" || a.kind == "manga") a.label else tx(a.label),
+                            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            when (a.kind) {
+                                "anime", "manga" -> Icons.Rounded.Search
+                                "kontrol" -> Icons.Rounded.PlayArrow
+                                else -> Icons.AutoMirrored.Rounded.ArrowForward
+                            },
+                            null, tint = AiAccent, modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

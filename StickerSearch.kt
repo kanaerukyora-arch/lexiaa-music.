@@ -1,5 +1,6 @@
 package com.lexiaa.music
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -247,18 +250,35 @@ fun StickerSearchApp(onClose: () -> Unit) {
     var pendingPackId by remember { mutableStateOf<String?>(null) }
     var pendingPackName by remember { mutableStateOf<String?>(null) }
 
+    // WhatsApp WAJIB dibuka "for result": ia memeriksa app pemanggil, dan hasilnya kita baca di sini.
+    val whatsAppLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            error = null
+            notice = "Pack stiker berhasil ditambahkan ke WhatsApp."
+            pendingPackId = null
+            pendingPackName = null
+            selected.clear()
+            selectedPack = null
+        } else {
+            val reason = result.data?.getStringExtra("validation_error")
+            notice = "Pack sudah siap di Lexiaa."
+            error = if (reason != null) "WhatsApp menolak pack: $reason"
+                    else "Penambahan dibatalkan. Tekan Buka WhatsApp untuk mencoba lagi."
+        }
+    }
+
     fun openWhatsApp(packId: String, packName: String): Boolean {
         val targets = listOf("com.whatsapp", "com.whatsapp.w4b")
         for (target in targets) {
+            // Jangan pakai FLAG_ACTIVITY_NEW_TASK, hasilnya jadi tidak bisa diterima.
             val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
                 setPackage(target)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra("sticker_pack_id", packId)
                 putExtra("sticker_pack_authority", WhatsAppStickerStore.AUTHORITY)
-                putExtra("sticker_pack_name", packName.take(40))
+                putExtra("sticker_pack_name", packName)
             }
             try {
-                context.startActivity(intent)
+                whatsAppLauncher.launch(intent)
                 return true
             } catch (_: ActivityNotFoundException) {
                 // Coba WhatsApp Messenger/Business berikutnya.
@@ -293,14 +313,10 @@ fun StickerSearchApp(onClose: () -> Unit) {
                 }
                 pendingPackId = id
                 pendingPackName = pack.name.take(40)
-                val launched = openWhatsApp(id, pack.name)
-                if (!launched) {
+                notice = null
+                if (!openWhatsApp(id, pack.name.take(40))) {
                     error = "WhatsApp tidak bisa dibuka. Pack sudah disiapkan; tekan tombol Buka WhatsApp untuk mencoba lagi."
                     notice = "Pack sudah siap di Lexiaa."
-                } else {
-                    notice = "Permintaan dikirim ke WhatsApp. Jika belum terbuka, tekan Buka WhatsApp."
-                    selected.clear()
-                    selectedPack = null
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Gagal menyiapkan sticker pack."

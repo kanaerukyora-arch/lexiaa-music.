@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -180,6 +181,7 @@ private fun AiWelcome(now: Song?, onPick: (String) -> Unit) {
         add(tx("Lagu galau yang bikin nangis tapi enak didengar"))
         add(tx("Lagu semangat buat olahraga"))
         add(tx("Rekomen anime yang seru buat maraton"))
+        add(tx("Menu baca manga di mana?"))
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(28.dp))
@@ -223,6 +225,7 @@ private fun AiBubble(text: String, ctrl: PlayerController, last: Boolean) {
     val scope = rememberCoroutineScope()
     val songs = remember(text) { aiSongs(text) }
     val shown = remember(text) { aiClean(text) }
+    val acts = remember(text) { aiActions(text) }
     var loadingKey by remember { mutableStateOf<String?>(null) }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -280,6 +283,25 @@ private fun AiBubble(text: String, ctrl: PlayerController, last: Boolean) {
                         }
                     }
                 )
+            }
+        }
+        if (acts.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                acts.forEach { a ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AiAccent.copy(alpha = 0.22f))
+                            .pressable(0.98f) {
+                                val h = AiNav.handler
+                                if (h != null) h(a.key) else toast(tx("Menunya belum bisa dibuka"))
+                            }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tx("Buka") + " " + tx(a.label), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = AiAccent, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
         }
         if (last && shown.isNotEmpty()) {

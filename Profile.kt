@@ -67,6 +67,11 @@ class ProfNav {
     val canBack: Boolean get() = page != P_ROOT
     fun back() { page = if (page == P_THEME) P_SETTINGS else P_ROOT } // dari Tema balik ke Pengaturan
     fun reset() { page = P_ROOT }
+    var pendingImport by mutableStateOf(false) // diminta tombol Lexiaa AI: buka dialog Import dari Spotify
+    /** Dipakai tombol Lexiaa AI: lompat ke halaman Profil tertentu */
+    fun openPage(key: String) {
+        page = when (key) { "history" -> P_HISTORY; "game" -> P_GAME; "record" -> P_REC; "settings" -> P_SETTINGS; "theme" -> P_THEME; else -> P_ROOT }
+    }
 }
 
 @Composable
@@ -101,6 +106,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 @Composable
 private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
+    LaunchedEffect(nav.pendingImport) { if (nav.pendingImport) { importing = true; nav.pendingImport = false } }
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to TopTint, 0.3f to Bg, 1f to Bg))
     ) {
@@ -120,7 +126,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
-                    MenuItem(Icons.Outlined.AutoAwesome, "Lexiaa AI", "Rekomendasi lagu, bikin playlist & ngobrol · Gemini") { onAi() }
+                    MenuItem(Icons.Outlined.AutoAwesome, "Lexiaa AI", "Rekomendasi lagu, bikin playlist & ngobrol · GPT-4o") { onAi() }
                 )
             }
             Spacer(Modifier.height(14.dp))

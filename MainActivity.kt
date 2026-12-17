@@ -148,6 +148,33 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         tab = i
     }
 
+    // tombol "Buka ..." dari Lexiaa AI: tutup chat AI, lalu buka menu yang diminta
+    SideEffect {
+        AiNav.handler = { key ->
+            showAi = false
+            when (key) {
+                "home" -> go(0)
+                "search" -> go(1)
+                "library" -> go(2)
+                "profile" -> go(3)
+                "about" -> go(4)
+                "manga" -> showManga = true
+                "novel" -> showNovelClosed = true
+                "anime" -> showAnime = true
+                "dracin" -> showDracin = true
+                "terabox" -> showTerabox = true
+                "hd" -> showHd = true
+                "room" -> showRoom = true
+                "youtube" -> yt.open = true
+                "detect" -> showDetect = true
+                "spotify" -> { go(3); profNav.pendingImport = true }
+                "history", "game", "record", "settings", "theme" -> { go(3); profNav.openPage(key) }
+                else -> {}
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { AiNav.handler = null } }
+
     // ketukan notifikasi hasil deteksi lagu (latar belakang)
     LaunchedEffect(detectPlayRequest.value) {
         if (detectPlayRequest.value) {
@@ -256,7 +283,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             HdApp(onClose = { showHd = false })
         }
 
-        // Lexiaa AI: chat Gemini, lagu yang disarankan bisa langsung diputar (musik tetap jalan)
+        // Lexiaa AI: chat GPT-4o (Overchat), lagu yang disarankan bisa langsung diputar (musik tetap jalan)
         AnimatedVisibility(showAi, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
             AiApp(ctrl, onClose = { showAi = false })
         }

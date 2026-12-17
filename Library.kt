@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -504,8 +505,19 @@ private fun DownloadSection(ctrl: PlayerController, store: Store, nav: LibNav) {
 private fun PlaylistDetail(p: Playlist, ctrl: PlayerController, store: Store, nav: LibNav) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     SectionFrame(p.name, txf("{n} lagu", "n" to p.songs.size), nav, actions = {
+        RoundIcon(Icons.Rounded.Share) {
+            // link playlist sementara YouTube (maks 50 lagu), bisa dipakai di bot: /play <link>
+            val ids = p.songs.map { it.id }.filter { it.length == 11 }.take(50)
+            if (ids.isNotEmpty()) {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://www.youtube.com/watch_videos?video_ids=" + ids.joinToString(",")))
+                android.widget.Toast.makeText(context, "Link playlist disalin (${ids.size} lagu)", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         RoundIcon(Icons.Rounded.Edit) { renaming = true }
         Spacer(Modifier.width(8.dp))
         RoundIcon(Icons.Rounded.Delete) { deleting = true }

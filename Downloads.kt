@@ -101,6 +101,19 @@ object Downloads {
 
     @OptIn(UnstableApi::class)
     private fun fetch(ctx: Context, song: Song, out: File, onProgress: (Float) -> Unit) {
+        var attempt = 0
+        while (true) {
+            try {
+                return fetchOnce(ctx, song, out, onProgress)
+            } catch (e: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                if (e.responseCode !in listOf(403, 404, 410) || ++attempt >= 3) throw e
+                Yt.forget(song.id) // link lama ditolak, ambil yang baru
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun fetchOnce(ctx: Context, song: Song, out: File, onProgress: (Float) -> Unit) {
         val url = Uri.parse(Yt.streamUrl(song.id, audioQuality(ctx)))
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)

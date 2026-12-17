@@ -60,6 +60,12 @@ object Yt {
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val infoCache = ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
 
+    /** Buang link tersimpan punya satu video, dipakai kalau linknya ditolak (HTTP 403/404/410). */
+    fun forget(id: String) {
+        cache.keys.removeAll { it.startsWith("$id:") }
+        infoCache.remove(id)
+    }
+
     /** Nyalain NewPipeExtractor sekali aja (aman dipanggil berkali-kali dari thread mana pun). */
     @Synchronized
     fun ensureInit() {

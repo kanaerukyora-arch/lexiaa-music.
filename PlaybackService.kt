@@ -70,6 +70,42 @@ val VideoHeights = listOf(240, 360, 480, 720, 1080)
 const val KEY_APP_PERF = "app_perf"         // performa APLIKASI: 0 = rendah, 1 = standar (bawaan), 2 = tinggi
 private const val CACHE_BYTES = 300L * 1024 * 1024
 
+/** Kalau link YouTube ditolak, buang link lama, ambil yang baru, lalu coba lagi (maks 3x). */
+@OptIn(UnstableApi::class)
+private class RetryDataSource(private val factory: androidx.media3.datasource.DataSource.Factory) : androidx.media3.datasource.DataSource {
+    private val listeners = ArrayList<androidx.media3.datasource.TransferListener>()
+    private var current: androidx.media3.datasource.DataSource? = null
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+        listeners.add(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        var attempt = 0
+        while (true) {
+            val source = factory.createDataSource()
+            listeners.forEach { source.addTransferListener(it) }
+            try {
+                val length = source.open(dataSpec)
+                current = source
+                return length
+            } catch (e: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                runCatching { source.close() }
+                val id = dataSpec.uri.getQueryParameter("v")
+                if (id == null || e.responseCode !in listOf(403, 404, 410) || ++attempt >= 3) throw e
+                Yt.forget(id)
+            }
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = current!!.read(buffer, offset, length)
+    override fun getUri(): Uri? = current?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = current?.responseHeaders ?: emptyMap()
+    override fun close() {
+        try { current?.close() } finally { current = null }
+    }
+}
+
 /** Kualitas audio pilihan user (manual): 0 hemat, 1 standar, 2 tinggi. Belum diatur = standar, di Wi-Fi maupun data. */
 fun audioQuality(ctx: Context): Int =
     ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)
@@ -155,7 +191,7 @@ class PlaybackService : MediaSessionService() {
         // Cache di luar resolver: kunci cache = id lagu + tingkat kualitas (bukan URL YouTube yang berubah-ubah)
         val cached = CacheDataSource.Factory()
             .setCache(getAudioCache(appCtx))
-            .setUpstreamDataSourceFactory(resolving)
+            .setUpstreamDataSourceFactory(androidx.media3.datasource.DataSource.Factory { RetryDataSource(resolving) })
             .setCacheKeyFactory { spec ->
                 val vid = spec.uri.getQueryParameter("v") ?: spec.uri.toString()
                 if (spec.uri.getQueryParameter(VIDEO_FLAG) != null) {

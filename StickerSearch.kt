@@ -244,6 +244,30 @@ fun StickerSearchApp(onClose: () -> Unit) {
     var searched by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var pendingPackId by remember { mutableStateOf<String?>(null) }
+    var pendingPackName by remember { mutableStateOf<String?>(null) }
+
+    fun openWhatsApp(packId: String, packName: String): Boolean {
+        val targets = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (target in targets) {
+            val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
+                setPackage(target)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra("sticker_pack_id", packId)
+                putExtra("sticker_pack_authority", WhatsAppStickerStore.AUTHORITY)
+                putExtra("sticker_pack_name", packName.take(40))
+            }
+            try {
+                context.startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Coba WhatsApp Messenger/Business berikutnya.
+            } catch (_: SecurityException) {
+                // Paket tujuan tidak dapat membuka integrasi ini.
+            }
+        }
+        return false
+    }
 
     fun search() {
         val q = query.trim()
@@ -267,24 +291,14 @@ fun StickerSearchApp(onClose: () -> Unit) {
                 val id = withContext(Dispatchers.IO) {
                     WhatsAppStickerStore.save(context, pack.name, pack.author, chosen)
                 }
-                val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK")
-                    .putExtra("sticker_pack_id", id)
-                    .putExtra("sticker_pack_authority", WhatsAppStickerStore.AUTHORITY)
-                    .putExtra("sticker_pack_name", pack.name.take(40))
-                val targets = listOf("com.whatsapp", "com.whatsapp.w4b")
-                var launched = false
-                for (target in targets) {
-                    try {
-                        intent.setPackage(target)
-                        context.startActivity(intent)
-                        launched = true
-                        break
-                    } catch (_: ActivityNotFoundException) { }
-                }
+                pendingPackId = id
+                pendingPackName = pack.name.take(40)
+                val launched = openWhatsApp(id, pack.name)
                 if (!launched) {
-                    error = "WhatsApp tidak ditemukan. Pack sudah disiapkan di Lexiaa; pasang WhatsApp lalu coba lagi."
+                    error = "WhatsApp tidak bisa dibuka. Pack sudah disiapkan; tekan tombol Buka WhatsApp untuk mencoba lagi."
+                    notice = "Pack sudah siap di Lexiaa."
                 } else {
-                    notice = "Pack siap. Konfirmasi penambahan di WhatsApp."
+                    notice = "Permintaan dikirim ke WhatsApp. Jika belum terbuka, tekan Buka WhatsApp."
                     selected.clear()
                     selectedPack = null
                 }
@@ -324,7 +338,25 @@ fun StickerSearchApp(onClose: () -> Unit) {
                 }
             }
 
-            if (notice != null) Text(notice.orEmpty(), color = Color(0xFF9BE7B0), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            if (notice != null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                    Text(notice.orEmpty(), color = Color(0xFF9BE7B0), fontSize = 12.sp)
+                    if (pendingPackId != null && pendingPackName != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            Modifier.fillMaxWidth().clip(CircleShape).background(Color.White.copy(alpha = .12f))
+                                .pressable {
+                                    val opened = openWhatsApp(pendingPackId!!, pendingPackName!!)
+                                    if (!opened) error = "WhatsApp tidak ditemukan atau tidak mendukung permintaan penambahan pack."
+                                    else error = null
+                                }.padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Buka WhatsApp", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
             if (error != null) Text(error.orEmpty(), color = Color(0xFFFF9B9B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
 
             when {

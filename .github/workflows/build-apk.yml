@@ -26,6 +26,7 @@ jobs:
           WEBTOON_KEY: ${{ secrets.WEBTOON_KEY }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           STICKERLY_TOKEN: ${{ secrets.STICKERLY_TOKEN }}
+          KYZZ_API_KEY: ${{ secrets.KYZZ_API_KEY }}
         run: gradle assembleRelease --no-daemon
       - name: Copy APK
         run: cp ../musikku-build/outputs/apk/release/*.apk lexiaa-music.apk

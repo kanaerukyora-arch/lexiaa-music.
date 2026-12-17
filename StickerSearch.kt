@@ -60,7 +60,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-private data class StickerFile(val fileName: String, val url: String)
+internal data class StickerFile(val fileName: String, val url: String)
 
 private data class StickerPack(
     val id: String,

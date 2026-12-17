@@ -27,6 +27,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
     </queries>
 
     <application
@@ -35,6 +37,13 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Lexiaa Music"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <provider
+            android:name=".StickerContentProvider"
+            android:authorities="com.lexiaa.music.stickerprovider"
+            android:enabled="true"
+            android:exported="true"
+            android:readPermission="com.whatsapp.sticker.READ" />
 
         <activity
             android:name=".MainActivity"

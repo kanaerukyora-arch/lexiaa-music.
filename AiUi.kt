@@ -112,22 +112,9 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                         Spacer(Modifier.size(6.dp))
                         Text("Lexiaa AI", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(tx("Teman ngobrol & tukang rekomendasi") + " · " + chat.provider.label, color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tx("Teman ngobrol & tukang rekomendasi"), color = MgMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (chat.msgs.isNotEmpty()) MgIcon(Icons.Rounded.Edit) { if (!chat.busy) chat.reset() }
-            }
-
-            // ---- pemilih AI
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiProvider.values().forEach { p ->
-                    val on = chat.provider == p
-                    Text(
-                        p.label, color = if (on) Color.White else MgMuted, fontSize = 13.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.clip(CircleShape).background(if (on) AiAccent.copy(alpha = 0.35f) else ChipOff)
-                            .pressable(0.95f) { chat.choose(p) }.padding(horizontal = 16.dp, vertical = 7.dp)
-                    )
-                }
             }
 
             // ---- isi

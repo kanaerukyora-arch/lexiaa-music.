@@ -32,6 +32,9 @@ object BeautyPlusApi {
     const val MAX_VIDEO_BYTES = 100L * 1024 * 1024
     private const val MAX_RESULT_BYTES = 500L * 1024 * 1024
     private const val ENDPOINT = "https://api.dinonic.web.id/tools/beautyplus-hd"
+    private const val MAX_ATTEMPTS = 6
+    // 502/504 = gateway, 522/523/524 = Cloudflare timeout ke origin
+    private val RETRY_CODES = setOf(502, 504, 522, 523, 524)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -188,7 +191,32 @@ object BeautyPlusApi {
         onStatus: (String) -> Unit, onProgress: (Float) -> Unit
     ): Pair<File, String> {
         val req = Request.Builder().url(url).get().header("Accept", "video/*,application/json,*/*").build()
+        // Cloudflare di depan API memutus koneksi setelah ~120 dtk (524) walau server masih memproses.
+        // Ulangi permintaan yang sama (URL sumber sama) beberapa kali; kalau server menyimpan hasil, percobaan berikutnya langsung berhasil.
+        var attempt = 1
+        while (true) {
+            val result = fetchVideoOnce(req, hostedUrl, outDir, ticker, onStatus, onProgress, attempt)
+            if (result != null) return result
+            attempt++
+            onStatus("Server masih memproses video… percobaan $attempt/$MAX_ATTEMPTS")
+            delay(5000)
+        }
+    }
+
+    /** Satu percobaan. Mengembalikan null kalau gateway timeout (boleh diulang). */
+    private suspend fun fetchVideoOnce(
+        req: Request, hostedUrl: String, outDir: File, ticker: Job,
+        onStatus: (String) -> Unit, onProgress: (Float) -> Unit, attempt: Int
+    ): Pair<File, String>? {
         return videoClient.newCall(req).await().use { response ->
+            if (response.code in RETRY_CODES) {
+                HdLog.note("BeautyPlus video: HTTP ${response.code} (percobaan $attempt/$MAX_ATTEMPTS)")
+                if (attempt >= MAX_ATTEMPTS) {
+                    ticker.cancel()
+                    throw IOException("BeautyPlus belum selesai setelah $MAX_ATTEMPTS percobaan (HTTP ${response.code}). Server memproses terlalu lama; coba video yang lebih pendek.")
+                }
+                return@use null
+            }
             ticker.cancel()
             val body = response.body ?: throw IOException("Server BeautyPlus mengirim respons kosong.")
             val ct = response.header("Content-Type").orEmpty().lowercase().substringBefore(';').trim()

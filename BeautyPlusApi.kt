@@ -1,6 +1,7 @@
 package com.lexiaa.music
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -32,10 +33,10 @@ object BeautyPlusApi {
         context: Context,
         source: File,
         onStatus: (String) -> Unit
-    ): Pair<File, String> = withContext(Dispatchers.IO) {
+    ): Triple<File, Uri?, String> = withContext(Dispatchers.IO) {
         val key = BuildConfig.DINONIC_API_KEY.trim()
         if (key.isBlank()) {
-            throw IOException("API key belum dipasang. Tambahkan GitHub Actions Secret DINONIC_API_KEY lalu build ulang APK.")
+            throw IOException("API key Dinonic nggak ikut ke APK ini (build #${BuildConfig.VERSION_CODE}). Pastikan GitHub Secret DINONIC_API_KEY ada di Settings > Secrets and variables > Actions > Repository secrets, jalankan ulang workflow Build APK, lalu pasang APK dari run terbaru.")
         }
         if (!source.isFile || source.length() <= 0L) throw IOException("File foto tidak ditemukan atau kosong.")
         if (source.length() > 20L * 1024 * 1024) throw IOException("Ukuran foto maksimal 20 MB.")
@@ -103,8 +104,8 @@ object BeautyPlusApi {
         val outDir = File(context.cacheDir, "beautyplus").also { it.mkdirs() }
         val output = File(outDir, "beautyplus_${System.currentTimeMillis()}.jpg")
         output.writeBytes(resultBytes)
-        val (_, location) = HdFiles.saveToGallery(context, output, "image/jpeg", HdKind.PHOTO)
-        output to location
+        val (uri, location) = HdFiles.saveToGallery(context, output, "image/jpeg", HdKind.PHOTO)
+        Triple(output, uri, location)
     }
 
     private fun extractUrl(raw: String): String? {

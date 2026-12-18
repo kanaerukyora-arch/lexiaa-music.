@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # biar bisa upload APK ke Releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Cek secret DINONIC_API_KEY
+        env:
+          DINONIC_API_KEY: ${{ secrets.DINONIC_API_KEY }}
+        run: |
+          if [ -n "$DINONIC_API_KEY" ]; then
+            echo "DINONIC_API_KEY: TERISI (${#DINONIC_API_KEY} karakter)"
+          else
+            echo "::warning::DINONIC_API_KEY KOSONG: secret tidak terbaca. Cek nama dan tempatnya (Repository secrets)."
+          fi
+      - name: Build release APK
+        env:
+          AUDD_TOKEN: ${{ secrets.AUDD_TOKEN }}
+          WEBTOON_KEY: ${{ secrets.WEBTOON_KEY }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          STICKERLY_TOKEN: ${{ secrets.STICKERLY_TOKEN }}
+          KYZZ_API_KEY: ${{ secrets.KYZZ_API_KEY }}
+          DINONIC_API_KEY: ${{ secrets.DINONIC_API_KEY }}
+        run: gradle assembleRelease --no-daemon
+      - name: Copy APK
+        run: cp ../musikku-build/outputs/apk/release/*.apk lexiaa-music.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lexiaa-music
+          path: lexiaa-music.apk
+      # Rilis tetap bernama "latest": link .../releases/latest/download/lexiaa-music.apk selalu dapat APK terbaru (file .apk langsung, bukan zip)
+      - name: Update rilis "latest"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Lexiaa Music (terbaru)
+          files: lexiaa-music.apk
+          overwrite_files: true

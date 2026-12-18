@@ -78,7 +78,7 @@ private class MemJar : CookieJar {
 }
 
 /** RequestBody dari file, melapor progres upload 0..1 */
-private class ProgressBody(val file: File, val type: okhttp3.MediaType?, val onProgress: (Float) -> Unit) : RequestBody() {
+internal class ProgressBody(val file: File, val type: okhttp3.MediaType?, val onProgress: (Float) -> Unit) : RequestBody() {
     override fun contentType() = type
     override fun contentLength() = file.length()
     override fun writeTo(sink: BufferedSink) {
@@ -97,7 +97,7 @@ private class ProgressBody(val file: File, val type: okhttp3.MediaType?, val onP
     }
 }
 
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
     c.invokeOnCancellation { runCatching { cancel() } }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) { if (!c.isCancelled) c.resumeWithException(e) }

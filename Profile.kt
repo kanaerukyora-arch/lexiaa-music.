@@ -155,7 +155,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                     MenuItem(Icons.Outlined.LiveTv, "Nonton Dracin", "Drama pendek China · Sub Indo · Dracinema") { onDracin() },
                     MenuItem(Icons.Outlined.CloudDownload, "Terabox", "Tempel link · putar langsung atau unduh") { onTerabox() },
                     MenuItem(Icons.Outlined.AutoFixHigh, "HD-in Foto & Video", "Perbesar resolusi pakai AI · PixelCut · PhotoCat") { onHd() },
-                    MenuItem(Icons.Outlined.AutoAwesome, "BeautyPlus AI HD", "Tingkatkan kualitas foto dengan BeautyPlus AI") { onBeautyPlus() }
+                    MenuItem(Icons.Outlined.AutoAwesome, "BeautyPlus AI HD", "Tingkatkan kualitas foto & video dengan BeautyPlus AI") { onBeautyPlus() }
                 )
             }
             Spacer(Modifier.height(14.dp))

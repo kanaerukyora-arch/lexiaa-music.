@@ -195,7 +195,7 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                     DropdownMenu(expanded = pickOpen, onDismissRequest = { pickOpen = false }) {
                         AiProvider.values().forEach { p ->
                             DropdownMenuItem(
-                                text = { Text((if (p == chat.provider) "✓ " else "    ") + p.label) },
+                                text = { Text((if (p == chat.provider) "✓ " else "    ") + p.label + if (p == AiProvider.AUTO) " · cadangan otomatis" else "") },
                                 onClick = { chat.pick(p); pickOpen = false }
                             )
                         }

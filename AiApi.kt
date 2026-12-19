@@ -296,6 +296,7 @@ object AiMenus {
         AiMenu("anime", "Nonton Anime", "Profil > Nonton Anime", "nonton anime dari banyak sumber (Samehadaku, Otakudesu, Anichin, dll), ada pilihan genre"),
         AiMenu("dracin", "Nonton Dracin", "Profil > Nonton Dracin", "drama pendek China sub Indo"),
         AiMenu("terabox", "Terabox", "Profil > Terabox", "tempel link Terabox lalu putar langsung atau unduh"),
+        AiMenu("teks_gambar", "Teks ke Gambar", "Profil > Teks ke Gambar", "tulis deskripsi (prompt) lalu AI membuatkan gambarnya, bisa disimpan"),
         AiMenu("unduh", "Unduh Media", "Profil > Unduh Media", "tempel link TikTok, Instagram, YouTube, Facebook, Pinterest, atau Spotify lalu unduh video/audio/foto"),
         AiMenu("hd", "HD-in Foto & Video", "Profil > HD-in Foto & Video", "perbesar resolusi foto (PixelCut) dan video (PhotoCat) pakai AI"),
         AiMenu("room", "Watch Party", "Profil > Watch Party", "dengerin musik & nonton Tube bareng teman dalam satu room"),

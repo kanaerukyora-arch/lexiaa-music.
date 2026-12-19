@@ -52,6 +52,18 @@ fun txf(s: String, vararg a: Pair<String, Any>): String {
 
 // urutan: English, Melayu, Español, 日本語
 private val D: Map<String, List<String>> = mapOf(
+    "Teks ke Gambar" to listOf("Text to Image", "Teks ke Imej", "Texto a imagen", "テキストから画像"),
+    "Deskripsikan gambar yang kamu mau (lebih bagus pakai bahasa Inggris)…" to listOf("Describe the image you want (English works best)…", "Terangkan imej yang anda mahu (bahasa Inggeris lebih baik)…", "Describe la imagen que quieres (mejor en inglés)…", "作りたい画像を説明してください（英語がおすすめ）…"),
+    "Sembunyikan prompt negatif" to listOf("Hide negative prompt", "Sembunyikan prompt negatif", "Ocultar prompt negativo", "ネガティブプロンプトを隠す"),
+    "+ Prompt negatif (opsional)" to listOf("+ Negative prompt (optional)", "+ Prompt negatif (pilihan)", "+ Prompt negativo (opcional)", "+ ネガティブプロンプト（任意）"),
+    "Hal yang TIDAK ingin muncul (kosongkan untuk bawaan)" to listOf("What you do NOT want to see (leave empty for default)", "Perkara yang TIDAK mahu muncul (kosongkan untuk lalai)", "Lo que NO quieres ver (vacío para el valor por defecto)", "表示したくないもの（空欄で既定）"),
+    "Buat gambar" to listOf("Generate image", "Jana imej", "Crear imagen", "画像を作成"),
+    "Membuat…" to listOf("Generating…", "Menjana…", "Creando…", "作成中…"),
+    "Gagal membuat gambar" to listOf("Couldn't create the image", "Gagal menjana imej", "No se pudo crear la imagen", "画像を作成できませんでした"),
+    "Salin link" to listOf("Copy link", "Salin pautan", "Copiar enlace", "リンクをコピー"),
+    "Link disalin" to listOf("Link copied", "Pautan disalin", "Enlace copiado", "リンクをコピーしました"),
+    "Simpan gambarnya segera, link dari layanan pihak ketiga bisa kedaluwarsa." to listOf("Save the image soon, links from the third-party service can expire.", "Simpan imej segera, pautan daripada perkhidmatan pihak ketiga boleh tamat tempoh.", "Guarda la imagen pronto, los enlaces del servicio externo pueden caducar.", "外部サービスのリンクは期限切れになることがあるので、早めに保存してください。"),
+    "Tulis deskripsi gambar, lalu ketuk Buat gambar. Prosesnya sekitar setengah sampai dua menit." to listOf("Write a description, then tap Generate image. It takes roughly 30 seconds to 2 minutes.", "Tulis penerangan, kemudian ketik Jana imej. Prosesnya kira-kira setengah hingga dua minit.", "Escribe una descripción y toca Crear imagen. Tarda entre 30 segundos y 2 minutos.", "説明を書いて「画像を作成」をタップ。30秒〜2分ほどかかります。"),
     "Unduh Media" to listOf("Download Media", "Muat Turun Media", "Descargar medios", "メディアをダウンロード"),
     "Tempel link video / foto / lagu…" to listOf("Paste a video / photo / song link…", "Tampal pautan video / foto / lagu…", "Pega un enlace de vídeo / foto / canción…", "動画・写真・曲のリンクを貼り付け…"),
     "Terdeteksi: {p}" to listOf("Detected: {p}", "Dikesan: {p}", "Detectado: {p}", "検出: {p}"),

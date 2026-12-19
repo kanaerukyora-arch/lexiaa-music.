@@ -85,7 +85,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onMediaDl: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}, onAi: () -> Unit = {}, onBeautyPlus: () -> Unit = {}, onVirtualNumber: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onMediaDl: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}, onAi: () -> Unit = {}, onBeautyPlus: () -> Unit = {}, onVirtualNumber: () -> Unit = {}, onTools: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -107,7 +107,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
             P_VERIFY -> LexiaaVerificationPage(nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onMediaDl, onNovel, onRoom, onAi, onBeautyPlus, onVirtualNumber)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onMediaDl, onNovel, onRoom, onAi, onBeautyPlus, onVirtualNumber, onTools)
         }
     }
 }
@@ -115,7 +115,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onMediaDl: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit, onBeautyPlus: () -> Unit, onVirtualNumber: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onMediaDl: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit, onBeautyPlus: () -> Unit, onVirtualNumber: () -> Unit, onTools: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     LaunchedEffect(nav.pendingImport) { if (nav.pendingImport) { importing = true; nav.pendingImport = false } }
     Box(
@@ -157,7 +157,8 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                     MenuItem(Icons.Outlined.VideoLibrary, "Unduh Media", "TikTok · Instagram · YouTube · Facebook · Pinterest · Spotify") { onMediaDl() },
                     MenuItem(Icons.Outlined.AutoFixHigh, "HD-in Foto & Video", "Perbesar resolusi pakai AI · PixelCut · PhotoCat") { onHd() },
                     MenuItem(Icons.Outlined.AutoAwesome, "HD BeautyPlus", "BeautyPlus HD · Remini HD · Tingkatkan kualitas foto") { onBeautyPlus() },
-                    MenuItem(Icons.Outlined.PhoneAndroid, "Nomor Virtual", "Pilih nomor · Cek OTP yang masuk") { onVirtualNumber() }
+                    MenuItem(Icons.Outlined.PhoneAndroid, "Nomor Virtual", "Pilih nomor · Cek OTP yang masuk") { onVirtualNumber() },
+                    MenuItem(Icons.Outlined.Build, "Lexiaa Tools", "Shortlink tools · WhatsApp Channel Reaction") { onTools() }
                 )
             }
             Spacer(Modifier.height(14.dp))

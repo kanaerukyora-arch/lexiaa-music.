@@ -132,7 +132,8 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showAi by rememberSaveable { mutableStateOf(false) } // Lexiaa AI (menutupi seluruh layar)
     var showHd by rememberSaveable { mutableStateOf(false) } // HD-in foto & video (menutupi seluruh layar)
     var showBeautyPlus by rememberSaveable { mutableStateOf(false) } // BeautyPlus AI HD (menutupi seluruh layar)
-    var showVirtualNumber by rememberSaveable { mutableStateOf(false) } // Nomor Virtual + cek OTP (menutupi seluruh layar)
+    var showVirtualNumber by rememberSaveable { mutableStateOf(false) }
+    var showTools by rememberSaveable { mutableStateOf(false) } // Shortlink + WhatsApp Channel Reaction
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showStickerSearch by rememberSaveable { mutableStateOf(false) } // pencarian sticker pack Sticker.ly
     var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed
@@ -175,6 +176,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 "unduh" -> showMediaDl = true
                 "hd" -> showHd = true
                 "beautyplus" -> showBeautyPlus = true
+                "tools" -> showTools = true
                 "room" -> showRoom = true
                 "youtube" -> yt.open = true
                 "detect" -> showDetect = true
@@ -224,7 +226,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -315,6 +317,11 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             VirtualNumberApp(onClose = { showVirtualNumber = false })
         }
 
+        // Lexiaa Tools: shortlink providers + Keyyss WhatsApp Channel Reaction.
+        AnimatedVisibility(showTools, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
+            LexiaaToolsApp(onClose = { showTools = false })
+        }
+
         // Lexiaa AI: chat GPT-4o (Overchat), lagu yang disarankan bisa langsung diputar (musik tetap jalan)
         AnimatedVisibility(showAi, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
             AiApp(ctrl, onClose = { showAi = false })
@@ -339,7 +346,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showHd && !showBeautyPlus && !showVirtualNumber && !showAi && !showNovel && !showRoom) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showHd && !showBeautyPlus && !showVirtualNumber && !showTools && !showAi && !showNovel && !showRoom) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu

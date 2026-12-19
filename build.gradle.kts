@@ -77,6 +77,11 @@ android {
         // Token API pencarian Sticker.ly (GitHub Secret STICKERLY_TOKEN)
         buildConfigField("String", "STICKERLY_TOKEN", "\"${System.getenv("STICKERLY_TOKEN") ?: ""}\"")
         buildConfigField("String", "KYZZ_API_KEY", "\"${System.getenv("KYZZ_API_KEY") ?: ""}\"")
+        // API tools: kunci disediakan lewat GitHub Actions Secrets, bukan ditulis di source.
+        val fazzcodeKey = (System.getenv("FAZZCODE_API_KEY") ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "FAZZCODE_API_KEY", "\"$fazzcodeKey\"")
+        val sylvaticaKey = (System.getenv("SYLVATICA_API_KEY") ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "SYLVATICA_API_KEY", "\"$sylvaticaKey\"")
         // BeautyPlus Dinonic API key (GitHub Actions Secret DINONIC_API_KEY)
         // dibersihkan: spasi/enter yang ikut ke-paste dibuang, tanda kutip/backslash di-escape supaya build nggak pecah
         val dinonicKey = (System.getenv("DINONIC_API_KEY") ?: "").replace(Regex("\\s"), "").replace("\\", "\\\\").replace("\"", "\\\"")

@@ -28,6 +28,8 @@ jobs:
           STICKERLY_TOKEN: ${{ secrets.STICKERLY_TOKEN }}
           KYZZ_API_KEY: ${{ secrets.KYZZ_API_KEY }}
           DINONIC_API_KEY: ${{ secrets.DINONIC_API_KEY }}
+          FAZZCODE_API_KEY: ${{ secrets.FAZZCODE_API_KEY }}
+          SYLVATICA_API_KEY: ${{ secrets.SYLVATICA_API_KEY }}
         run: gradle assembleRelease --no-daemon
       - name: Copy APK
         run: cp ../musikku-build/outputs/apk/release/*.apk lexiaa-music.apk

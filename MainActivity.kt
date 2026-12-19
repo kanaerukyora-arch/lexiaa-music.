@@ -297,7 +297,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             HdApp(onClose = { showHd = false })
         }
 
-        // BeautyPlus AI HD: foto diunggah sementara ke pone.rs lalu diproses oleh API Dinonic.
+        // HD BeautyPlus: foto diproses lewat BeautyPlus atau Remini Dinonic.
         AnimatedVisibility(showBeautyPlus, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
             BeautyPlusApp(onClose = { showBeautyPlus = false })
         }

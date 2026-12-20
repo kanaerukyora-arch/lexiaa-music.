@@ -136,12 +136,13 @@ fun AnCover(a: Anime, modifier: Modifier = Modifier, shape: Shape = RoundedCorne
 }
 
 @Composable
-fun AnPoster(a: Anime, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun AnPoster(a: Anime, modifier: Modifier = Modifier, badge: String? = null, onClick: () -> Unit) {
     Column(modifier.pressable(0.96f, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
             AnCover(a, Modifier.fillMaxSize())
-            if (a.latestEp.isNotBlank()) Text(
-                a.latestEp, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            val tag = badge ?: a.latestEp.ifBlank { if (a.source == JikanSource.ID) a.tags.firstOrNull().orEmpty() else "" }
+            if (tag.isNotBlank()) Text(
+                tag, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
@@ -187,7 +188,7 @@ private fun SourceStatusNote() {
 //  ROOT: tumpukan layar anime (menutupi seluruh aplikasi)
 // =====================================================================================
 
-class AQuery(val only: String? = null, val heading: String = "", val genre: String? = null, val nsfw: Boolean = false)
+class AQuery(val only: String? = null, val heading: String = "", val genre: String? = null, val nsfw: Boolean = false, val feed: String? = null) // feed = daftar Jikan (pop | season)
 
 /**
  * State halaman Jelajah/Cari. Disimpan di ADest.Browse (bukan di dalam composable) supaya waktu kita buka
@@ -214,7 +215,8 @@ sealed class ADest {
     data class Detail(val a: Anime) : ADest()
     data class Watch(val a: Anime, val eps: List<AEpisode>, val index: Int) : ADest()
     object Library : ADest()
-    data class Neko(val s: NekoState = NekoState()) : ADest()
+    data class Neko(val s: NekoHomeState = NekoHomeState()) : ADest()
+    data class NekoList(val s: NekoState) : ADest() // daftar penuh NekoPoi (grid, scroll tak terbatas)
 }
 
 class ANav(val push: (ADest) -> Unit, val back: () -> Unit)
@@ -255,6 +257,7 @@ fun AnimeApp(ctrl: PlayerController, initialSearch: String? = null, onClose: () 
                 is ADest.Watch -> AnimeWatch(d.a, d.eps, d.index, st, ctrl, watchFull, { watchFull = it }, nav.back)
                 ADest.Library -> AnimeLibrary(st, nav)
                 is ADest.Neko -> NekoHome(nav, d.s)
+                is ADest.NekoList -> NekoListing(nav, d.s)
             }
         }
     }
@@ -269,18 +272,35 @@ fun AnimeApp(ctrl: PlayerController, initialSearch: String? = null, onClose: () 
 
 class AnimeHomeData {
     var key by mutableStateOf("")
-    var items by mutableStateOf<List<Anime>?>(null)
+    var items by mutableStateOf<List<Anime>?>(null)   // update terbaru dari sumber nonton (ada nomor episode)
+    var hero by mutableStateOf<List<Anime>?>(null)    // null = Jikan belum jawab; kosong = gagal (pakai items)
+    val rows = mutableStateMapOf<String, List<Anime>>() // pop | season | rand (katalog musim ini dari Jikan)
 
     suspend fun load(st: AnimeStore) {
         val k = "${st.source}|" + st.enabled.entries.joinToString { "${it.key}${it.value}" }
-        if (k == key && !items.isNullOrEmpty()) return
+        if (k == key && !items.isNullOrEmpty() && !rows["pop"].isNullOrEmpty()) return
         if (items != null && items!!.isEmpty()) AnimeHub.resetHealth() // "Coba lagi" habis gagal: semua sumber dicoba lagi
-        key = ""; items = null
+        key = ""; items = null; hero = null; rows.clear()
         // cache dulu (langsung muncul), baru segarkan di belakang; kalau yang baru lebih sedikit, pakai yang lama
         val cached = AnimeHub.peekLatest(null, 1)
         if (cached.isNotEmpty()) items = cached
-        val fresh = anTry { AnimeHub.latest(null, 1) }.orEmpty()
-        items = if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached
+        coroutineScope {
+            launch {
+                // katalog anime yang BENAR-BENAR lagi tayang (API Jikan). Berurutan karena Jikan dibatasi 3 request/detik.
+                val pop = anTry { Jikan.list("pop") }.orEmpty()
+                hero = pop.filter { it.cover != null }.take(6)
+                rows["pop"] = pop
+                val season = anTry { Jikan.list("season") }.orEmpty()
+                rows["season"] = season
+                val prev = anTry { Jikan.list("prev") }.orEmpty()
+                val popIds = pop.map { it.id }.toSet()
+                rows["rand"] = (season + prev).distinctBy { it.id }.filter { it.id !in popIds }.shuffled().take(20)
+            }
+            launch {
+                val fresh = anTry { AnimeHub.latest(null, 1) }.orEmpty()
+                items = if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached
+            }
+        }
         key = k
     }
 }
@@ -314,9 +334,14 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
             item {
                 Spacer(Modifier.height(18.dp))
                 Entrance(1) {
-                    if (feed == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
+                    val jh = data.hero
+                    val hero: List<Anime>? = when {
+                        jh == null -> null                                                  // Jikan belum jawab
+                        jh.isNotEmpty() -> jh
+                        else -> feed?.filter { it.cover != null }?.take(6)                 // Jikan gagal: pakai dari sumber nonton
+                    }
+                    if (hero == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
                     else {
-                        val hero = feed.filter { it.cover != null }.take(6)
                         if (hero.isNotEmpty()) AnimeHero(hero) { nav.push(ADest.Detail(it)) }
                         else AnError("Gagal memuat anime", "Sumber nggak bisa dibuka dari aplikasi. Cek internet, atau coba sumber lain.") { scope.launch { data.key = ""; data.load(st) } }
                     }
@@ -348,50 +373,56 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     }
                 }
             }
-            // ---- update terbaru
+            // ---- update terbaru (dari sumber nonton: ada nomor episode)
             item { AnSectionHeader(tx("Update terbaru")) { nav.push(ADest.Browse(AQuery(only, tx("Update terbaru")))) } }
             item {
                 if (feed == null) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(5) { Skeleton(Modifier.fillMaxWidth().height(62.dp), RoundedCornerShape(14.dp)) }
                 } else if (feed.isEmpty()) Text(tx("Belum ada update."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
                 else Entrance(0) {
-                    val heroIds = feed.filter { it.cover != null }.take(6).map { it.id }.toSet()
-                    val top = feed.filter { it.id !in heroIds }.take(8)
+                    val top = feed.filter { it.latestEp.isNotBlank() }.ifEmpty { feed }.take(8)
                     Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f)) {
                         top.forEachIndexed { i, a ->
                             Row(
                                 Modifier.fillMaxWidth().pressable(0.99f) { nav.push(ADest.Detail(a)) }.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                AnCover(a, Modifier.size(width = 62.dp, height = 44.dp), RoundedCornerShape(10.dp))
+                                AnCover(a, Modifier.size(width = 44.dp, height = 62.dp), RoundedCornerShape(10.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(a.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (a.latestEp.isNotBlank()) Text(a.latestEp, color = Color(0xFFC9CEDB), fontSize = 12.sp, maxLines = 1)
+                                    Text(a.sourceName, color = MgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (a.latestEp.isNotBlank()) Text(a.latestEp, color = Color(0xFFC9CEDB), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
-                            if (i < top.lastIndex) HorizontalDivider(Modifier.padding(start = 86.dp, end = 12.dp), color = Color.White.copy(alpha = 0.07f))
+                            if (i < top.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp, end = 12.dp), color = Color.White.copy(alpha = 0.07f))
                         }
                     }
                 }
             }
-            // ---- semua anime: grid cover langsung (3 kolom), sumber digabung
-            val shownIds = feed?.let { f ->
-                val h = f.filter { it.cover != null }.take(6).map { it.id }.toSet()
-                h + f.filter { it.id !in h }.take(8).map { it.id }
-            }.orEmpty()
-            val rest = feed?.filter { it.id !in shownIds }.orEmpty()
-            if (feed != null && rest.isNotEmpty()) {
-                item { AnSectionHeader(tx("Semua anime")) { nav.push(ADest.Browse(AQuery(null, tx("Semua anime")))) } }
-                items(rest.chunked(3)) { row ->
-                    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { a -> AnPoster(a, Modifier.weight(1f)) { nav.push(ADest.Detail(a)) } }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            // ---- baris poster (sama seperti beranda manga): Populer, Musim ini, Acak buat lu
+            val rowDefs = listOf(
+                Triple("pop", tx("Populer"), "pop"),
+                Triple("season", tx("Musim ini"), "season"),
+                Triple("rand", tx("Acak buat lu"), null as String?)
+            )
+            rowDefs.forEach { (rk, title, feedId) ->
+                val list = data.rows[rk]
+                if (list == null || list.isNotEmpty()) {
+                    item(key = "hdr_$rk") { AnSectionHeader(title, feedId?.let { f -> { nav.push(ADest.Browse(AQuery(null, title, feed = f))) } }) }
+                    item(key = "row_$rk") {
+                        if (list == null) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            repeat(3) { Skeleton(Modifier.width(118.dp).aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
+                        } else Entrance(0) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(list, key = { it.id }) { a -> AnPoster(a, Modifier.width(118.dp), badge = a.tags.firstOrNull()) { nav.push(ADest.Detail(a)) } }
+                            }
+                        }
                     }
                 }
             }
             item {
                 Text(
-                    tx("Video diputar dari server pihak ketiga. Server yang bisa diputar dipilih otomatis."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    tx("Daftar: MyAnimeList & sumber nonton. Video diputar dari sumber API dulu, scraper cuma cadangan."), color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
             }
@@ -520,6 +551,7 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean, s
         when {
             searchMode -> AnimeHub.search(start.only, s.text.trim(), p)
             start.nsfw -> AnimeHub.nsfw(p)
+            start.feed != null -> Jikan.list(start.feed, p)
             start.genre != null -> AnimeHub.genre(start.genre, p)
             else -> AnimeHub.latest(start.only, p)
         }
@@ -537,6 +569,7 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean, s
         if (!searchMode) {
             val c = when {
                 start.nsfw -> AnimeHub.peekNsfw(1)
+                start.feed != null -> emptyList()
                 start.genre != null -> AnimeHub.peekGenre(start.genre, 1)
                 else -> AnimeHub.peekLatest(start.only, 1)
             }
@@ -558,17 +591,22 @@ fun AnimeBrowse(st: AnimeStore, nav: ANav, start: AQuery, searchMode: Boolean, s
         s.suggBusy = false
     }
     val nearEnd by remember { derivedStateOf { val l = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0; res.isNotEmpty() && l >= res.size - 6 } }
+    // dijalankan di scope sendiri + finally: kalau efek ini restart di tengah jalan (scroll naik-turun), busy nggak nyangkut true
+    val pageScope = rememberCoroutineScope()
     LaunchedEffect(nearEnd, res.size) {
         if (nearEnd && !s.busy && !s.end && !idle) {
             s.busy = true
-            val r = fetch(s.page + 1)
-            if (r == null) s.err = true
-            else {
-                val seenKeys = res.map { titleKey(it.title) }.toHashSet()
-                val fresh = r.filter { n -> seenKeys.add(titleKey(n.title)) }
-                if (fresh.isEmpty()) s.end = true else { res.addAll(fresh); s.page += 1 }
+            pageScope.launch {
+                try {
+                    val r = fetch(s.page + 1)
+                    if (r == null) s.err = true
+                    else {
+                        val seenKeys = res.map { titleKey(it.title) }.toHashSet()
+                        val fresh = r.filter { n -> seenKeys.add(titleKey(n.title)) }
+                        if (fresh.isEmpty()) s.end = true else { res.addAll(fresh); s.page += 1 }
+                    }
+                } finally { s.busy = false }
             }
-            s.busy = false
         }
     }
     if (searchMode && !s.focused) LaunchedEffect(Unit) { s.focused = true; delay(150); runCatching { focus.requestFocus() } }

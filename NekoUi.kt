@@ -99,10 +99,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 
 // =====================================================================================
-//  NEKOPOI 18+ : layar sendiri (beranda ala Lexianime). Tab Terbaru / Hentai / 3D / JAV + genre NekoPoi.
+//  NEKOPOI 18+ : layar sendiri. Beranda ala manga (NekoHome) + daftar penuh per kategori/genre (NekoListing).
 //  Data: NekoPoi.feed() di AnimeApi.kt. Pembuka layar: chip "NSFW 18+" di beranda anime (sudah lewat gerbang umur).
 // =====================================================================================
 
@@ -188,7 +189,24 @@ object NekoGenres {
 
 private val nekoTabs = listOf("Terbaru" to "latest", "Hentai" to "hentai", "3D" to "3d", "JAV" to "jav")
 
-/** Disimpan di ADest.Neko supaya tab, genre, hasil, dan posisi scroll tetap ada waktu balik dari detail */
+/** Satu baris di beranda NekoPoi: null = lagi dimuat, kosong = gagal/nggak ada. Ada batas waktu biar nggak nyangkut selamanya. */
+private suspend fun nekoRow(kind: String): List<Anime>? =
+    withTimeoutOrNull(30_000) { anTry { NekoPoi.feed(kind, null, 1) } }
+
+/** Beranda NekoPoi (ADest.Neko): hero + baris poster ala beranda manga. Disimpan biar balik dari detail nggak muat ulang. */
+class NekoHomeState {
+    val rows = mutableStateMapOf<String, List<Anime>>() // latest | hentai | 3d | jav | rand
+    var sched by mutableStateOf<List<NekoSched>?>(null)
+    var loadKey by mutableIntStateOf(0)
+    var doneKey by mutableIntStateOf(-1)
+    var failed by mutableStateOf(false)
+    val list = LazyListState()
+}
+
+/**
+ * Daftar penuh (ADest.NekoList): tab / genre, grid 3 kolom, scroll tak terbatas.
+ * Disimpan supaya tab, genre, hasil, dan posisi scroll tetap ada waktu balik dari detail.
+ */
 class NekoState {
     var tab by mutableIntStateOf(0)
     var genre by mutableStateOf<String?>(null)
@@ -197,49 +215,200 @@ class NekoState {
     var end by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var err by mutableStateOf(false)
+    var pageErr by mutableStateOf(false) // gagal muat halaman lanjutan: tampilkan tombol coba lagi, bukan loading terus
     var loadKey by mutableIntStateOf(0)
     var sig: String? = null
-    var sched by mutableStateOf<List<NekoSched>?>(null)
+    var gen = 0                           // naik tiap pemuatan awal; hasil pemuatan lama (beda gen) dibuang
     val list = LazyListState()
 }
 
-@Composable
-fun NekoHome(nav: ANav, s: NekoState) {
-    val kind = nekoTabs[s.tab].second
-    val mixed = s.genre == null && s.tab == 0 // beranda penuh (hero + jadwal) cuma di tab Terbaru
-    val genreLabel = NekoGenres.list.firstOrNull { it.second == s.genre }?.first
-    val heading = genreLabel ?: tx(nekoTabs[s.tab].first.let { if (it == "Terbaru") "Update terbaru" else it })
+// =====================================================================================
+//  BERANDA NEKOPOI (sama gaya dengan beranda manga)
+// =====================================================================================
 
-    LaunchedEffect(s.tab, s.genre, s.loadKey) {
-        val sig = "${s.tab}|${s.genre}|${s.loadKey}"
-        if (s.sig == sig && s.items.isNotEmpty()) return@LaunchedEffect // balik dari detail: pakai hasil tadi
-        s.busy = true; s.err = false; s.end = false; s.page = 1; s.items.clear()
-        val r = anTry { NekoPoi.feed(kind, s.genre, 1) }
-        if (r == null) s.err = true
-        else { s.items.addAll(r); if (r.isEmpty()) s.end = true; s.sig = sig }
-        s.busy = false
+@Composable
+fun NekoHome(nav: ANav, s: NekoHomeState) {
+    LaunchedEffect(s.loadKey) {
+        if (s.doneKey == s.loadKey) return@LaunchedEffect // balik dari detail: pakai yang tadi
+        s.failed = false
+        coroutineScope {
+            nekoTabs.forEach { (_, kind) -> launch { s.rows[kind] = nekoRow(kind).orEmpty() } }
+        }
+        val pool = (s.rows["hentai"].orEmpty() + s.rows["3d"].orEmpty() + s.rows["latest"].orEmpty()).filter { it.cover != null }.distinctBy { it.id }
+        s.rows["rand"] = pool.shuffled().take(20)
+        s.failed = nekoTabs.all { s.rows[it.second].isNullOrEmpty() }
+        s.doneKey = s.loadKey
     }
     LaunchedEffect(s.loadKey) {
         if (s.sched.isNullOrEmpty()) s.sched = anTry { NekoApi.schedule() }.orEmpty()
     }
-    val nearEnd by remember { derivedStateOf { val l = s.list.layoutInfo; (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 3 } }
-    LaunchedEffect(nearEnd, s.items.size) {
-        if (nearEnd && !s.busy && !s.end && s.items.isNotEmpty()) {
-            s.busy = true
-            val r = anTry { NekoPoi.feed(kind, s.genre, s.page + 1) }
-            if (r == null) s.end = true // gagal di halaman lanjutan: berhenti, daftar yang ada tetap
-            else {
-                val seen = s.items.map { it.id }.toHashSet()
-                val fresh = r.filter { seen.add(it.id) }
-                if (fresh.isEmpty()) s.end = true else { s.items.addAll(fresh); s.page += 1 }
+
+    val latest = s.rows["latest"]
+    val heroList = latest.orEmpty().filter { it.cover != null }.take(6)
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
+        LazyColumn(Modifier.fillMaxSize(), state = s.list, contentPadding = PaddingValues(bottom = 40.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp).enter(0), verticalAlignment = Alignment.CenterVertically) {
+                    MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { nav.back() }
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text("NekoPoi", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text(tx("18+ · Sub Indo"), color = MgMuted, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MgIcon(Icons.Rounded.Search) { nav.push(ADest.Browse(AQuery("nekopoi", "NekoPoi"), true)) }
+                        MgIcon(Icons.Rounded.Bookmarks) { nav.push(ADest.Library) }
+                    }
+                }
             }
-            s.busy = false
+            // ---- hero
+            item {
+                Spacer(Modifier.height(18.dp))
+                Entrance(1) {
+                    if (heroList.isNotEmpty()) AnimeHero(heroList) { nav.push(ADest.Detail(it)) }
+                    else if (latest == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
+                }
+            }
+            if (s.failed) item {
+                Spacer(Modifier.height(18.dp))
+                AnError("Gagal memuat", "Cek internet lu dulu, lalu coba lagi.") { s.rows.clear(); s.loadKey++ }
+            }
+            // ---- kategori & genre: buka daftar penuh
+            item {
+                AnSectionHeader(tx("Kategori"))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(1)) {
+                    items(nekoTabs.size) { i ->
+                        MgChip(tx(nekoTabs[i].first), false) { nav.push(ADest.NekoList(NekoState().also { it.tab = i })) }
+                    }
+                }
+            }
+            item {
+                AnSectionHeader(tx("Genre"))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(2)) {
+                    items(NekoGenres.list.size) { i ->
+                        val (label, slug) = NekoGenres.list[i]
+                        MgChip(label, false) { nav.push(ADest.NekoList(NekoState().also { it.genre = slug })) }
+                    }
+                }
+            }
+            // ---- jadwal rilis
+            val sched = s.sched.orEmpty()
+            if (sched.isNotEmpty()) {
+                item { AnSectionHeader(tx("Jadwal rilis")) }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.enter(0)) {
+                        items(sched.size) { i -> NekoSchedCard(sched[i]) { nav.push(ADest.Browse(AQuery("nekopoi", "NekoPoi"), true, ABrowseState().also { b -> b.text = sched[i].title; b.focused = true })) } }
+                    }
+                }
+            }
+            // ---- update terbaru (daftar kaca seperti manga)
+            item { AnSectionHeader(tx("Update terbaru")) { nav.push(ADest.NekoList(NekoState())) } }
+            item {
+                if (latest == null) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(5) { Skeleton(Modifier.fillMaxWidth().height(62.dp), RoundedCornerShape(14.dp)) }
+                } else if (latest.isEmpty()) Text(tx("Belum ada update."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                else Entrance(0) {
+                    val top = latest.take(8)
+                    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f)) {
+                        top.forEachIndexed { i, a ->
+                            Row(
+                                Modifier.fillMaxWidth().pressable(0.99f) { nav.push(ADest.Detail(a)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AnCover(a, Modifier.size(width = 44.dp, height = 62.dp), RoundedCornerShape(10.dp))
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(a.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (a.latestEp.isNotBlank()) Text(a.latestEp, color = Color(0xFFC9CEDB), fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                            if (i < top.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp, end = 12.dp), color = Color.White.copy(alpha = 0.07f))
+                        }
+                    }
+                }
+            }
+            // ---- baris poster: Hentai, 3D, JAV, Acak buat lu
+            val rowDefs = listOf(
+                Triple("hentai", "Hentai", 1),
+                Triple("3d", "3D", 2),
+                Triple("jav", "JAV", 3),
+                Triple("rand", tx("Acak buat lu"), -1)
+            )
+            rowDefs.forEach { (rk, title, tabIdx) ->
+                val list = s.rows[rk]
+                // JAV sering tanpa cover (katalog teks): baris posternya disembunyikan, tetap bisa dibuka lewat Kategori
+                val show = if (list == null) rk != "jav" else list.isNotEmpty() && (rk != "jav" || list.any { it.cover != null })
+                if (show) {
+                    item(key = "hdr_$rk") { AnSectionHeader(title, if (tabIdx >= 0) ({ nav.push(ADest.NekoList(NekoState().also { it.tab = tabIdx })) }) else null) }
+                    item(key = "row_$rk") {
+                        if (list == null) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            repeat(3) { Skeleton(Modifier.width(118.dp).aspectRatio(0.68f), RoundedCornerShape(14.dp)) }
+                        } else Entrance(0) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(list.filter { it.cover != null }, key = { it.id }) { a -> AnPoster(a, Modifier.width(118.dp)) { nav.push(ADest.Detail(a)) } }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    tx("Video diputar dari server pihak ketiga. Server yang bisa diputar dipilih otomatis."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
+                )
+            }
+        }
+    }
+}
+
+// =====================================================================================
+//  DAFTAR PENUH NEKOPOI (grid, scroll tak terbatas)
+// =====================================================================================
+
+@Composable
+fun NekoListing(nav: ANav, s: NekoState) {
+    val kind = nekoTabs[s.tab].second
+    val genreLabel = NekoGenres.list.firstOrNull { it.second == s.genre }?.first
+    val heading = genreLabel ?: tx(nekoTabs[s.tab].first.let { if (it == "Terbaru") "Update terbaru" else it })
+    val scope = rememberCoroutineScope()
+
+    // pemuatan awal (ganti tab / genre / coba lagi)
+    LaunchedEffect(s.tab, s.genre, s.loadKey) {
+        val sig = "${s.tab}|${s.genre}|${s.loadKey}"
+        if (s.sig == sig && s.items.isNotEmpty()) return@LaunchedEffect // balik dari detail: pakai hasil tadi
+        val my = ++s.gen
+        s.busy = true; s.err = false; s.pageErr = false; s.end = false; s.page = 1; s.items.clear()
+        try {
+            val r = withTimeoutOrNull(30_000) { anTry { NekoPoi.feed(kind, s.genre, 1) } }
+            if (s.gen == my) {
+                if (r == null) s.err = true
+                else { s.items.addAll(r); if (r.isEmpty()) s.end = true; s.sig = sig }
+            }
+        } finally { if (s.gen == my) s.busy = false } // dibatalkan di tengah jalan pun busy nggak boleh nyangkut true
+    }
+
+    /** Halaman lanjutan. Jalan di scope sendiri (bukan di LaunchedEffect) biar nggak ikut batal waktu daftar bergeser. */
+    fun loadMore() {
+        if (s.busy || s.end || s.pageErr || s.items.isEmpty()) return
+        val my = s.gen; val k = kind; val g = s.genre; val pg = s.page + 1
+        s.busy = true
+        scope.launch {
+            try {
+                val r = withTimeoutOrNull(30_000) { anTry { NekoPoi.feed(k, g, pg) } }
+                if (s.gen != my) return@launch // tab/genre sudah ganti: hasil ini sudah nggak relevan
+                if (r == null) s.pageErr = true  // gagal: tombol coba lagi, jangan loading terus
+                else {
+                    val seen = s.items.map { it.id }.toHashSet()
+                    val fresh = r.filter { seen.add(it.id) }
+                    if (fresh.isEmpty()) s.end = true else { s.items.addAll(fresh); s.page = pg }
+                }
+            } finally { if (s.gen == my) s.busy = false }
         }
     }
 
-    val heroList = if (mixed) s.items.filter { it.cover != null }.take(6) else emptyList()
-    val heroIds = heroList.map { it.id }.toSet()
-    val shown = s.items.filter { it.id !in heroIds }
+    val nearEnd by remember { derivedStateOf { val l = s.list.layoutInfo; l.totalItemsCount > 0 && (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 3 } }
+    LaunchedEffect(nearEnd, s.items.size, s.busy) { if (nearEnd) loadMore() }
+
+    val shown = s.items.toList()
     val listMode = shown.isNotEmpty() && shown.count { it.cover != null } < shown.size / 2 // JAV katalog: nggak ada cover
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MgTop, 0.42f to Bg, 1f to Bg))) {
@@ -257,14 +426,6 @@ fun NekoHome(nav: ANav, s: NekoState) {
                     }
                 }
             }
-            if (mixed) item {
-                Spacer(Modifier.height(18.dp))
-                Entrance(1) {
-                    if (heroList.isNotEmpty()) AnimeHero(heroList) { nav.push(ADest.Detail(it)) }
-                    else if (s.busy) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
-                }
-            }
-            // ---- tab kategori
             item {
                 AnSectionHeader(tx("Kategori"))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(1)) {
@@ -273,7 +434,6 @@ fun NekoHome(nav: ANav, s: NekoState) {
                     }
                 }
             }
-            // ---- genre NekoPoi
             item {
                 AnSectionHeader(tx("Genre"))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(2)) {
@@ -283,20 +443,9 @@ fun NekoHome(nav: ANav, s: NekoState) {
                     }
                 }
             }
-            // ---- jadwal rilis
-            val sched = s.sched.orEmpty()
-            if (mixed && sched.isNotEmpty()) {
-                item { AnSectionHeader(tx("Jadwal rilis")) }
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.enter(0)) {
-                        items(sched.size) { i -> NekoSchedCard(sched[i]) { nav.push(ADest.Browse(AQuery("nekopoi", "NekoPoi"), true, ABrowseState().also { b -> b.text = sched[i].title; b.focused = true })) } }
-                    }
-                }
-            }
             item { AnSectionHeader(heading) }
-            // ---- isi
             when {
-                s.items.isEmpty() && s.busy -> item {
+                shown.isEmpty() && s.busy -> item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         repeat(2) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -305,8 +454,8 @@ fun NekoHome(nav: ANav, s: NekoState) {
                         }
                     }
                 }
-                s.items.isEmpty() && s.err -> item { AnError("Gagal memuat", "Cek internet lu dulu, lalu coba lagi.") { s.loadKey++ } }
-                s.items.isEmpty() -> item { Text(tx("Nggak ada hasil"), color = MgMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
+                shown.isEmpty() && s.err -> item { AnError("Gagal memuat", "Cek internet lu dulu, lalu coba lagi.") { s.loadKey++ } }
+                shown.isEmpty() -> item { Text(tx("Nggak ada hasil"), color = MgMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
                 listMode -> items(shown, key = { it.id }) { a -> NekoTextRow(a, Modifier.enter(0)) { nav.push(ADest.Detail(a)) } }
                 else -> items(shown.chunked(3), key = { it.first().id }) { row ->
                     Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth().enter(0), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -315,9 +464,17 @@ fun NekoHome(nav: ANav, s: NekoState) {
                     }
                 }
             }
-            if (s.busy && s.items.isNotEmpty()) item {
+            if (s.busy && shown.isNotEmpty()) item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
                     Skeleton(Modifier.width(120.dp).height(8.dp), CircleShape)
+                }
+            }
+            if (s.pageErr && shown.isNotEmpty()) item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        tx("Coba lagi"), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.pressable(0.95f) { s.pageErr = false; loadMore() }.clip(CircleShape).background(Color.White).padding(horizontal = 22.dp, vertical = 10.dp)
+                    )
                 }
             }
             item {

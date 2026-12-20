@@ -39,6 +39,9 @@ import java.util.concurrent.TimeUnit
 // =====================================================================================
 //  NONTON ANIME - 16 sumber (lihat AnimeHub.sources), di-parse dari HTML. Video diurai AnimeResolver (AnimeResolver.kt).
 //
+//  URUTAN PUTAR: sumber API (Animekompi, Anime-Indo; lihat `metered`) DIPRIORITASKAN. Scraper situs cuma cadangan kalau API nggak punya / gagal (AnimeHub.streams).
+//  DAFTAR/BERANDA: katalog musim ini dari Jikan (AnimeJikan.kt); judulnya dicocokkan ke sumber nonton waktu dibuka (AnimeHub.resolveJikan).
+//
 //  CATATAN PENTING
 //  - Tidak ada API resmi. Selector di sini ditulis dari pola tema WordPress yang umum dipakai
 //    situs-situs ini, BELUM diuji ke situs aslinya. Kalau satu sumber kosong/error, cukup benerin
@@ -62,7 +65,8 @@ data class Anime(
     val status: String = "",
     val score: String = "",
     val latestEp: String = "",   // mis. "Ep 12" (dari daftar update terbaru)
-    val alts: List<Anime> = emptyList() // judul yang sama di sumber lain (cadangan kalau sumber utama gagal)
+    val alts: List<Anime> = emptyList(), // judul yang sama di sumber lain (cadangan kalau sumber utama gagal)
+    val altTitle: String = ""    // judul alternatif (mis. Inggris dari Jikan), dipakai buat nyocokin ke sumber nonton
 ) {
     val sourceName: String get() = AnimeHub.byId(source)?.name ?: source
 }
@@ -424,8 +428,12 @@ open class ThemesiaSource(id: String, name: String, hosts: List<String>, adult: 
     }
 
     override suspend fun latest(page: Int): List<Anime> {
-        val tries = if (page <= 1) listOf("/anime/?status=&type=&order=update")
-        else listOf("/anime/?status=&type=&order=update&page=$page", "/anime/page/$page/?status=&type=&order=update")
+        // "ongoing" dulu supaya anime yang udah tamat lama nggak ikut naik ke atas gara-gara halamannya diedit ulang
+        val tries = if (page <= 1) listOf("/anime/?status=ongoing&type=&order=update", "/anime/?status=&type=&order=update")
+        else listOf(
+            "/anime/?status=ongoing&type=&order=update&page=$page", "/anime/page/$page/?status=ongoing&type=&order=update",
+            "/anime/?status=&type=&order=update&page=$page", "/anime/page/$page/?status=&type=&order=update"
+        )
         for (u in tries) {
             val r = tryOrNull { parseCards(doc(u)) }.orEmpty()
             if (r.isNotEmpty()) return r
@@ -914,7 +922,7 @@ object AnimeHub {
     /** id sumber -> "ok" | "blocked" | "error" (terakhir dicoba). Dipakai UI buat nunjukin status. */
     val status = mutableStateMapOf<String, String>()
 
-    fun byId(id: String): AnimeSource? = sources.firstOrNull { it.id == id }
+    fun byId(id: String): AnimeSource? = sources.firstOrNull { it.id == id } ?: if (id == JikanSource.ID) JikanSource else null
 
     /** Sumber 18+ cuma muncul kalau dipilih langsung (layar NSFW); nggak pernah nyampur ke daftar umum. */
     private fun pick(only: String?): List<AnimeSource> =
@@ -1093,7 +1101,9 @@ object AnimeHub {
     suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
 
     /** Episode dari sumber utama; kalau kosong/error, coba sumber lain untuk judul yang sama (a.alts). */
-    suspend fun episodes(a: Anime): List<AEpisode> {
+    suspend fun episodes(a0: Anime): List<AEpisode> {
+        // kartu dari Jikan cuma metadata: cocokkan dulu ke sumber nonton (API dulu, scraper belakangan)
+        val a = if (a0.source == JikanSource.ID) resolveJikan(a0) ?: throw IOException("Judul ini belum ada di sumber nonton mana pun") else a0
         val chain = listOf(a) + a.alts.filter { byId(it.source)?.enabled == true }
         var lastErr: Exception? = null
         for (c in chain) {
@@ -1114,8 +1124,75 @@ object AnimeHub {
      */
     suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
         val src = byId(ep.source.ifBlank { a.source }) ?: return emptyList()
+        // PRIORITAS 1: sumber API (Animekompi, Anime-Indo). Scraper cuma dipakai kalau API nggak punya / gagal.
+        if (!src.adult && !src.metered) {
+            val viaApi = streamsFromApi(ep, a)
+            if (viaApi.isNotEmpty()) return viaApi
+        }
         val raw = src.streams(ep, a)
         return AnimeResolver.resolve(raw, ep.url)
+    }
+
+    private val apiMiss = ConcurrentHashMap<String, Long>() // url episode -> waktu API nggak nemu (biar nggak diulang terus)
+    private const val API_MISS_MS = 10 * 60_000L
+
+    /** Cari episode ini di sumber API saja (cocok judul ketat + nomor episode sama). Kosong = lanjut ke scraper. */
+    private suspend fun streamsFromApi(ep: AEpisode, a: Anime): List<AStream> {
+        apiMiss[ep.url]?.let { if (System.currentTimeMillis() - it < API_MISS_MS) return emptyList() }
+        val names = listOf(a.title, a.altTitle).filter { it.isNotBlank() }.distinct()
+        for (s in sources) {
+            if (!s.enabled || s.adult || !s.metered) continue // metered = sumber API berkuota
+            for (n in names) {
+                val r = try { withTimeoutOrNull(25_000) { episodeOn(s, n, ep.num, strict = true) } ?: emptyList() }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { AnimeHttp.note("API ${s.name}: ${e.message}"); emptyList<AStream>() }
+                if (r.isNotEmpty()) return r
+            }
+        }
+        apiMiss[ep.url] = System.currentTimeMillis()
+        return emptyList()
+    }
+
+    private val jikanMatch = ConcurrentHashMap<String, Anime>()
+
+    /** Cari judul MyAnimeList ini di sumber nonton. Sumber API (urutan depan) dicoba duluan, lalu scraper. */
+    private suspend fun resolveJikan(a: Anime): Anime? {
+        jikanMatch[a.id]?.let { return it }
+        val names = listOf(a.title, a.altTitle).filter { it.isNotBlank() }.distinct()
+        val pool = sources.filter { it.enabled && !it.adult }
+        val hits = ArrayList<Anime>()
+        for (chunk in pool.chunked(4)) {
+            val found = coroutineScope {
+                chunk.map { s ->
+                    async {
+                        try { withTimeoutOrNull(15_000) { matchOn(s, names) } }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { null }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            hits.addAll(found)
+            if (hits.isNotEmpty()) break
+        }
+        val first = hits.firstOrNull() ?: return null
+        val out = first.copy(
+            cover = a.cover ?: first.cover,
+            desc = a.desc.ifBlank { first.desc }, tags = a.tags.ifEmpty { first.tags },
+            status = a.status.ifBlank { first.status }, score = a.score.ifBlank { first.score },
+            alts = hits.drop(1).map { it.copy(alts = emptyList()) }
+        )
+        jikanMatch[a.id] = out
+        return out
+    }
+
+    private suspend fun matchOn(s: AnimeSource, names: List<String>): Anime? {
+        for (n in names) {
+            val res = s.search(n, 1)
+            val hit = res.firstOrNull { titleKey(it.title) == titleKey(n) } ?: res.firstOrNull { sameTitle(it.title, n) }
+                ?: res.firstOrNull { looseTitle(it.title, n) }
+            if (hit != null) return hit
+        }
+        return null
     }
 
     private fun normTitle(t: String) = t.lowercase().replace(Regex("[^a-z0-9]+"), "")
@@ -1154,7 +1231,7 @@ object AnimeHub {
         return res.map { it.copy(server = s.name + " · " + it.server) }
     }
 
-    private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
+    private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String, strict: Boolean = false): List<AStream> {
         s.streamsByTitle(title, epNum)?.let { raw ->
             val res = AnimeResolver.resolve(raw, "https://${s.hosts.first()}/")
             AnimeHttp.note("${s.name}: ${raw.size} kandidat -> ${res.size} video")
@@ -1167,7 +1244,7 @@ object AnimeHub {
         for (q in queries) {
             val hits = tryOrNull { s.search(q, 1) }.orEmpty()
             seen += hits.size
-            hit = hits.firstOrNull { titleKey(it.title) == titleKey(title) } ?: hits.firstOrNull { sameTitle(it.title, title) } ?: hits.firstOrNull { looseTitle(it.title, title) }
+            hit = hits.firstOrNull { titleKey(it.title) == titleKey(title) } ?: hits.firstOrNull { sameTitle(it.title, title) } ?: (if (strict) null else hits.firstOrNull { looseTitle(it.title, title) }) // strict: jangan salah musim
             if (hit != null) break
         }
         if (hit == null) { AnimeHttp.note("${s.name}: $seen hasil cari, judul nggak cocok"); return emptyList() }
@@ -1178,7 +1255,8 @@ object AnimeHub {
      * Sumber asal nggak bisa diputar: coba dulu sumber yang SUDAH ketahuan punya judul ini (a.alts, tanpa cari ulang),
      * baru cari judul + nomor episode yang sama di sumber lain. 4 sumber sekaligus, berhenti di batch pertama yang dapat video.
      */
-    suspend fun streamsElsewhere(ep: AEpisode, a: Anime, gatherAll: Boolean = false): List<AStream> = coroutineScope {
+    suspend fun streamsElsewhere(ep: AEpisode, a0: Anime, gatherAll: Boolean = false): List<AStream> = coroutineScope {
+        val a = jikanMatch[a0.id] ?: a0 // kartu Jikan: pakai hasil pencocokan (sumber + cadangannya) kalau sudah ada
         val curId = ep.source.ifBlank { a.source }
         val adult = byId(curId)?.adult ?: false // 18+ cuma dicari di sumber 18+, dan sebaliknya
         val pool = sources.filter { it.enabled && it.id != curId && it.adult == adult }

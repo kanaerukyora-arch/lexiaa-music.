@@ -111,6 +111,8 @@ private val D: Map<String, List<String>> = mapOf(
     "Populer baru" to listOf("Popular new titles", "Popular baharu", "Nuevos populares", "人気の新作"),
     "Rating tertinggi" to listOf("Top rated", "Penilaian tertinggi", "Mejor valorados", "高評価"),
     "Baru ditambahkan" to listOf("Recently added", "Baru ditambah", "Añadidos recientemente", "最近追加"),
+    "Musim ini" to listOf("This season", "Musim ini", "Esta temporada", "今期"),
+    "Daftar: MyAnimeList & sumber nonton. Video diputar dari sumber API dulu, scraper cuma cadangan." to listOf("Lists: MyAnimeList & streaming sources. Video plays from API sources first; scrapers are only the backup.", "Senarai: MyAnimeList & sumber tontonan. Video dimainkan daripada sumber API dahulu, scraper hanya sandaran.", "Listas: MyAnimeList y fuentes de streaming. El video se reproduce primero desde fuentes API; los scrapers son solo respaldo.", "リスト: MyAnimeList と配信ソース。動画はまずAPIソースから再生し、スクレイパーはバックアップのみ。"),
     "Sumber: MangaDex & Komiku. Bab dibaca langsung dari server sumbernya." to listOf("Sources: MangaDex & Komiku. Chapters are read straight from the source servers.", "Sumber: MangaDex & Komiku. Bab dibaca terus dari pelayan sumber.", "Fuentes: MangaDex y Komiku. Los capítulos se leen directamente desde los servidores de origen.", "ソース: MangaDex と Komiku。チャプターは各ソースのサーバーから直接読み込まれます。"),
     "Gagal memuat manga" to listOf("Couldn't load manga", "Gagal memuatkan manga", "No se pudo cargar el manga", "マンガを読み込めませんでした"),
     "Cek internet lu dulu, lalu coba lagi." to listOf("Check your internet, then try again.", "Semak internet anda, kemudian cuba lagi.", "Revisa tu internet y vuelve a intentarlo.", "ネット接続を確認してもう一度お試しください。"),

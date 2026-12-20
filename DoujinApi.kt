@@ -58,8 +58,9 @@ object Doujin {
 
     /** header buat gambar bab: CDN-nya (presigned) biasanya nolak User-Agent bawaan / tanpa Referer */
     const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
-    fun isImage(url: String): Boolean = url.contains("X-Amz-Signature") || runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").endsWith("desu.pics")
-    fun referer(url: String): String = runCatching { java.net.URI(url).let { "${it.scheme}://${it.host}/" } }.getOrDefault("https://sylvatica.cloud/")
+    fun isImage(url: String): Boolean = url.contains("X-Amz-Signature") || runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").endsWith("desu.pics") || url.contains("desu.xxx")
+    /** CDN gambar (desu.pics) cuma melayani yang datang dari situs aslinya */
+    fun referer(url: String): String = "https://doujin.desu.xxx/"
     private val ratings = ConcurrentHashMap<String, Double>()
 
     // ---------------------------------------------------------------- HTTP

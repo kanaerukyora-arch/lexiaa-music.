@@ -23,7 +23,7 @@ private inline fun <T> rTry(block: () -> T): T? =
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
 
 private val qualityRe = Regex("(?<![0-9A-Za-z])(1080|720|480|360|240)p?(?![0-9A-Za-z])")
-private val mediaRe = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)|master\\.txt")
+private val mediaRe = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)|master\\.txt|/hls\\.php\\?")
 private val directRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?![A-Za-z0-9_.\-/])(?:\?[^\s"'<>\\]*)?""")
 private val objRe = Regex("""\{[^{}]{1,700}\}""")
 private val fileKey = Regex("""(?:file|src|url|source)["']?\s*:\s*["']([^"']+)["']""")
@@ -52,7 +52,7 @@ private fun bucket(h: Int): Int = when {
     else -> 240
 }
 
-private fun isHls(u: String) = u.contains(".m3u8", true) || u.contains("master.txt", true)
+private fun isHls(u: String) = u.contains(".m3u8", true) || u.contains("master.txt", true) || u.contains("/hls.php?", true)
 
 private fun hostOrigin(url: String): String =
     rTry { val u = URI(url); u.scheme + "://" + u.host + "/" } ?: (url.substringBefore("://") + "://" + url.substringAfter("://").substringBefore("/") + "/")
@@ -113,7 +113,7 @@ object AnimeResolver {
             if (id != null) return listOf(AStream(server, "https://pixeldrain.com/api/file/$id", true, quality = baseQ, referer = "https://pixeldrain.com/", server = server))
         }
         if (depth > 2) return emptyList()
-        if (Regex("dood|ds2play|d0o0d|dsvplay|d-s\\.io|doply").containsMatchIn(host)) {
+        if (Regex("dood|ds2play|d0o0d|dsvplay|d-s\\.io|doply|playmogo").containsMatchIn(host)) {
             val d = rTry { dood(url, server, baseQ) }.orEmpty()
             if (d.isNotEmpty()) return d
         }

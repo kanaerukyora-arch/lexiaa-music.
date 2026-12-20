@@ -91,6 +91,9 @@ android {
         buildConfigField("String", "GEMINI_KEY", "\"$geminiKey\"")
         // kunci API Webtoon (fazzcode) diisi dari GitHub Secret WEBTOON_KEY saat build; kosong = Webtoon tampil pesan "kunci belum dipasang"
         buildConfigField("String", "WEBTOON_KEY", "\"${System.getenv("WEBTOON_KEY") ?: ""}\"")
+        // API anime Vexo (Animekompi / Anime-Indo / NekoPoi stream): GitHub Secret VEXO_API_KEY; kosong = sumber-sumber itu dilewati
+        val vexoKey = (System.getenv("VEXO_API_KEY") ?: "").replace(Regex("\\s"), "").replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "VEXO_API_KEY", "\"$vexoKey\"")
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub

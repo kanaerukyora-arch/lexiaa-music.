@@ -4,6 +4,7 @@ Tambahkan GitHub Actions repository secrets berikut sebelum menjalankan workflow
 
 - `FAZZCODE_API_KEY` — Bearer key Fazzcode yang masih aktif. Karena token yang pernah ditempel di chat sudah terekspos, revoke/rotate token lama dan gunakan token baru.
 - `SYLVATICA_API_KEY` — API key Sylvatica.
+- `VEXO_API_KEY` — key API Vexo (vexoapi.site) untuk menu Anime: Animekompi, Anime-Indo, dan stream NekoPoi. Kosong = sumber-sumber itu dilewati dan aplikasi memakai scraping lama. API ini punya batas request (`x-ratelimit-limit: 100`), jadi sumbernya dipakai hemat (cadangan stream, cache lama).
 
 Key tersebut dibaca saat build melalui `BuildConfig`. Catatan: nilai `BuildConfig` di aplikasi Android tetap dapat diekstrak dari APK; GitHub Secrets melindungi source/workflow, bukan menyembunyikan key dari pemilik APK. Untuk key bernilai tinggi, gunakan backend/proxy milik sendiri.
 

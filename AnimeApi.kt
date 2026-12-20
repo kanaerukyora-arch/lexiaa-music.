@@ -100,16 +100,17 @@ object AnimeHttp {
 
     /** Catatan singkat request terakhir, buat disalin user saat ada yang gagal (tanpa isi halaman) */
     private val logs = java.util.ArrayDeque<String>()
-    @Synchronized fun note(s: String) { logs.addLast(s.take(300)); while (logs.size > 30) logs.removeFirst() }
+    @Synchronized fun note(s: String) { logs.addLast(s.replace(Regex("(?i)([?&]key=)[^&\\s]+"), "$1***").take(300)); while (logs.size > 30) logs.removeFirst() }
     @Synchronized fun dump(): String = logs.joinToString("\n")
 
-    suspend fun get(url: String, referer: String): String = withContext(Dispatchers.IO) {
+    /** ttl = 0 -> nggak pakai cache di sini (pemanggil yang atur, mis. VexoApi) dan URL (yang bisa memuat key) nggak disimpan */
+    suspend fun get(url: String, referer: String, ttl: Long = TTL): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        cache[url]?.let { (t, b) -> if (now - t < TTL) return@withContext b }
+        if (ttl > 0) cache[url]?.let { (t, b) -> if (now - t < ttl) return@withContext b }
         val req = Request.Builder().url(url).header("User-Agent", UA).header("Referer", referer)
             .header("Accept-Language", "id,en;q=0.8").build()
         val body = gate.withPermit { exec(req) }
-        cache[url] = now to body
+        if (ttl > 0) cache[url] = now to body
         body
     }
 
@@ -155,7 +156,7 @@ object AnimeHttp {
 
 // ------------------------------------------------------------------ helper parsing
 
-private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
 private fun Element.coverUrl(): String? {
     selectFirst("[data-setbg]")?.absUrl("data-setbg")?.takeIf { it.isNotBlank() }?.let { return it }
@@ -167,7 +168,7 @@ private fun Element.coverUrl(): String? {
     return null
 }
 
-private fun cleanTitle(t: String): String = collapseDoubled(t
+internal fun cleanTitle(t: String): String = collapseDoubled(t
     .replace(Regex("(?i)\\s*(subtitle indonesia|sub indo)\\s*$"), "")
     .replace(Regex("(?i)\\s+(episode|eps?)\\.?\\s*\\d+.*$"), "")
     .replace(Regex("\\s+"), " ").trim())
@@ -182,7 +183,7 @@ private fun collapseDoubled(t: String): String {
     return t
 }
 
-private fun animeKey(src: String, title: String) =
+internal fun animeKey(src: String, title: String) =
     src + ":" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
 /** Kunci judul buat nyamain anime yang sama di banyak sumber ("Judul X Sub Indo" == "judul x") */
@@ -206,17 +207,17 @@ fun coverKey(u: String?): String? {
     return f.takeIf { it.length >= 8 }
 }
 
-private fun epNumOf(text: String): String {
+internal fun epNumOf(text: String): String {
     Regex("(?i)(?:episode|eps?)[\\s._-]*(\\d+(?:\\.\\d+)?)").find(text)?.let { return it.groupValues[1] }
     return Regex("(\\d+(?:\\.\\d+)?)").findAll(text).lastOrNull()?.groupValues?.get(1).orEmpty()
 }
 
-private fun isDirectUrl(u: String) = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)").containsMatchIn(u)
+internal fun isDirectUrl(u: String) = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)").containsMatchIn(u)
 
-private inline fun <T> tryOrNull(block: () -> T): T? =
+internal inline fun <T> tryOrNull(block: () -> T): T? =
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
 
-private fun sortEpisodes(list: List<AEpisode>): List<AEpisode> {
+internal fun sortEpisodes(list: List<AEpisode>): List<AEpisode> {
     val nums = list.map { it.num.toDoubleOrNull() }
     return if (nums.all { it != null }) list.sortedBy { it.num.toDouble() } else list
 }
@@ -333,6 +334,13 @@ abstract class AnimeSource(val id: String, val name: String, val hosts: List<Str
     abstract suspend fun search(q: String, page: Int): List<Anime>
     abstract suspend fun detail(a: Anime): Anime
     abstract suspend fun episodes(a: Anime): List<AEpisode>
+
+    /** false = nggak ikut daftar/cari/genre gabungan (hemat kuota API); cuma jadi cadangan stream atau kalau dipilih langsung */
+    open val browsable: Boolean get() = true
+    /** true = sumber API berkuota: dilewati waktu cari kualitas tambahan (gatherAll), tetap dipakai sebagai cadangan kalau sumber asal gagal */
+    open val metered: Boolean get() = false
+    /** Sumber tanpa cari/daftar episode: bikin stream langsung dari judul + nomor episode. null = pakai alur biasa (cari -> episode -> stream). */
+    open suspend fun streamsByTitle(title: String, epNum: String): List<AStream>? = null
 
     /** Daftar anime per genre (slug kecil-strip, mis. "slice-of-life"). Sumber yang nggak punya halaman genre: kosong. */
     open suspend fun genre(slug: String, page: Int): List<Anime> = emptyList()
@@ -765,6 +773,14 @@ object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care
         // halaman yang dibuka memang halaman episode: putar itu sendiri
         return listOf(AEpisode(a.url, epNumOf(a.url.substringAfterLast("episode", a.latestEp)).ifBlank { "1" }, "", ""))
     }
+
+    /** Stream lewat API Vexo (1 request, slug dari URL episode); kalau kosong/gagal/kunci belum ada, balik ke scraping halaman lama */
+    override suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
+        val api = try { VexoApi.nekopoiStreams(ep.url) } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AnimeHttp.note("vexo nekopoi: ${e.message}"); emptyList() }
+        if (api.isNotEmpty()) return api
+        return super.streams(ep, a)
+    }
 }
 
 /** Daftar genre buat chip di layar Anime. slug = dipakai di URL situs sumber. */
@@ -785,6 +801,7 @@ object AnimeGenres {
 
 object AnimeHub {
     val sources: List<AnimeSource> = listOf(
+        Animekompi, AnimeIndo, // sumber API: urutan depan = dicoba di batch pertama saat cari cadangan stream
         Samehadaku, Anoboy, Otakudesu, Kuramanime,
         Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
         Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, Arnime, NekoPoi
@@ -797,7 +814,7 @@ object AnimeHub {
 
     /** Sumber 18+ cuma muncul kalau dipilih langsung (layar NSFW); nggak pernah nyampur ke daftar umum. */
     private fun pick(only: String?): List<AnimeSource> =
-        if (only.isNullOrBlank()) sources.filter { it.enabled && !it.adult } else listOfNotNull(byId(only)).filter { it.enabled }
+        if (only.isNullOrBlank()) sources.filter { it.enabled && !it.adult && it.browsable } else listOfNotNull(byId(only)).filter { it.enabled }
 
     /** null = gagal beneran (timeout/error/diblokir); list kosong = sumbernya jalan tapi memang nggak ada hasil */
     private suspend fun <T> guardedN(s: AnimeSource, warnEmpty: Boolean = false, block: suspend () -> List<T>): List<T>? =
@@ -828,6 +845,7 @@ object AnimeHub {
         if (cacheDir != null) return
         val d = File(dir, "anime_lists").also { it.mkdirs() }
         cacheDir = d
+        VexoApi.initCache(dir)
         hubScope.launch { d.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > KEEP_MS) it.delete() } }
     }
 
@@ -1033,6 +1051,11 @@ object AnimeHub {
     }
 
     private suspend fun episodeOn(s: AnimeSource, title: String, epNum: String): List<AStream> {
+        s.streamsByTitle(title, epNum)?.let { raw ->
+            val res = AnimeResolver.resolve(raw, "https://${s.hosts.first()}/")
+            AnimeHttp.note("${s.name}: ${raw.size} kandidat -> ${res.size} video")
+            return res.map { it.copy(server = s.name + " · " + it.server) }
+        }
         // judul panjang sering nggak ketemu di pencarian situs lain: coba judul penuh, lalu 4 kata pertama
         val queries = listOf(title, title.split(Regex("[\\s,:]+")).take(4).joinToString(" ")).distinct()
         var hit: Anime? = null
@@ -1078,7 +1101,7 @@ object AnimeHub {
         if (first.isNotEmpty() && !gatherAll) return@coroutineScope first
         // gatherAll (cari kualitas lebih tinggi): kalau sumber yang sudah dikenal belum ada yang >=720p, cari di maksimal 8 sumber lain
         if (gatherAll && first.any { it.quality >= 720 }) return@coroutineScope first
-        val more = run(pool.filter { it.id !in knownIds }.take(if (gatherAll) 8 else Int.MAX_VALUE).map { s -> suspend { episodeOn(s, a.title, ep.num) } })
+        val more = run(pool.filter { it.id !in knownIds && !(gatherAll && it.metered) }.take(if (gatherAll) 8 else Int.MAX_VALUE).map { s -> suspend { episodeOn(s, a.title, ep.num) } })
         (first + more).distinctBy { it.url }
     }
 }

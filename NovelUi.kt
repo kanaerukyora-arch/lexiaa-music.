@@ -9,7 +9,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -58,6 +61,8 @@ fun NovelApp(onClose: () -> Unit) {
     var selected by remember { mutableStateOf<NovelItem?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var tab by remember { mutableIntStateOf(0) } // 0 jelajah, 1 tersimpan, 2 riwayat
+    var genre by remember { mutableStateOf<String?>(null) }
     var catalogPage by remember { mutableIntStateOf(1) }
     var canMore by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -69,13 +74,13 @@ fun NovelApp(onClose: () -> Unit) {
 
     fun loadCatalog(search: String = query) {
         scope.launch {
-            loading = true; error = ""; catalogPage = 1; canMore = false
+            loading = true; error = ""; catalogPage = 1; canMore = false; tab = 0
             val order = listOf(source) + NovelSource.values().filter { it != source }
             var lastErr = ""
             var done = false
             for (s in order) {
                 try {
-                    val r = if (search.isBlank()) NovelScraper.latest(s) else NovelScraper.search(s, search)
+                    val r = if (search.isBlank()) NovelScraper.latest(s, 1, genre.takeIf { s == NovelSource.SAKURA }) else NovelScraper.search(s, search)
                     if (r.isNotEmpty()) { items = r; canMore = r.size >= 10; if (s != source) { skipReload = true; source = s }; done = true; break }
                     lastErr = "Tidak ada hasil di ${s.label}"
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { lastErr = "${s.label}: ${e.message ?: "gagal memuat"}" }
@@ -90,7 +95,7 @@ fun NovelApp(onClose: () -> Unit) {
             loadingMore = true
             try {
                 val next = catalogPage + 1
-                val r = if (query.isBlank()) NovelScraper.latest(source, next) else NovelScraper.search(source, query, next)
+                val r = if (query.isBlank()) NovelScraper.latest(source, next, genre.takeIf { source == NovelSource.SAKURA }) else NovelScraper.search(source, query, next)
                 val known = items.map { it.url }.toSet()
                 val fresh = r.filter { it.url !in known }
                 if (fresh.isEmpty()) canMore = false else { items = items + fresh; catalogPage = next }
@@ -108,6 +113,7 @@ fun NovelApp(onClose: () -> Unit) {
     }
     fun openChapter(n: NovelItem, list: List<NovelChapter>, index: Int) {
         val c = list.getOrNull(index) ?: return
+        store.setProgress(n, index)
         page = NovelPage.Reader(n, c, list, index); text = null; loading = true; error = ""
         scope.launch {
             try { text = NovelScraper.read(sourceFor(n), c) }
@@ -123,7 +129,7 @@ fun NovelApp(onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(24.dp).clickable { back() })
             Spacer(Modifier.width(14.dp))
-            Text("LIGHT NOVEL", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("LEXIAA NOVEL", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("LEXIAA", color = NvMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         AnimatedContent(page, transitionSpec = { (slideInHorizontally { it / 8 } + fadeIn()) togetherWith fadeOut() }, label = "novel_page") { p ->
@@ -137,17 +143,40 @@ fun NovelApp(onClose: () -> Unit) {
                                 }
                             }
                         }
-                        Row(Modifier.padding(18.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NvCard).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NvCard).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Search, null, tint = NvMuted)
                             Spacer(Modifier.width(10.dp))
                             BasicTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp), decorationBox = { inner -> if (query.isEmpty()) Text("Cari judul novel...", color = NvMuted); inner() })
                             Text("CARI", color = Color(0xFF9AB7FF), fontSize = 12.sp, modifier = Modifier.clickable { loadCatalog() })
                         }
-                        Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (query.isBlank()) "Pembaruan terbaru" else "Hasil pencarian", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                            Text("Tersimpan ${store.saved.size}", color = NvMuted, fontSize = 11.sp)
+                        Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NvCard).padding(5.dp)) {
+                            listOf("Jelajah", "Tersimpan ${store.saved.size}", "Riwayat").forEachIndexed { i, label ->
+                                Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (tab == i) Color(0xFF30394D) else Color.Transparent).clickable { tab = i }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        if (tab == 0 && source == NovelSource.SAKURA) LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { GenreChip("Semua", genre == null) { genre = null; query = ""; loadCatalog("") } }
+                            items(NOVEL_GENRES) { g -> GenreChip(g.replace('-', ' ').replaceFirstChar { it.uppercase() }, genre == g) { genre = g; query = ""; loadCatalog("") } }
+                        }
+                        Row(Modifier.padding(horizontal = 18.dp).padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(when {
+                                tab == 1 -> "Novel tersimpan"
+                                tab == 2 -> "Terakhir dibuka"
+                                query.isNotBlank() -> "Hasil pencarian"
+                                genre != null && source == NovelSource.SAKURA -> "Genre: " + genre!!.replace('-', ' ').replaceFirstChar { it.uppercase() }
+                                else -> "Pembaruan terbaru"
+                            }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
                         }
                         when {
+                            tab != 0 -> {
+                                val list = if (tab == 1) store.saved else store.history
+                                if (list.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (tab == 1) "Belum ada novel tersimpan." else "Belum ada riwayat baca.", color = NvMuted) }
+                                else LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    items(list.toList(), key = { it.id }) { n -> NovelCard(n, store.isSaved(n)) { openNovel(n) } }
+                                }
+                            }
                             loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF9AB7FF)) }
                             error.isNotBlank() -> Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -185,6 +214,8 @@ fun NovelApp(onClose: () -> Unit) {
                                 }
                                 if (n.synopsis.isNotBlank()) Text(n.synopsis, color = NvMuted, fontSize = 13.sp, lineHeight = 20.sp)
                                 if (n.genres.isNotEmpty()) Text(n.genres.joinToString(" · "), color = Color(0xFF9AB7FF), fontSize = 11.sp)
+                                val prog = store.progress(n)
+                                if (prog in chapters.indices) Text("LANJUT BACA · ${chapters[prog].title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF30394D)).clickable { openChapter(n, chapters, prog) }.padding(14.dp))
                                 Text("DAFTAR CHAPTER", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
                             }
                             if (loading && chapters.isEmpty()) item { CircularProgressIndicator(color = Color(0xFF9AB7FF)) }
@@ -212,7 +243,10 @@ fun NovelApp(onClose: () -> Unit) {
                         else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 23.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
                             item { Text(text?.title ?: p.chapter.title, color = fg, fontSize = (fontSize + 3).sp, fontWeight = FontWeight.Bold, lineHeight = (fontSize + 10).sp) }
                             if (text?.paragraphs.isNullOrEmpty()) item { Text(error.ifBlank { "Konten chapter tidak terbaca." }, color = fg, fontSize = fontSize.sp) }
-                            items(text?.paragraphs ?: emptyList()) { para -> Text(para, color = fg, fontSize = fontSize.sp, lineHeight = (fontSize * 1.7f).sp) }
+                            items(text?.paragraphs ?: emptyList()) { para ->
+                                if (para.startsWith(NOVEL_IMG)) AsyncImage(para.removePrefix(NOVEL_IMG), null, Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.FillWidth)
+                                else Text(para, color = fg, fontSize = fontSize.sp, lineHeight = (fontSize * 1.7f).sp)
+                            }
                         }
                         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("‹ Sebelumnya", color = if (p.index > 0) fg else NvMuted, modifier = Modifier.clickable(enabled = p.index > 0) { openChapter(p.item, p.chapters, p.index - 1) }.padding(8.dp))
@@ -227,6 +261,11 @@ fun NovelApp(onClose: () -> Unit) {
 }
 
 private fun sourceFor(n: NovelItem) = NovelSource.values().firstOrNull { it.name.equals(n.source, true) } ?: if (n.source.equals("mg", true)) NovelSource.MEIO else NovelSource.SAKURA
+
+@Composable
+private fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) Color(0xFF3B4D78) else NvCard).clickable { onClick() }.padding(horizontal = 14.dp, vertical = 8.dp))
+}
 
 @Composable
 private fun NovelCard(n: NovelItem, saved: Boolean, onClick: () -> Unit) {

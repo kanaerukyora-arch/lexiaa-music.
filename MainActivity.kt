@@ -137,8 +137,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showTools by rememberSaveable { mutableStateOf(false) } // Shortlink + WhatsApp Channel Reaction
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showStickerSearch by rememberSaveable { mutableStateOf(false) } // pencarian sticker pack Sticker.ly
-    var showNovel by rememberSaveable { mutableStateOf(false) } // light novel (menutupi seluruh layar) - SEMENTARA DITUTUP, lihat showNovelClosed
-    var showNovelClosed by rememberSaveable { mutableStateOf(false) } // pop-up "baca novel lagi ditutup"
+    var showNovel by rememberSaveable { mutableStateOf(false) } // Lexiaa Novel (menutupi seluruh layar)
     var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
     val appCtx = LocalContext.current
     // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
@@ -169,7 +168,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 "about" -> go(4)
                 "manga" -> { aiMangaQ = null; showManga = true }
                 "cari_manga" -> { aiMangaQ = arg; showManga = true }
-                "novel" -> showNovelClosed = true
+                "novel" -> showNovel = true
                 "anime" -> { aiAnimeQ = null; showAnime = true }
                 "cari_anime" -> { aiAnimeQ = arg; showAnime = true }
                 "dracin" -> showDracin = true
@@ -228,7 +227,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovelClosed = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -349,7 +348,6 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     }
 
     AddToPlaylistDialog(store, ctrl)
-    if (showNovelClosed) NovelClosedDialog { showNovelClosed = false }
     if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)

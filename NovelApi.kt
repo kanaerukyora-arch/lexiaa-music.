@@ -2,6 +2,7 @@ package com.lexiaa.music
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -47,6 +48,12 @@ enum class NovelSource(val label: String, val base: String, val itemPath: String
     SAKURA("SakuraNovel", "https://sakuranovel.id", "/series/"),
     MEIO("MeioNovel", "https://meionovels.com", "/novel/")
 }
+
+/** Penanda paragraf berisi ilustrasi: "[[img]]" + url gambar. */
+const val NOVEL_IMG = "[[img]]"
+
+/** Slug genre SakuraNovel yang dipakai sebagai filter cepat. */
+val NOVEL_GENRES = listOf("action", "adventure", "comedy", "drama", "ecchi", "fantasy", "harem", "martial-arts", "mature", "mystery", "psychological", "romance", "school-life", "sci-fi", "seinen", "shounen", "slice-of-life", "supernatural", "tragedy", "xianxia", "xuanhuan", "wuxia")
 
 private const val NOVEL_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
@@ -141,14 +148,17 @@ object NovelScraper {
 
     // ---------- Katalog ----------
 
-    private fun catalogCandidates(source: NovelSource, page: Int): List<String> = when (source) {
-        NovelSource.SAKURA -> if (page <= 1) listOf("/series/", "/daftar-novel/", "/") else listOf("/series/page/$page/", "/page/$page/")
-        NovelSource.MEIO -> if (page <= 1) listOf("/novel-tag/novel-jepang/", "/novel/") else listOf("/novel-tag/novel-jepang/page/$page/", "/novel/page/$page/")
+    private fun catalogCandidates(source: NovelSource, page: Int, genre: String? = null): List<String> = when {
+        // Sakura: beranda (/) = daftar update terbaru lengkap dengan cover; /daftar-novel/ cuma judul A-Z tanpa cover (cadangan)
+        source == NovelSource.SAKURA && genre != null -> if (page <= 1) listOf("/genre/$genre/") else listOf("/genre/$genre/page/$page/")
+        source == NovelSource.SAKURA -> if (page <= 1) listOf("/", "/daftar-novel/") else listOf("/page/$page/")
+        page <= 1 -> listOf("/novel-tag/novel-jepang/", "/novel/")
+        else -> listOf("/novel-tag/novel-jepang/page/$page/", "/novel/page/$page/")
     }
 
-    suspend fun latest(source: NovelSource, page: Int = 1): List<NovelItem> {
+    suspend fun latest(source: NovelSource, page: Int = 1, genre: String? = null): List<NovelItem> {
         var lastError: Exception? = null
-        for (path in catalogCandidates(source, page)) {
+        for (path in catalogCandidates(source, page, genre)) {
             try {
                 val items = parseCatalog(source, document(source.base + path))
                 if (items.isNotEmpty()) return items
@@ -175,7 +185,9 @@ object NovelScraper {
             val seg = runCatching { URL(href).path.trim('/').split('/') }.getOrNull() ?: return false
             return seg.size == 2 && seg[0] == key && seg[1].isNotBlank()
         }
-        val anchors = doc.select("a[href]").mapNotNull { a -> absUrl(source.base, a.attr("href"))?.takeIf { slugPath(it) }?.let { it to a } }
+        // Beranda Sakura memuat blok "Random Novel" di atas daftar update; ambil blok update saja
+        val scope = doc.select(".flexbox3-item a[href]").ifEmpty { doc.select("a[href]") }
+        val anchors = scope.mapNotNull { a -> absUrl(source.base, a.attr("href"))?.takeIf { slugPath(it) }?.let { it to a } }
         val byUrl = linkedMapOf<String, MutableList<Element>>()
         anchors.forEach { (u, a) -> byUrl.getOrPut(u.substringBefore('#').substringBefore('?')) { mutableListOf() }.add(a) }
         val result = byUrl.mapNotNull { (href, list) ->
@@ -224,6 +236,42 @@ object NovelScraper {
             if (label.isBlank()) null else NovelChapter(label, href, date, locked)
         }
 
+    /** Halaman seri Sakura: <ul class="series-chapterlists"><li><a title=...><span>judul</span><span class="date">dd/mm/yyyy</span></a></li> */
+    private fun parseSakuraChapters(doc: Document): List<NovelChapter> =
+        doc.select(".series-chapterlists li a[href]").mapNotNull { a ->
+            val href = absUrl(NovelSource.SAKURA.base, a.attr("href"))?.substringBefore('#') ?: return@mapNotNull null
+            val date = a.selectFirst(".date")?.text()?.trim().orEmpty()
+            val raw = (a.selectFirst("span:not(.date)")?.text() ?: a.attr("title")).replace(Regex("\\s+"), " ").trim()
+            val label = raw.replace(Regex("(?i)\\s*bahasa indonesia\\s*$"), "").trim()
+            if (label.isBlank()) null else NovelChapter(label, href, date)
+        }.distinctBy { it.url }
+
+    private val watermark = Regex("(?i)^[\\s—–-]*sakuranovel\\.id[\\s—–-]*$")
+
+    /**
+     * Sakura menyimpan isi chapter sebagai Base64 (UTF-8) di atribut #chapter-content[data-content],
+     * lalu JS halaman yang mendekodenya. Jadi cukup decode sendiri — tidak perlu WebView.
+     */
+    private fun decodeEncoded(doc: Document): List<String>? {
+        val enc = doc.selectFirst("#chapter-content[data-content]")?.attr("data-content")?.takeIf { it.length > 40 } ?: return null
+        val html = runCatching { String(Base64.decode(enc, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull() ?: return null
+        val root = Jsoup.parseBodyFragment(html).body()
+        root.select("script,style,iframe,.code-block,.adsbygoogle").remove()
+        val out = mutableListOf<String>()
+        for (p in root.select("p, h2, h3, h4")) {
+            val t = p.text().replace('\u00A0', ' ').trim()
+            if (t.isNotBlank()) {
+                if (!watermark.matches(t)) out.add(t)
+            } else {
+                p.select("img").forEach { img ->
+                    val u = img.attr("src").ifBlank { img.attr("data-src") }
+                    if (u.startsWith("http")) out.add(NOVEL_IMG + u)
+                }
+            }
+        }
+        return out.takeIf { l -> l.any { !it.startsWith(NOVEL_IMG) } }
+    }
+
     private fun parseGenericChapters(doc: Document, source: NovelSource): List<NovelChapter> {
         val host = URL(source.base).host
         val seriesKey = source.itemPath
@@ -242,8 +290,10 @@ object NovelScraper {
     private fun chapterNumber(t: String): Double? = Regex("(\\d+(?:\\.\\d+)?)").findAll(t).lastOrNull()?.value?.toDoubleOrNull()
 
     /** Situs biasanya menaruh chapter terbaru di atas; reader butuh urutan naik (1..N). */
-    private fun ascending(list: List<NovelChapter>): List<NovelChapter> {
+    private fun ascending(list: List<NovelChapter>, source: NovelSource): List<NovelChapter> {
         if (list.size < 2) return list
+        // Sakura selalu terbaru-di-atas; penomoran "Volume X Chapter Y" bikin deteksi angka tidak andal, jadi balik langsung
+        if (source == NovelSource.SAKURA) return list.reversed()
         val a = chapterNumber(list.first().title); val b = chapterNumber(list.last().title)
         return if (a != null && b != null && a > b) list.reversed() else list
     }
@@ -264,16 +314,20 @@ object NovelScraper {
     suspend fun detail(source: NovelSource, novel: NovelItem): Pair<NovelItem, List<NovelChapter>> {
         var doc = document(novel.url)
         fun meta(p: String) = doc.selectFirst("meta[property=$p]")?.attr("content")?.trim().orEmpty()
-        val title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: meta("og:title").substringBefore(" - ").ifBlank { novel.title }
-        val synopsis = doc.selectFirst(".summary__content, .description-summary, .entry-content[itemprop=description], .synp .entry-content, .sinopsis, .desc, .synopsis, [itemprop=description]")
+        val title = doc.selectFirst(".series-titlex h2, h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: meta("og:title").substringBefore(" - ").replace(Regex("(?i)^baca novel\\s+"), "").ifBlank { novel.title }
+        val synopsis = doc.selectFirst(".series-synops, .summary__content, .description-summary, .entry-content[itemprop=description], .synp .entry-content, .sinopsis, .desc, .synopsis, [itemprop=description]")
             ?.select("p")?.joinToString("\n\n") { it.text().trim() }?.takeIf { it.isNotBlank() }
             ?: meta("og:description").ifBlank { novel.synopsis }
-        val author = doc.selectFirst(".author-content a, .author a, .fmed b, .author")?.text()?.trim().orEmpty()
-        val genres = doc.select(".genres-content a, .mgen a, .genre a, .genres a, a[href*=/genre/], a[rel=tag]").map { it.text().trim() }.filter { it.isNotBlank() && it.length < 28 }.distinct().take(12)
+        val author = doc.select(".series-infolist li").firstOrNull { it.selectFirst("b")?.text()?.contains("author", true) == true }?.selectFirst("span")?.text()?.trim()
+            ?: doc.selectFirst(".author-content a, .author a, .fmed b, .author")?.text()?.trim().orEmpty()
+        val sakuraGenres = doc.select(".series-genres a").map { it.text().trim() }.filter { it.isNotBlank() }.distinct()
+        val genres = sakuraGenres.ifEmpty { doc.select(".genres-content a, .mgen a, .genre a, .genres a, a[href*=/genre/], a[rel=tag]").map { it.text().trim() }.filter { it.isNotBlank() && it.length < 28 }.distinct().take(12) }
         val cover = meta("og:image").takeIf { it.isNotBlank() } ?: doc.selectFirst(".summary_image, .thumb, .seriestu-cover, .info-image")?.imgUrl(source.base)
         val updated = novel.copy(title = title.ifBlank { novel.title }, synopsis = synopsis, author = author, genres = genres, cover = absUrl(source.base, cover) ?: novel.cover)
 
         var chapters = parseMadaraChapters(doc, source.base)
+        if (chapters.isEmpty() && source == NovelSource.SAKURA) chapters = parseSakuraChapters(doc)
         if (chapters.isEmpty() && source == NovelSource.MEIO) chapters = madaraAjaxChapters(novel.url)
         if (chapters.isEmpty()) chapters = parseGenericChapters(doc, source)
         if (chapters.isEmpty()) {
@@ -281,12 +335,13 @@ object NovelScraper {
             doc = document(novel.url, forceWeb = true, readyJs = "document.querySelectorAll('li.wp-manga-chapter, a[href*=chapter]').length > 3")
             chapters = parseMadaraChapters(doc, source.base).ifEmpty { parseGenericChapters(doc, source) }
         }
-        return updated to ascending(chapters).take(4000)
+        return updated to ascending(chapters, source).take(4000)
     }
 
     // ---------- Baca chapter ----------
 
     private fun extractParagraphs(doc: Document): List<String> {
+        decodeEncoded(doc)?.let { return it }
         val candidates = listOf(".reading-content .text-left", ".reading-content", "#chapter-content", ".chapter-content", ".text-left", ".entry-content", ".post-content", ".reading", "article")
         var root: Element? = candidates.firstNotNullOfOrNull { s -> doc.selectFirst(s)?.takeIf { it.select("p").size >= 3 } }
         if (root == null) root = doc.select("div, article, section").maxByOrNull { e -> e.children().count { it.tagName() == "p" } }?.takeIf { it.children().count { c -> c.tagName() == "p" } >= 3 }
@@ -310,8 +365,10 @@ object NovelScraper {
             if (chapter.locked || body.contains("koin", true) || body.contains("login", true)) error("Chapter ini terkunci (butuh koin/login di ${source.label}). Pilih chapter bertanda [Gratis] atau ganti sumber.")
             error("Isi chapter tidak terbaca dari halaman ini.")
         }
-        val title = doc.selectFirst("h1, #chapter-heading, .chapter-title, .entry-title")?.text()?.trim().orEmpty().ifBlank { chapter.title }
-        return NovelText(title, paras)
+        val title = doc.selectFirst("h1, .title-chapter, #chapter-heading, .chapter-title, .entry-title")?.text()?.replace(Regex("\\s+"), " ")?.replace(Regex("(?i)\\s*bahasa indonesia\\s*$"), "")?.trim().orEmpty().ifBlank { chapter.title }
+        val prev = doc.selectFirst(".entry-paginations .pagi-prev a[href]")?.attr("href")?.let { absUrl(chapter.url, it) }
+        val next = doc.selectFirst(".entry-paginations .pagi-next a[href]")?.attr("href")?.let { absUrl(chapter.url, it) }
+        return NovelText(title, paras, prev, next)
     }
 }
 
@@ -321,6 +378,10 @@ class NovelStore private constructor(ctx: Context) {
         fun get(ctx: Context): NovelStore = instance ?: synchronized(this) { instance ?: NovelStore(ctx.applicationContext).also { instance = it } }
     }
     private val prefs = ctx.getSharedPreferences("lexiaa_novel", Context.MODE_PRIVATE)
+    // progres baca (index chapter terakhir per novel) disimpan terpisah dari data yang disinkron ke akun
+    private val progressPrefs = ctx.getSharedPreferences("lexiaa_novel_progress", Context.MODE_PRIVATE)
+    fun progress(n: NovelItem): Int = progressPrefs.getInt(n.url, -1)
+    fun setProgress(n: NovelItem, index: Int) { progressPrefs.edit().putInt(n.url, index).apply() }
     val saved = mutableStateListOf<NovelItem>()
     val history = mutableStateListOf<NovelItem>()
     init { load("saved", saved); load("history", history) }

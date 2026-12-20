@@ -68,20 +68,6 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
     }
 }
 
-/** Pop-up sementara buat menu Light Novel: fitur baca novel lagi ditutup. */
-@Composable
-fun NovelClosedDialog(onDismiss: () -> Unit) {
-    GlassDialog(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(22.dp).aspectRatio(810f / 646f))
-            Spacer(Modifier.width(10.dp))
-            GlassTitle("Lexiaa Musik")
-        }
-        GlassBody("Sementara baca novel sedang tidak bisa dibuka. Gw males perbaiki, paling nanti aja.", Modifier.padding(top = 10.dp))
-        GlassActions { GlassPrimary("OK", onDismiss) }
-    }
-}
-
 private const val FAV_KEY = "__fav"
 
 @Composable

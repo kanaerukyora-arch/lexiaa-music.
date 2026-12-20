@@ -150,7 +150,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Entrance(2) {
                 MenuGroup(
                     MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
-                    MenuItem(Icons.Outlined.MenuBook, "Light Novel", "SakuraNovel · MeioNovel · Reader internal") { onNovel() },
+                    MenuItem(Icons.Outlined.MenuBook, "Lexiaa Novel", "Light novel & web novel Sub Indo · Genre · Reader internal") { onNovel() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() },
                     MenuItem(Icons.Outlined.LiveTv, "Nonton Dracin", "Drama pendek China · Sub Indo · Dracinema") { onDracin() },
                     MenuItem(Icons.Outlined.CloudDownload, "Terabox", "Tempel link · putar langsung atau unduh") { onTerabox() },

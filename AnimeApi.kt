@@ -769,10 +769,55 @@ object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care
             val t = raw.replace(Regex("(?i)^\\[(new release|uncensored)]\\s*"), "")
             val ep = epNumOf(if (url.contains("episode", true)) t else "")
             val cover = o.str("cover").ifBlank { o.str("image") }.ifBlank { null }
-            val c = card(id, t, url, cover, if (ep.isNotBlank()) "Ep $ep" else "")?.copy(desc = o.str("excerpt")) ?: continue
+            val tags = o.str("genres").ifBlank { o.optJSONObject("metadata")?.str("Genre").orEmpty() }
+                .split(",").map { it.trim() }.filter { it.isNotBlank() }
+            val c = card(id, t, url, cover, if (ep.isNotBlank()) "Ep $ep" else "")?.copy(desc = o.str("excerpt"), tags = tags) ?: continue
             out.putIfAbsent(c.id, c)
         }
         return out.values.toList()
+    }
+
+    // ---- layar NekoPoi sendiri (NekoUi.kt): tab Terbaru / Hentai / 3D / JAV + genre
+    private const val PAGE = 30
+    private var hentaiCat: List<Anime>? = null
+    private var javCat: List<Anime>? = null
+
+    private suspend fun listApi(path: String, params: Map<String, String>): List<Anime> =
+        parse(NekoApi.get(path, params, NekoApi.TTL_LIST).optJSONArray("result"))
+
+    private fun ym(u: String?) = Regex("/uploads/(\\d{4})/(\\d{2})/").find(u.orEmpty())?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty()
+
+    /** Katalog lengkap (1 request besar, di-cache): dipecah per halaman di sini. Hentai diurut dari upload terbaru. */
+    private suspend fun catalog(kind: String): List<Anime> {
+        (if (kind == "hentai") hentaiCat else javCat)?.let { return it }
+        val l = withContext(Dispatchers.Default) {
+            val r = parse(NekoApi.get(if (kind == "hentai") "nekopoi-hentai-list" else "nekopoi-jav-list", emptyMap(), NekoApi.TTL_CATALOG).optJSONArray("result"))
+            if (kind == "hentai") r.sortedByDescending { ym(it.cover) } else r
+        }
+        if (kind == "hentai") hentaiCat = l else javCat = l
+        return l
+    }
+
+    private suspend fun catalogPage(kind: String, page: Int): List<Anime> = catalog(kind).drop((page - 1) * PAGE).take(PAGE)
+
+    private suspend fun category(slug: String, page: Int): List<Anime> =
+        tryOrNull { listApi("nekopoi-category", mapOf("category" to slug, "page" to page.toString())) }.orEmpty()
+
+    /**
+     * Isi layar NekoPoi. genre != null = daftar per genre (genre-detail). kind: latest | hentai | 3d | jav.
+     * Slug kategori (hentai, 3d-hentai, jav) ditebak dari struktur situs; kalau API kosong, jatuh ke katalog / pencarian.
+     */
+    suspend fun feed(kind: String, genre: String?, page: Int): List<Anime> {
+        if (genre != null) return listApi("nekopoi-genre-detail", mapOf("genre" to genre, "page" to page.toString()))
+        return when (kind) {
+            "hentai" -> category("hentai", page).ifEmpty { catalogPage("hentai", page) }
+            "jav" -> category("jav", page).ifEmpty { catalogPage("jav", page) }
+            "3d" -> category("3d-hentai", page).ifEmpty {
+                tryOrNull { listApi("nekopoi-search", mapOf("query" to "3D", "page" to page.toString())) }.orEmpty()
+                    .filter { it.title.contains("3D", true) || it.tags.any { t -> t.contains("3D", true) } }
+            }
+            else -> tryOrNull { listApi("nekopoi-latest", mapOf("page" to page.toString())) }.orEmpty().ifEmpty { legacyLatest(page) }
+        }
     }
 
     override suspend fun latest(page: Int): List<Anime> {

@@ -108,6 +108,8 @@ object VexoApi {
 
 // ------------------------------------------------------------------ NekoPoi lewat API Sylvatica (kunci: BuildConfig.SYLVATICA_API_KEY)
 
+class NekoSched(val title: String, val episode: String, val cover: String?, val date: String)
+
 object NekoApi {
     private const val BASE = "https://sylvatica.cloud/api/nsfw"
     const val TTL_LIST = 8 * 60_000L
@@ -127,6 +129,20 @@ object NekoApi {
         if (!json.optBoolean("status", false) || !json.has("result") || json.isNull("result")) throw IOException("Respons Sylvatica tidak valid")
         mem[ck] = now to body
         return json
+    }
+
+    const val TTL_CATALOG = 6 * 3_600_000L
+
+    /** Jadwal rilis: judul + episode + cover (nggak ada URL, jadi dibuka lewat pencarian judul) */
+    suspend fun schedule(): List<NekoSched> {
+        val arr = get("nekopoi-schedule", emptyMap(), TTL_CATALOG).optJSONArray("result") ?: return emptyList()
+        val out = ArrayList<NekoSched>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.str("title"); if (t.isBlank()) continue
+            out.add(NekoSched(t, o.str("episode"), o.str("cover").ifBlank { o.str("image") }.ifBlank { null }, o.str("releaseDate")))
+        }
+        return out.asReversed().take(14) // daftar dari API urut lama -> baru; yang paling baru/dekat dulu
     }
 
     suspend fun streams(epUrl: String): List<AStream> {

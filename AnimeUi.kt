@@ -105,7 +105,7 @@ import kotlinx.coroutines.launch
 //  (komponen kaca Mg* dipakai ulang).
 // =====================================================================================
 
-private suspend fun <T> anTry(block: suspend () -> T): T? =
+internal suspend fun <T> anTry(block: suspend () -> T): T? =
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
 
 private fun Context.anActivity(): Activity? {
@@ -150,7 +150,7 @@ fun AnPoster(a: Anime, modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AnSectionHeader(title: String, onMore: (() -> Unit)? = null) {
+internal fun AnSectionHeader(title: String, onMore: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (onMore != null) MgIcon(Icons.AutoMirrored.Rounded.ArrowForward, 34, onClick = onMore)
@@ -158,7 +158,7 @@ private fun AnSectionHeader(title: String, onMore: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun AnError(title: String, msg: String, onRetry: () -> Unit) {
+internal fun AnError(title: String, msg: String, onRetry: () -> Unit) {
     Column(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(24.dp), 0.07f).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -214,6 +214,7 @@ sealed class ADest {
     data class Detail(val a: Anime) : ADest()
     data class Watch(val a: Anime, val eps: List<AEpisode>, val index: Int) : ADest()
     object Library : ADest()
+    data class Neko(val s: NekoState = NekoState()) : ADest()
 }
 
 class ANav(val push: (ADest) -> Unit, val back: () -> Unit)
@@ -253,6 +254,7 @@ fun AnimeApp(ctrl: PlayerController, initialSearch: String? = null, onClose: () 
                 is ADest.Detail -> AnimeDetail(d.a, st, nav)
                 is ADest.Watch -> AnimeWatch(d.a, d.eps, d.index, st, ctrl, watchFull, { watchFull = it }, nav.back)
                 ADest.Library -> AnimeLibrary(st, nav)
+                is ADest.Neko -> NekoHome(nav, d.s)
             }
         }
     }
@@ -331,7 +333,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     }
                     item {
                         MgChip("NSFW 18+", false) {
-                            if (st.nsfwOk) nav.push(ADest.Browse(AQuery(null, "NSFW 18+", nsfw = true))) else nsfwAsk = true
+                            if (st.nsfwOk) nav.push(ADest.Neko()) else nsfwAsk = true
                         }
                     }
                 }
@@ -412,7 +414,7 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                 MgChip(tx("Batal"), false) { nsfwAsk = false }
                 MgChip(tx("Umur gue 18+"), true) {
                     st.confirmNsfw(); nsfwAsk = false
-                    nav.push(ADest.Browse(AQuery(null, "NSFW 18+", nsfw = true)))
+                    nav.push(ADest.Neko())
                 }
             }
         }
@@ -441,7 +443,7 @@ private fun AnContinueCard(a: Anime, st: AnimeStore, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AnimeHero(list: List<Anime>, onOpen: (Anime) -> Unit) {
+internal fun AnimeHero(list: List<Anime>, onOpen: (Anime) -> Unit) {
     val pager = rememberPagerState(pageCount = { list.size })
     LaunchedEffect(list) {
         if (Perf.low || list.size < 2) return@LaunchedEffect

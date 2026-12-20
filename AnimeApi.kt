@@ -100,7 +100,7 @@ object AnimeHttp {
 
     /** Catatan singkat request terakhir, buat disalin user saat ada yang gagal (tanpa isi halaman) */
     private val logs = java.util.ArrayDeque<String>()
-    @Synchronized fun note(s: String) { logs.addLast(s.replace(Regex("(?i)([?&]key=)[^&\\s]+"), "$1***").take(300)); while (logs.size > 30) logs.removeFirst() }
+    @Synchronized fun note(s: String) { logs.addLast(s.replace(Regex("(?i)([?&](?:api)?key=)[^&\\s]+"), "$1***").take(300)); while (logs.size > 30) logs.removeFirst() }
     @Synchronized fun dump(): String = logs.joinToString("\n")
 
     /** ttl = 0 -> nggak pakai cache di sini (pemanggil yang atur, mis. VexoApi) dan URL (yang bisa memuat key) nggak disimpan */
@@ -756,26 +756,85 @@ object Arnime : AnimeSource("arnime", "Arnime", listOf("arnime.my.id")) {
 
 /** 18+ : mati secara bawaan, harus dinyalakan sendiri di Pengaturan anime */
 object NekoPoi : ThemesiaSource("nekopoi", "NekoPoi (18+)", listOf("nekopoi.care"), adult = true) {
-    // Situs ini bukan tema Themesia: tiap postingan = satu episode. Dicoba beberapa halaman daftar + parser generik.
+    // Utama: API Sylvatica (NekoApi). Cadangan: scraping lama (tiap postingan = satu episode) + parser generik.
+    private val junkTitle = Regex("(?i)selamat tahun baru|anniversary|mengucapkan|hentai rewind")
+
+    private fun parse(arr: JSONArray?): List<Anime> {
+        if (arr == null) return emptyList()
+        val out = LinkedHashMap<String, Anime>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.str("url"); val raw = o.str("title")
+            if (url.isBlank() || raw.isBlank() || junkTitle.containsMatchIn(raw)) continue
+            val t = raw.replace(Regex("(?i)^\\[(new release|uncensored)]\\s*"), "")
+            val ep = epNumOf(if (url.contains("episode", true)) t else "")
+            val cover = o.str("cover").ifBlank { o.str("image") }.ifBlank { null }
+            val c = card(id, t, url, cover, if (ep.isNotBlank()) "Ep $ep" else "")?.copy(desc = o.str("excerpt")) ?: continue
+            out.putIfAbsent(c.id, c)
+        }
+        return out.values.toList()
+    }
+
     override suspend fun latest(page: Int): List<Anime> {
+        val api = tryOrNull { parse(NekoApi.get("nekopoi-latest", mapOf("page" to page.toString()), NekoApi.TTL_LIST).optJSONArray("result")) }.orEmpty()
+        return api.ifEmpty { legacyLatest(page) }
+    }
+
+    override suspend fun search(q: String, page: Int): List<Anime> {
+        val api = tryOrNull { parse(NekoApi.get("nekopoi-search", mapOf("query" to q, "page" to page.toString()), NekoApi.TTL_LIST).optJSONArray("result")) }.orEmpty()
+        return api.ifEmpty { tryOrNull { super.search(q, page) }.orEmpty() }
+    }
+
+    private suspend fun legacyLatest(page: Int): List<Anime> {
         val pg = if (page <= 1) "" else "page/$page/"
         for (path in listOf("/$pg", "/category/hentai/$pg", "/hentai/$pg")) {
             val r = tryOrNull { parseCards(doc(path)) }.orEmpty()
             if (r.isNotEmpty()) return r
         }
-        AnimeHttp.note("nekopoi: semua halaman daftar kosong / gagal diurai")
+        AnimeHttp.note("nekopoi: API & semua halaman daftar kosong / gagal diurai")
         return emptyList()
     }
 
+    private fun isSeries(a: Anime) = a.url.contains("/hentai/")
+    private fun slugOf(url: String) = url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+
+    override suspend fun detail(a: Anime): Anime {
+        if (!isSeries(a)) return a
+        val r = tryOrNull { NekoApi.get("nekopoi-detail", mapOf("slug" to slugOf(a.url)), NekoApi.TTL_DETAIL).optJSONObject("result") } ?: return a
+        val md = r.optJSONObject("metadata")
+        return a.copy(
+            desc = r.str("synopsis").ifBlank { a.desc },
+            tags = md?.str("Genre")?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: a.tags,
+            status = md?.str("Status").orEmpty().ifBlank { a.status },
+            score = md?.str("Skor").orEmpty().ifBlank { a.score },
+            cover = r.str("poster").ifBlank { null } ?: a.cover
+        )
+    }
+
     override suspend fun episodes(a: Anime): List<AEpisode> {
-        val r = tryOrNull { super.episodes(a) }.orEmpty()
-        if (r.isNotEmpty()) return r
+        if (isSeries(a)) {
+            val arr = tryOrNull { NekoApi.get("nekopoi-detail", mapOf("slug" to slugOf(a.url)), NekoApi.TTL_DETAIL).optJSONObject("result")?.optJSONArray("episodes") }
+            if (arr != null && arr.length() > 0) {
+                val out = ArrayList<AEpisode>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.str("url"); if (u.isBlank()) continue
+                    out.add(AEpisode(u, epNumOf(o.str("badge")).ifBlank { epNumOf(o.str("title")) }.ifBlank { (i + 1).toString() }, o.str("title"), o.str("date")))
+                }
+                if (out.isNotEmpty()) return sortEpisodes(out)
+            }
+            val r = tryOrNull { super.episodes(a) }.orEmpty()
+            if (r.isNotEmpty()) return r
+        }
         // halaman yang dibuka memang halaman episode: putar itu sendiri
         return listOf(AEpisode(a.url, epNumOf(a.url.substringAfterLast("episode", a.latestEp)).ifBlank { "1" }, "", ""))
     }
 
-    /** Stream lewat API Vexo (1 request, slug dari URL episode); kalau kosong/gagal/kunci belum ada, balik ke scraping halaman lama */
+    /** Stream: Sylvatica dulu (url episode apa adanya), lalu API Vexo (slug dari URL), terakhir scraping halaman lama */
     override suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
+        val sy = try { NekoApi.streams(ep.url) } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AnimeHttp.note("sylvatica nekopoi: ${e.message}"); emptyList() }
+        if (sy.isNotEmpty()) return sy
         val api = try { VexoApi.nekopoiStreams(ep.url) } catch (e: CancellationException) { throw e }
             catch (e: Exception) { AnimeHttp.note("vexo nekopoi: ${e.message}"); emptyList() }
         if (api.isNotEmpty()) return api

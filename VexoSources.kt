@@ -106,6 +106,44 @@ object VexoApi {
     }
 }
 
+// ------------------------------------------------------------------ NekoPoi lewat API Sylvatica (kunci: BuildConfig.SYLVATICA_API_KEY)
+
+object NekoApi {
+    private const val BASE = "https://sylvatica.cloud/api/nsfw"
+    const val TTL_LIST = 8 * 60_000L
+    const val TTL_DETAIL = 60 * 60_000L
+    private const val TTL_STREAM = 5 * 60_000L
+    private val mem = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    suspend fun get(path: String, params: Map<String, String>, ttl: Long): JSONObject {
+        val key = BuildConfig.SYLVATICA_API_KEY.trim()
+        if (key.isBlank()) throw IOException("SYLVATICA_API_KEY belum dipasang di GitHub Secrets")
+        val ck = path + "?" + params.toSortedMap().entries.joinToString("&") { it.key + "=" + it.value }
+        val now = System.currentTimeMillis()
+        mem[ck]?.let { (t, b) -> if (now - t < ttl) return JSONObject(b) }
+        val url = (params.entries.map { it.key + "=" + enc(it.value) } + ("apikey=" + enc(key))).joinToString("&", "$BASE/$path?")
+        val body = AnimeHttp.get(url, "https://sylvatica.cloud/", ttl = 0L)
+        val json = JSONObject(body)
+        if (!json.optBoolean("status", false) || !json.has("result") || json.isNull("result")) throw IOException("Respons Sylvatica tidak valid")
+        mem[ck] = now to body
+        return json
+    }
+
+    suspend fun streams(epUrl: String): List<AStream> {
+        val arr = get("nekopoi-stream", mapOf("url" to epUrl), TTL_STREAM).optJSONObject("result")?.optJSONArray("streams") ?: return emptyList()
+        val out = ArrayList<AStream>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val direct = o.str("direct_link")
+            val u = direct.ifBlank { o.str("iframe") }
+            if (!u.startsWith("http") || VexoApi.junk(u)) continue
+            out.add(AStream("Server ${out.size + 1}", u, direct.isNotBlank() || isDirectUrl(u)))
+        }
+        AnimeHttp.note("sylvatica nekopoi-stream: ${arr.length()} stream -> ${out.size} kandidat")
+        return out
+    }
+}
+
 // ------------------------------------------------------------------ Animekompi
 
 object Animekompi : AnimeSource("animekompi", "Animekompi", listOf("v10.animekompi.sbs")) {

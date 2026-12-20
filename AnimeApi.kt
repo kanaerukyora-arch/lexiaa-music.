@@ -226,6 +226,10 @@ internal fun epNumOf(text: String): String {
     return Regex("(\\d+(?:\\.\\d+)?)").findAll(text).lastOrNull()?.groupValues?.get(1).orEmpty()
 }
 
+/** angka episode dari label seperti "Ep 12" / "Episode 3.5"; -1 kalau nggak ada */
+internal fun epVal(label: String): Double =
+    if (label.isBlank()) -1.0 else epNumOf(label).toDoubleOrNull() ?: -1.0
+
 internal fun isDirectUrl(u: String) = Regex("(?i)\\.(m3u8|mp4)(\\?|#|$)").containsMatchIn(u)
 
 internal inline fun <T> tryOrNull(block: () -> T): T? =
@@ -1085,6 +1089,14 @@ object AnimeHub {
             val cur = map[k]
             if (cur == null) { map[k] = a; continue }
             if (cur.source == a.source || cur.alts.any { it.source == a.source }) continue
+            // nomor episode TERBARU yang menang: sumber yang telat (masih "Ep 1") nggak boleh menutupi sumber yang sudah "Ep 2"
+            if (epVal(a.latestEp) > epVal(cur.latestEp)) {
+                map[k] = a.copy(
+                    cover = a.cover ?: cur.cover,
+                    alts = listOf(cur.copy(alts = emptyList())) + cur.alts
+                )
+                continue
+            }
             map[k] = cur.copy(
                 cover = cur.cover ?: a.cover,
                 latestEp = cur.latestEp.ifBlank { a.latestEp },
@@ -1111,6 +1123,23 @@ object AnimeHub {
     suspend fun detail(a: Anime): Anime = byId(a.source)?.detail(a) ?: a
 
     /** Episode dari sumber utama; kalau kosong/error, coba sumber lain untuk judul yang sama (a.alts). */
+    /** kalau sumber lain sudah punya episode yang lebih baru dari daftar utama, tambahkan episode yang kurang (nomor sama nggak ditimpa) */
+    private suspend fun mergeAhead(base: List<AEpisode>, others: List<Anime>): List<AEpisode> {
+        val have = base.mapNotNull { it.num.toDoubleOrNull() }
+        val top = have.maxOrNull() ?: return base
+        var out = base
+        for (o in others) {
+            if (epVal(o.latestEp) <= top) continue
+            val s = byId(o.source)?.takeIf { it.enabled } ?: continue
+            val more = tryOrNull { withTimeoutOrNull(12_000L) { s.episodes(o) } }.orEmpty()
+            val known = out.mapNotNull { it.num.toDoubleOrNull() }.toSet()
+            val add = more.filter { e -> e.num.toDoubleOrNull()?.let { it > top && it !in known } == true }
+                .map { it.copy(source = o.source) }
+            if (add.isNotEmpty()) { out = sortEpisodes(out + add); break }
+        }
+        return out
+    }
+
     suspend fun episodes(a0: Anime): List<AEpisode> {
         // kartu dari Jikan cuma metadata: cocokkan dulu ke sumber nonton (API dulu, scraper belakangan)
         val a = if (a0.source == JikanSource.ID) resolveJikan(a0) ?: throw IOException("Judul ini belum ada di sumber nonton mana pun") else a0
@@ -1120,7 +1149,7 @@ object AnimeHub {
             val s = byId(c.source) ?: continue
             try {
                 val r = s.episodes(c)
-                if (r.isNotEmpty()) return r.map { it.copy(source = c.source) }
+                if (r.isNotEmpty()) return mergeAhead(r.map { it.copy(source = c.source) }, chain.filter { it !== c })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { lastErr = e; AnimeHub.status[s.id] = if (e is AnimeBlockedException) "blocked" else "error" }
         }

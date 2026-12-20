@@ -33,6 +33,9 @@ object Jikan {
     private fun path(feed: String, page: Int): String? = when (feed) {
         "pop" -> "/top/anime?filter=airing&sfw=true&limit=24&page=$page"
         "season" -> "/seasons/now?sfw=true&limit=24&page=$page"
+        "top" -> "/top/anime?sfw=true&limit=24&page=$page"
+        "movie" -> "/top/anime?type=movie&sfw=true&limit=24&page=$page"
+        "soon" -> "/seasons/upcoming?sfw=true&limit=24&page=$page"
         "prev" -> prevSeason().let { (y, s) -> "/seasons/$y/$s?sfw=true&limit=24&page=$page" }
         else -> null
     }

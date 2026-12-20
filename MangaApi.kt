@@ -65,6 +65,7 @@ data class MChapter(
     val source: String get() = when {
         id.startsWith(Komiku.PREFIX) -> Komiku.SRC
         id.startsWith(Webtoon.PREFIX) -> Webtoon.SRC
+        id.startsWith(Doujin.PREFIX) -> Doujin.SRC
         else -> "mangadex"
     }
     val label: String get() = if (num != null) "Ch. $num" else "Oneshot"
@@ -93,7 +94,8 @@ val MKinds = listOf(
     MKind("Manga", listOf("ja")),
     MKind("Manhwa", listOf("ko")),
     MKind("Manhua", listOf("zh", "zh-hk")),
-    MKind("Webtoon", Webtoon.LANGS)
+    MKind("Webtoon", Webtoon.LANGS),
+    MKind("Doujin", Doujin.LANGS) // 18+: di belakang gerbang umur (MangaStore.adultOk)
 )
 
 /** Bahasa bacaan: kode MangaDex -> nama */
@@ -465,7 +467,11 @@ class MangaStore private constructor(ctx: Context) {
     var saver by mutableStateOf(sp.getBoolean("mg_saver", false)); private set
     fun chooseSaver(b: Boolean) { saver = b; sp.edit().putBoolean("mg_saver", b).apply() }
 
-    var kind by mutableIntStateOf(sp.getInt("mg_kind", 0).coerceIn(0, MKinds.lastIndex)); private set
+    /** Gerbang umur buat jenis Doujin (18+) */
+    var adultOk by mutableStateOf(sp.getBoolean("mg_adult_ok", false)); private set
+    fun confirmAdult() { adultOk = true; sp.edit().putBoolean("mg_adult_ok", true).apply() }
+
+    var kind by mutableIntStateOf(sp.getInt("mg_kind", 0).coerceIn(0, MKinds.lastIndex).let { if (MKinds[it].langs == Doujin.LANGS && !adultOk) 0 else it }); private set
     fun chooseKind(i: Int) { kind = i; sp.edit().putInt("mg_kind", i).apply() }
 
     // ---- pustaka (disimpan) & riwayat

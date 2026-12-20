@@ -99,6 +99,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // =====================================================================================
 //  NONTON ANIME - UI. Gaya, warna, dan animasi sengaja sama dengan menu Baca Manga
@@ -276,6 +277,20 @@ class AnimeHomeData {
     var hero by mutableStateOf<List<Anime>?>(null)    // null = Jikan belum jawab; kosong = gagal (pakai items)
     val rows = mutableStateMapOf<String, List<Anime>>() // pop | season | rand (katalog musim ini dari Jikan)
 
+    private val coverMap = HashMap<String, String>() // titleKey -> cover dari Jikan
+
+    private fun enrich(list: List<Anime>) {
+        list.forEach { a -> a.cover?.let { c -> coverMap.putIfAbsent(titleKey(a.title), c); if (a.altTitle.isNotBlank()) coverMap.putIfAbsent(titleKey(a.altTitle), c) } }
+        items?.let { items = withCovers(it) }
+    }
+
+    /** kartu sumber nonton tanpa sampul dipinjami sampul Jikan (judul sama); yang lagi tayang (ada di Jikan) naik ke atas */
+    private fun withCovers(l: List<Anime>): List<Anime> {
+        if (coverMap.isEmpty()) return l
+        val filled = l.map { a -> if (a.cover == null) coverMap[titleKey(a.title)]?.let { a.copy(cover = it) } ?: a else a }
+        return filled.sortedBy { a -> if (coverMap.containsKey(titleKey(a.title))) 0 else 1 }
+    }
+
     suspend fun load(st: AnimeStore) {
         val k = "${st.source}|" + st.enabled.entries.joinToString { "${it.key}${it.value}" }
         if (k == key && !items.isNullOrEmpty() && !rows["pop"].isNullOrEmpty()) return
@@ -286,19 +301,27 @@ class AnimeHomeData {
         if (cached.isNotEmpty()) items = cached
         coroutineScope {
             launch {
-                // katalog anime yang BENAR-BENAR lagi tayang (API Jikan). Berurutan karena Jikan dibatasi 3 request/detik.
-                val pop = anTry { Jikan.list("pop") }.orEmpty()
+                // Jikan dibatasi 3 request/detik -> berurutan, tiap langkah berdiri sendiri (satu gagal nggak menahan yang lain)
+                suspend fun feed(id: String): List<Anime> {
+                    repeat(2) { val r = anTry { withTimeoutOrNull(15_000L) { Jikan.list(id) } }.orEmpty(); if (r.isNotEmpty()) return r; delay(800) }
+                    return emptyList()
+                }
+                val pop = feed("pop")
                 hero = pop.filter { it.cover != null }.take(6)
                 rows["pop"] = pop
-                val season = anTry { Jikan.list("season") }.orEmpty()
-                rows["season"] = season
-                val prev = anTry { Jikan.list("prev") }.orEmpty()
-                val popIds = pop.map { it.id }.toSet()
-                rows["rand"] = (season + prev).distinctBy { it.id }.filter { it.id !in popIds }.shuffled().take(20)
+                enrich(pop)
+                val season = feed("season"); rows["season"] = season; enrich(season)
+                val top = feed("top"); rows["top"] = top; enrich(top)
+                val movie = feed("movie"); rows["movie"] = movie
+                val prev = feed("prev")
+                val used = (pop + season + top).map { it.id }.toSet()
+                rows["rand"] = (season + prev + movie).distinctBy { it.id }.filter { it.id !in used }.shuffled().take(20)
+                enrich(rows["rand"].orEmpty())
             }
             launch {
-                val fresh = anTry { AnimeHub.latest(null, 1) }.orEmpty()
-                items = if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached
+                // batas waktu: kalau ada scraper yang nyangkut, beranda nggak "memuat terus"
+                val fresh = anTry { withTimeoutOrNull(20_000L) { AnimeHub.latest(null, 1) } }.orEmpty()
+                items = (if (fresh.size >= cached.size / 2 || cached.isEmpty()) fresh else cached).let { withCovers(it) }
             }
         }
         key = k
@@ -399,14 +422,27 @@ fun AnimeHome(st: AnimeStore, data: AnimeHomeData, listState: LazyListState, nav
                     }
                 }
             }
-            // ---- baris poster (sama seperti beranda manga): Populer, Musim ini, Acak buat lu
+            // ---- poster update terbaru (pakai sampul, badge episode)
+            val posters = feed?.filter { it.cover != null }?.take(20).orEmpty()
+            if (posters.size >= 4) {
+                item(key = "row_latest") {
+                    Entrance(0) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(posters, key = { it.id }) { a -> AnPoster(a, Modifier.width(118.dp), badge = a.latestEp.ifBlank { null }) { nav.push(ADest.Detail(a)) } }
+                        }
+                    }
+                }
+            }
+            // ---- baris poster (sama seperti beranda manga): Populer, Musim ini, Rating tertinggi, Film, Acak buat lu
             val rowDefs = listOf(
                 Triple("pop", tx("Populer"), "pop"),
                 Triple("season", tx("Musim ini"), "season"),
+                Triple("top", tx("Rating tertinggi"), "top"),
+                Triple("movie", tx("Film"), "movie"),
                 Triple("rand", tx("Acak buat lu"), null as String?)
             )
             rowDefs.forEach { (rk, title, feedId) ->
-                val list = data.rows[rk]
+                val list = data.rows[rk]?.filter { it.cover != null }
                 if (list == null || list.isNotEmpty()) {
                     item(key = "hdr_$rk") { AnSectionHeader(title, feedId?.let { f -> { nav.push(ADest.Browse(AQuery(null, title, feed = f))) } }) }
                     item(key = "row_$rk") {

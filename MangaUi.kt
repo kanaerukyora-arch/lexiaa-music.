@@ -157,7 +157,7 @@ fun MgSegment(options: List<String>, selected: Int, modifier: Modifier = Modifie
                 Modifier.weight(1f).height(38.dp).pressable(0.96f) { onSelect(i) }.clip(RoundedCornerShape(12.dp)).background(bg),
                 contentAlignment = Alignment.Center
             ) {
-                Text(tx(name), color = if (sel) Color.Black else Color.White, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                Text(tx(name), color = if (sel) Color.Black else Color.White, fontSize = if (options.size > 5) 12.sp else 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
             }
         }
     }
@@ -278,6 +278,18 @@ class MangaHomeData {
         key = ""; hero = null; latest = null; rows.clear(); failed = false
         val langs = MKinds[ms.kind].langs
         val lang = ms.lang
+        if (Doujin.isKind(langs)) {
+            // Doujin: satu pencarian "semua judul" (di-cache), dibagi ke hero + update terbaru + baris
+            val all = mgTry { Doujin.home() }
+            hero = all?.take(10) ?: emptyList()
+            latest = mgTry { Doujin.latest(8) } ?: emptyList()
+            rows["new"] = all?.take(15) ?: emptyList()
+            rows["pop"] = all?.sortedByDescending { Doujin.rating(it) ?: 0.0 }?.take(15) ?: emptyList()
+            rows["top"] = all?.shuffled()?.take(15) ?: emptyList()
+            failed = all.isNullOrEmpty()
+            key = k
+            return
+        }
         if (Webtoon.isKind(langs)) {
             // Webtoon: satu panggilan /home, dibagi ke hero + 3 baris
             val all = mgTry { Webtoon.home() }
@@ -315,8 +327,10 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
     var settings by remember { mutableStateOf(false) }
     val langs = MKinds[ms.kind].langs
     val loading = data.hero == null
+    var askAdult by remember { mutableStateOf(false) }
 
     fun openGenre(name: String) {
+        if (Doujin.isKind(langs)) return // genre Doujin nggak bisa dicari (API cuma cari judul)
         if (Webtoon.isKind(langs)) { nav.push(MDest.Browse(MQuery(title = name, origLang = langs, heading = name))); return }
         if (ms.lang == "id") { nav.push(MDest.Browse(MQuery(genre = Komiku.genreSlug(name), origLang = langs, heading = name))); return }
         scope.launch {
@@ -333,7 +347,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text("Lexiaa Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Text("MangaDex + Komiku + Webtoon · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
+                        Text(if (Doujin.isKind(langs)) "Doujin 18+" else "MangaDex + Komiku + Webtoon · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MgIcon(Icons.Rounded.Search) { nav.push(MDest.Browse(MQuery(origLang = langs), true)) }
@@ -347,7 +361,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 Spacer(Modifier.height(18.dp))
                 Entrance(0) {
                     Box(Modifier.padding(horizontal = 20.dp)) {
-                        MgSegment(MKinds.map { it.label }, ms.kind) { ms.chooseKind(it) }
+                        MgSegment(MKinds.map { it.label }, ms.kind) { i -> if (MKinds[i].langs == Doujin.LANGS && !ms.adultOk) askAdult = true else ms.chooseKind(i) }
                     }
                 }
             }
@@ -361,8 +375,8 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     else if (data.failed) MangaError { scope.launch { data.key = ""; data.load(ms) } }
                 }
             }
-            // ---- genre
-            item {
+            // ---- genre (Doujin: API cuma cari judul, jadi baris genre disembunyikan)
+            if (!Doujin.isKind(langs)) item {
                 Spacer(Modifier.height(18.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(GenreNames) { g -> MgChip(g, false) { openGenre(g) } }
@@ -429,9 +443,29 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
             }
             item {
                 Text(
-                    tx("Sumber: MangaDex, Komiku & Webtoon. Bab dibaca langsung dari server sumbernya."), color = Color(0xFF6B7285), fontSize = 11.sp,
+                    tx("Sumber: MangaDex, Komiku, Webtoon & Doujin. Bab dibaca langsung dari server sumbernya."), color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
+            }
+        }
+    }
+    if (askAdult) Dialog(onDismissRequest = { askAdult = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogWindowFx()
+        Column(
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), base = Color(0xF2121828)).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(tx("Konten 18+"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                tx("Bagian ini berisi doujin dewasa (NSFW). Lanjut hanya kalau umur lu 18 tahun ke atas."),
+                color = Color(0xFFC9CEDB), fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp)
+            )
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MgChip(tx("Batal"), false) { askAdult = false }
+                MgChip(tx("Umur gue 18+"), true) {
+                    ms.confirmAdult(); askAdult = false
+                    ms.chooseKind(MKinds.indexOfFirst { it.langs == Doujin.LANGS })
+                }
             }
         }
     }

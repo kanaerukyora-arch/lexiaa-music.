@@ -463,7 +463,8 @@ object MangaHub {
     private fun komikuFirst(q: MQuery, lang: String) = Komiku.enabled && q.tagId == null && (lang == "id" || q.genre != null)
 
     suspend fun list(q: MQuery, lang: String, offset: Int = 0, limit: Int = 20): MPage =
-        if (Webtoon.isKind(q.origLang)) Webtoon.list(q, offset)
+        if (Doujin.isKind(q.origLang)) Doujin.list(q, offset)
+        else if (Webtoon.isKind(q.origLang)) Webtoon.list(q, offset)
         else if (komikuFirst(q, lang)) listKomiku(q, lang, offset, limit) else listDex(q, lang, offset, limit)
 
     // ---------------------------------------------------------------- Komiku dulu, MangaDex pelengkap
@@ -586,6 +587,7 @@ object MangaHub {
     // ---------------------------------------------------------------- update terbaru
 
     suspend fun latest(lang: String, origLang: List<String>, want: Int = 8): List<LatestItem> {
+        if (Doujin.isKind(origLang)) return Doujin.latest(want)
         if (Webtoon.isKind(origLang)) return emptyList() // API Webtoon belum punya daftar "update terbaru"
         if (Komiku.enabled && lang == "id") {
             val k = try {
@@ -620,10 +622,11 @@ object MangaHub {
     }
 
     suspend fun detail(m: Manga): Manga =
-        if (m.sourceId == Webtoon.SRC) Webtoon.detail(m)
+        if (m.sourceId == Doujin.SRC) Doujin.detail(m)
+        else if (m.sourceId == Webtoon.SRC) Webtoon.detail(m)
         else if (m.sourceId == Komiku.SRC) Komiku.detail(m.id.removePrefix(Komiku.PREFIX)) else MangaDex.detail(m.id)
 
-    suspend fun rating(m: Manga): Double? = if (m.sourceId == Komiku.SRC || m.sourceId == Webtoon.SRC) null else MangaDex.rating(m.id)
+    suspend fun rating(m: Manga): Double? = if (m.sourceId == Doujin.SRC) Doujin.rating(m) else if (m.sourceId == Komiku.SRC || m.sourceId == Webtoon.SRC) null else MangaDex.rating(m.id)
 
     // ---------------------------------------------------------------- bab
 
@@ -640,6 +643,7 @@ object MangaHub {
     }
 
     suspend fun chapters(m: Manga, lang: String, onPartial: (List<MChapter>) -> Unit): List<MChapter> {
+        if (m.sourceId == Doujin.SRC) return Doujin.chapters(m, onPartial)
         if (m.sourceId == Webtoon.SRC) return Webtoon.chapters(m, onPartial)
         if (m.sourceId == Komiku.SRC) {
             val l = Komiku.chapters(m.id.removePrefix(Komiku.PREFIX), m.id)
@@ -670,6 +674,7 @@ object MangaHub {
     }
 
     suspend fun pages(c: MChapter, saver: Boolean): List<String> =
-        if (c.source == Webtoon.SRC) Webtoon.pages(c)
+        if (c.source == Doujin.SRC) Doujin.pages(c)
+        else if (c.source == Webtoon.SRC) Webtoon.pages(c)
         else if (c.source == Komiku.SRC) Komiku.pages(c.id.removePrefix(Komiku.PREFIX)) else MangaDex.pages(c.id, saver)
 }

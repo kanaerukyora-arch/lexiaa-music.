@@ -264,7 +264,6 @@ object Doujin {
         )
     }
 
-    fun rating(m: Manga): Double? = ratings[m.id]?.takeIf { it > 0 }
 
     /** Urut dari bab paling lama (UI yang membaliknya) */
     private suspend fun legacyChapters(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> {

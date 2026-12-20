@@ -325,9 +325,9 @@ object Doujin {
                     } else rb.header("Accept", "text/html,application/xhtml+xml,*/*")
                     client.newCall(rb.build()).execute().use { r ->
                         val s = r.body?.string().orEmpty()
-                        val cf = s.contains("Just a moment", true) || s.contains("cf-browser-verification", true) || s.contains("challenge-platform", true)
+                        val cf = (r.code == 403 || r.code == 503) && (s.contains("Just a moment", true) || s.contains("cf-browser-verification", true))
                         if (cf) throw IOException("diblokir Cloudflare (HTTP ${r.code})")
-                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                        if (!r.isSuccessful) throw IOException("HTTP ${r.code} $path")
                         if (s.isBlank()) throw IOException("respons kosong")
                         Page(s, r.request.url.toString())
                     }
@@ -411,7 +411,9 @@ object Doujin {
     private class HtmlList(val cards: List<Card>, val hasNext: Boolean)
 
     private suspend fun htmlList(term: String?, page: Int): HtmlList {
-        val p = fetch(listPath(term, page), H1)
+        val p = try { fetch(listPath(term, page), H1) } catch (e: IOException) {
+            if (term.isNullOrBlank() && page == 1) fetch("/", H1) else throw e // path /manga/ salah -> coba halaman depan
+        }
         val doc = Jsoup.parse(p.body, p.url)
         val cards = parseCards(doc, p.url)
         if (cards.isEmpty()) {

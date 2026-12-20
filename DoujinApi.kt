@@ -1,6 +1,17 @@
 package com.lexiaa.music
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import android.util.Log
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +99,67 @@ object Doujin {
         }
     }
 
+    /**
+     * WebView tersembunyi: browser asli lolos tantangan Cloudflare, lalu fetch() ke API situs dari DALAM halamannya
+     * (same-origin, tanpa key & tanpa kuota). Dipakai kalau OkHttp biasa ditolak situs.
+     */
+    private object WebApi {
+        @Volatile var ctx: Context? = null
+        private var wv: WebView? = null
+        @Volatile private var readyAt = 0L
+        private val mutex = Mutex()
+        private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+        private class Bridge {
+            @JavascriptInterface fun done(id: String, body: String) { pending.remove(id)?.complete(body) }
+        }
+
+        private suspend fun js(v: WebView, code: String): String = suspendCancellableCoroutine { c ->
+            v.evaluateJavascript(code) { c.resume(it ?: "") }
+        }
+
+        @SuppressLint("SetJavaScriptEnabled")
+        private suspend fun ensure(c: Context) = withContext(Dispatchers.Main) {
+            if (wv != null && System.currentTimeMillis() - readyAt < 20 * 60_000L) return@withContext
+            wv?.let { runCatching { it.stopLoading(); it.destroy() } }
+            val v = WebView(c)
+            wv = v
+            v.settings.javaScriptEnabled = true
+            v.settings.domStorageEnabled = true
+            v.settings.userAgentString = UA
+            v.settings.blockNetworkImage = true
+            v.addJavascriptInterface(Bridge(), "LexBridge")
+            v.webViewClient = WebViewClient()
+            v.loadUrl("https://doujin.desu.xxx/")
+            delay(1500)
+            val start = System.currentTimeMillis()
+            while (System.currentTimeMillis() - start < 30_000L) {
+                val title = js(v, "document.title").lowercase()
+                val blocked = title.contains("just a moment") || title.contains("attention required") || title.contains("sebentar")
+                if (!blocked && js(v, "document.readyState").contains("complete")) { readyAt = System.currentTimeMillis(); return@withContext }
+                delay(700)
+            }
+            wv = null; runCatching { v.destroy() }
+            throw IOException("WebView: Cloudflare menahan halaman (atau situs nggak kebuka)")
+        }
+
+        suspend fun get(pathAndQuery: String): String = mutex.withLock {
+            val c = ctx ?: throw IOException("WebView belum siap")
+            ensure(c)
+            val id = java.util.UUID.randomUUID().toString()
+            val d = CompletableDeferred<String>()
+            pending[id] = d
+            val code = "fetch(" + JSONObject.quote(pathAndQuery) + ",{headers:{'Accept':'application/json'},credentials:'include'})" +
+                ".then(function(r){return r.text().then(function(t){LexBridge.done('" + id + "',(r.ok?'OK:':'HTTP'+r.status+':')+t)})})" +
+                ".catch(function(e){LexBridge.done('" + id + "','ERR:'+e)})"
+            withContext(Dispatchers.Main) { wv?.evaluateJavascript(code, null) }
+            val res = withTimeoutOrNull(25_000L) { d.await() }
+            if (res == null) { pending.remove(id); readyAt = 0L; throw IOException("WebView: timeout") }
+            if (!res.startsWith("OK:")) { readyAt = 0L; throw IOException("WebView ${res.take(60)}") }
+            res.substring(3)
+        }
+    }
+
     /** Client untuk gambar Coil: sama dengan client Doujin (DoH). */
     val imageClient: OkHttpClient get() = client
 
@@ -108,6 +180,7 @@ object Doujin {
     @Volatile var apiCalls: Int = 0
     @Volatile private var coilSet = false
     fun init(ctx: Context) {
+        WebApi.ctx = ctx.applicationContext
         if (dir == null) dir = File(ctx.applicationContext.cacheDir, "doujin").apply { mkdirs() }
         if (!coilSet) {
             coilSet = true
@@ -192,6 +265,8 @@ object Doujin {
     }
 
     private const val SITE = "https://doujin.desu.xxx"
+    @Volatile private var httpSkipUntil = 0L
+    @Volatile private var htmlSkipUntil = 0L
 
     /** Panggil API internal situs (dipakai front-end mereka sendiri). Hasil dibungkus {data: ...} biar bentuknya sama dengan Sylvatica. */
     private suspend fun native(path: String, q: Array<out Pair<String, String>>): JSONObject {
@@ -208,16 +283,27 @@ object Doujin {
             "doujin-chapter" -> "$SITE/api/chapters/${java.net.URLEncoder.encode(m["id"].orEmpty(), "UTF-8")}".toHttpUrl()
             else -> throw IOException("endpoint tak dikenal")
         }
-        val body = gate.withPermit {
-            client.newCall(
-                Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", UA)
-                    .header("Referer", "$SITE/").header("Origin", SITE).build()
-            ).execute().use { r ->
-                if (!r.isSuccessful) throw IOException("Situs Doujin HTTP ${r.code}")
-                r.body?.string().orEmpty()
-            }
-        }.trim().removePrefix("\uFEFF")
-        if (!body.startsWith("[") && !body.startsWith("{")) throw IOException("Situs Doujin balas bukan JSON")
+        val viaHttp: String? = if (System.currentTimeMillis() < httpSkipUntil) null else try {
+            gate.withPermit {
+                client.newCall(
+                    Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", UA)
+                        .header("Referer", "$SITE/").header("Origin", SITE).build()
+                ).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("Situs Doujin HTTP ${r.code}")
+                    r.body?.string().orEmpty()
+                }
+            }.trim().removePrefix("\uFEFF").takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("Situs Doujin balas bukan JSON")
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (e: Exception) {
+            httpSkipUntil = System.currentTimeMillis() + 10 * 60_000L // OkHttp ditolak (Cloudflare?): 10 menit ke depan langsung WebView
+            Log.w(TAG, "OkHttp ditolak: ${e.message}")
+            null
+        }
+        val body = viaHttp ?: try {
+            WebApi.get(url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: "")).trim().removePrefix("\uFEFF")
+                .takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("WebView: respons bukan JSON")
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (e: Exception) { throw IOException("OkHttp & WebView gagal: ${e.message}") }
         // bentuk respons dibaca longgar: array langsung, atau dibungkus {data|manga|results|items: [...]}
         val root: Any = if (body.startsWith("[")) JSONArray(body) else JSONObject(body)
         var data: Any = root
@@ -503,10 +589,12 @@ object Doujin {
 
     private suspend fun <T> withFallback(html: suspend () -> T, legacy: suspend () -> T): T {
         try {
+            if (System.currentTimeMillis() < htmlSkipUntil) throw IOException("lewati HTML (gagal barusan)")
             val r = html(); lastError = ""; return r
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: Exception) {
             lastError = (e.message ?: e.javaClass.simpleName).take(220)
+            if (!lastError.startsWith("lewati")) htmlSkipUntil = System.currentTimeMillis() + 15 * 60_000L // situs sekarang SPA: jangan buang waktu tiap request
             Log.w(TAG, "HTML gagal: $lastError")
             try { return legacy() } catch (e2: java.util.concurrent.CancellationException) { throw e2 }
             catch (e2: Exception) {

@@ -94,6 +94,9 @@ android {
         // API anime Vexo (Animekompi / Anime-Indo / NekoPoi stream): GitHub Secret VEXO_API_KEY; kosong = sumber-sumber itu dilewati
         val vexoKey = (System.getenv("VEXO_API_KEY") ?: "").replace(Regex("\\s"), "").replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "VEXO_API_KEY", "\"$vexoKey\"")
+        // API stream YanzAPI (yanzapi.my.id): GitHub Secret YANZ_API_KEY; kosong = sumber ini dilewati
+        val yanzKey = (System.getenv("YANZ_API_KEY") ?: "").replace(Regex("\\s"), "").replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "YANZ_API_KEY", "\"$yanzKey\"")
     }
 
     // Kunci tanda tangan TETAP (file lexiaa.keystore di repo). Tanpa ini tiap build di GitHub

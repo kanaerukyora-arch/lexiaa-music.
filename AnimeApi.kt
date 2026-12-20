@@ -913,7 +913,7 @@ object AnimeGenres {
 
 object AnimeHub {
     val sources: List<AnimeSource> = listOf(
-        Animekompi, AnimeIndo, // sumber API: urutan depan = dicoba di batch pertama saat cari cadangan stream
+        Animekompi, Yanz, AnimeIndo, // sumber API: urutan depan = dicoba di batch pertama saat cari cadangan stream
         Samehadaku, Anoboy, Otakudesu, Kuramanime,
         Alqanime, Anichin, Animasu, AnimeSail, Animexin, Donghub, Dubbindo,
         Kuronime, Nimegami, NontonAnimeID, Winbu, Sakunime, Arnime, NekoPoi

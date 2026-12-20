@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -50,7 +51,7 @@ object Jikan {
     private suspend fun fetch(p: String): String = gate.withLock {
         val wait = lastAt + GAP - System.currentTimeMillis()
         if (wait > 0) delay(wait)
-        try { AnimeHttp.get(BASE + p, "https://jikan.moe/", ttl = 0L) }
+        try { withTimeoutOrNull(12_000) { AnimeHttp.getDirect(BASE + p, "https://jikan.moe/") } ?: throw IOException("Jikan timeout") }
         finally { lastAt = System.currentTimeMillis() }
     }
 

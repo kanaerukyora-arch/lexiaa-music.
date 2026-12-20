@@ -118,6 +118,16 @@ object AnimeHttp {
         body
     }
 
+    /**
+     * GET tanpa antrean `gate` (10 slot yang dipakai bareng belasan scraper). Buat API ringan (Jikan) yang nggak boleh
+     * ikut macet nunggu situs scraper yang lambat / mati (tiap request mereka bisa nahan slot sampai 25 detik).
+     */
+    suspend fun getDirect(url: String, referer: String): String = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).header("User-Agent", UA).header("Referer", referer)
+            .header("Accept-Language", "id,en;q=0.8").build()
+        exec(req)
+    }
+
     suspend fun post(url: String, form: Map<String, String>, referer: String): String = withContext(Dispatchers.IO) {
         val fb = FormBody.Builder()
         form.forEach { (k, v) -> fb.add(k, v) }

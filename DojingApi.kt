@@ -25,13 +25,16 @@ import java.util.concurrent.ConcurrentHashMap
 //  Domain lewat DoH (lihat Doujin.DohDns) karena domain semacam ini sering diblokir DNS provider.
 // =====================================================================================
 
-object Dojing {
-    const val TAG_ID = "dg~"
-    private const val TAG = "Dojing"
-    private const val HOST = "dojing.net"
-    private const val BASE = "https://$HOST"
-    private const val H1 = 30 * 60_000L
-    private const val H6 = 6 * 3_600_000L
+class MsListing(val items: List<Manga>, val hasNext: Boolean)
+
+/** Situs bertema WordPress MangaStream (Dojing, Komiktap): HTML sama, beda host + pola URL bab. */
+class MsSite(val tagId: String, private val host: String, private val label: String, private val chapterInfix: String) {
+    private val TAG_ID = tagId
+    private val TAG = label
+    private val HOST = host
+    private val BASE = "https://$host"
+    private val H1 = 30 * 60_000L
+    private val H6 = 6 * 3_600_000L
 
     @Volatile var pageSize = 20
     private val gate = Semaphore(3)
@@ -57,9 +60,9 @@ object Dojing {
                         .header("Accept", "text/html,application/xhtml+xml,*/*").header("Accept-Language", "id-ID,id;q=0.9,en;q=0.5").build()
                 ).execute().use { r ->
                     val s = r.body?.string().orEmpty()
-                    if ((r.code == 403 || r.code == 503) && (s.contains("Just a moment", true) || s.contains("cf-browser-verification", true))) throw IOException("Dojing: diblokir Cloudflare (HTTP ${r.code})")
-                    if (!r.isSuccessful) throw IOException("Dojing HTTP ${r.code} $path")
-                    if (s.isBlank()) throw IOException("Dojing: respons kosong")
+                    if ((r.code == 403 || r.code == 503) && (s.contains("Just a moment", true) || s.contains("cf-browser-verification", true))) throw IOException("$label: diblokir Cloudflare (HTTP ${r.code})")
+                    if (!r.isSuccessful) throw IOException("$label HTTP ${r.code} $path")
+                    if (s.isBlank()) throw IOException("$label: respons kosong")
                     s
                 }
             }
@@ -90,7 +93,7 @@ object Dojing {
     private fun mangaSlug(href: String): String? =
         Regex("^/manga/([^/?#]+)/?$").find(runCatching { java.net.URI(href).path.orEmpty() }.getOrDefault(""))?.groupValues?.get(1)
 
-    private class Card(val manga: Manga, val epLabel: String)
+    private class Card(val manga: Manga, val epLabel: String, val chHref: String = "")
 
     private fun cardsIn(root: Element): List<Card> {
         val out = ArrayList<Card>()
@@ -102,6 +105,15 @@ object Dojing {
             bs.selectFirst(".numscore")?.text()?.trim()?.replace(',', '.')?.toDoubleOrNull()?.let { Doujin.ratings[Doujin.PREFIX + TAG_ID + slug] = it }
             out.add(Card(Manga(id = Doujin.PREFIX + TAG_ID + slug, title = title, cover = imgOf(bs.selectFirst("img")), origLang = "ja", sourceId = Doujin.SRC), bs.selectFirst(".epxs")?.text()?.trim().orEmpty()))
         }
+        for (u in root.select(".utao .uta")) { // gaya "Latest Update": sampul + daftar bab
+            val a = u.selectFirst("a.series[href], .imgu a[href]") ?: continue
+            val slug = mangaSlug(a.absUrl("href")) ?: continue
+            val title = (u.selectFirst(".luf h4")?.text() ?: a.attr("title")).trim()
+            if (title.isBlank()) continue
+            val ch = u.selectFirst(".luf ul li a")
+            out.add(Card(Manga(id = Doujin.PREFIX + TAG_ID + slug, title = title, cover = imgOf(u.selectFirst(".imgu img")), origLang = "ja", sourceId = Doujin.SRC),
+                ch?.selectFirst(".eggchap")?.text()?.trim().orEmpty(), ch?.absUrl("href").orEmpty()))
+        }
         return out.distinctBy { it.manga.id }
     }
 
@@ -109,15 +121,13 @@ object Dojing {
 
     private fun chapter(slugOrUrl: String, num: String?, mangaId: String, date: String = ""): MChapter {
         val path = runCatching { java.net.URI(slugOrUrl).path.orEmpty() }.getOrDefault(slugOrUrl).trim('/')
-        return MChapter(id = Doujin.PREFIX + TAG_ID + path, num = num, vol = null, title = "", lang = "id", group = "Dojing", pages = 0, publishAt = date, mangaId = mangaId)
+        return MChapter(id = Doujin.PREFIX + TAG_ID + path, num = num, vol = null, title = "", lang = "id", group = label, pages = 0, publishAt = date, mangaId = mangaId)
     }
 
     // ---------------------------------------------------------------- publik
 
-    class Listing(val items: List<Manga>, val hasNext: Boolean)
-
     /** term kosong = semua judul urut update. page mulai dari 1. */
-    suspend fun list(term: String?, page: Int): Listing {
+    suspend fun list(term: String?, page: Int): MsListing {
         val path = when {
             !term.isNullOrBlank() -> if (page > 1) "/page/$page/?s=${enc(term)}" else "/?s=${enc(term)}"
             else -> "/manga/?page=$page&order=update"
@@ -127,21 +137,22 @@ object Dojing {
         }
         val doc = Jsoup.parse(body, u)
         val cards = cardsIn(doc)
-        if (cards.isEmpty() && page == 1 && term.isNullOrBlank()) throw IOException("Dojing: daftar judul nggak terbaca")
+        if (cards.isEmpty() && page == 1 && term.isNullOrBlank()) throw IOException("$label: daftar judul nggak terbaca")
         if (page == 1 && cards.size > 5) pageSize = cards.size
         val next = doc.selectFirst("a.next, a[rel=next], .next.page-numbers, .hpage a.r") != null
-        return Listing(cards.map { it.manga }, next)
+        return MsListing(cards.map { it.manga }, next)
     }
 
     suspend fun latest(): List<LatestItem> {
         val (u, body) = fetch("/", H1)
         val doc = Jsoup.parse(body, u)
-        val sec = doc.select(".bixbox").firstOrNull { it.selectFirst(".releases h2")?.text()?.contains("Terbaru", true) == true } ?: doc
+        val sec = doc.select(".bixbox").firstOrNull { val h = it.selectFirst(".releases h2")?.text().orEmpty(); h.contains("Terbaru", true) || h.contains("Latest", true) } ?: doc
         return cardsIn(sec).mapNotNull { c ->
             val n = numOf(c.epLabel) ?: return@mapNotNull null
+            if (c.chHref.isNotBlank()) return@mapNotNull LatestItem(c.manga, chapter(c.chHref, n, c.manga.id))
             val slug = c.manga.id.removePrefix(Doujin.PREFIX + TAG_ID)
             // pola URL bab di situs ini: bab 1 = <slug>, bab N = <slug>-N (kalau meleset, pages() mencari lewat daftar bab)
-            val chSlug = if (n == "1") slug else "$slug-${n.replace('.', '-')}"
+            val chSlug = if (chapterInfix.isEmpty() && n == "1") slug else "$slug-$chapterInfix${n.replace('.', '-')}"
             LatestItem(c.manga, chapter(chSlug, n, c.manga.id))
         }
     }
@@ -152,11 +163,12 @@ object Dojing {
         val d = Jsoup.parse(body, u)
         d.selectFirst(".num[itemprop=ratingValue], .rating .num")?.text()?.trim()?.replace(',', '.')?.toDoubleOrNull()?.let { Doujin.ratings[m.id] = it }
         val status = d.select(".imptdt").firstOrNull { it.text().startsWith("Status", true) }?.selectFirst("i")?.text().orEmpty()
+            .ifBlank { Regex("(Ongoing|Completed|Hiatus|Dropped|Tamat)", RegexOption.IGNORE_CASE).find(d.selectFirst(".seriestucontent, .infox, .main-info")?.text().orEmpty())?.value.orEmpty() }
         return m.copy(
             title = d.selectFirst("h1.entry-title")?.text()?.trim().orEmpty().ifBlank { m.title },
             cover = imgOf(d.selectFirst(".thumb img")) ?: m.cover,
             desc = d.selectFirst(".entry-content[itemprop=description], .entry-content")?.text()?.trim().orEmpty().ifBlank { m.desc },
-            tags = d.select(".mgen a").map { it.text().trim() }.filter { it.isNotBlank() }.distinct().take(12).ifEmpty { m.tags },
+            tags = d.select(".mgen a, .seriestugenre a").map { it.text().trim() }.filter { it.isNotBlank() }.distinct().take(12).ifEmpty { m.tags },
             status = status.ifBlank { m.status }
         )
     }
@@ -201,10 +213,13 @@ object Dojing {
         } catch (e: IOException) { Log.w(TAG, "bab $slug: ${e.message}"); emptyList() }
         if (first.isNotEmpty()) return first
         // pola URL meleset: cari lewat daftar bab judulnya
-        val series = slug.replace(Regex("-\\d+(?:-\\d+)?$"), "")
+        val series = slug.replace(Regex("-(?:chapter-)?\\d+(?:-\\d+)?$"), "")
         val m = Manga(id = Doujin.PREFIX + TAG_ID + series, title = "", cover = null, origLang = "ja", sourceId = Doujin.SRC)
-        val real = chapters(m).firstOrNull { it.num == c.num && it.id != c.id } ?: throw IOException("Dojing: bab nggak ketemu")
+        val real = chapters(m).firstOrNull { it.num == c.num && it.id != c.id } ?: throw IOException("$label: bab nggak ketemu")
         val (u, body) = fetch("/" + slugOfId(real.id) + "/", H6)
-        return imagesOf(body, u).ifEmpty { throw IOException("Dojing: gambar bab nggak ketemu") }
+        return imagesOf(body, u).ifEmpty { throw IOException("$label: gambar bab nggak ketemu") }
     }
 }
+
+val Dojing = MsSite("dg~", "dojing.net", "Dojing", "")
+val Komiktap = MsSite("tp~", "komiktap.info", "Komiktap", "chapter-")

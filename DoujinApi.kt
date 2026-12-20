@@ -90,7 +90,7 @@ object Doujin {
         }
 
         override fun lookup(hostname: String): List<java.net.InetAddress> {
-            if (!hostname.contains("desu") && !hostname.contains("dojing")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (!hostname.contains("desu") && !hostname.contains("dojing") && !hostname.contains("komiktap")) return okhttp3.Dns.SYSTEM.lookup(hostname)
             val now = System.currentTimeMillis()
             memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
             val l = doh(hostname)
@@ -199,10 +199,14 @@ object Doujin {
         if (url.contains("X-Amz-Signature")) return true
         val h = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").lowercase()
         if (h.isBlank()) return false
-        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net")
+        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net") || h.endsWith("komiktap.info") || h.endsWith("uqni.net")
     }
     /** CDN gambar cuma melayani yang datang dari situs aslinya (host yang lagi aktif) */
-    fun referer(url: String): String = if (url.contains("dojing.net")) "https://dojing.net/" else "https://$host/"
+    fun referer(url: String): String = when {
+        url.contains("dojing.net") -> "https://dojing.net/"
+        url.contains("komiktap.info") || url.contains("uqni.net") -> "https://komiktap.info/"
+        else -> "https://$host/"
+    }
     internal val ratings = ConcurrentHashMap<String, Double>()
 
     /** Domain situs yang dicoba berurutan. Kalau situsnya pindah domain, tinggal tambah/ganti di sini (redirect juga diikuti otomatis). */
@@ -706,55 +710,61 @@ object Doujin {
 
     // ---------------------------------------------------------------- fasad: doujindesu + Dojing (saklar useDojing)
 
-    /** Saklar sumber kedua (Dojing). Diatur dari Pengaturan Manga. Default NYALA. */
+    /** Saklar sumber tambahan. Diatur dari Pengaturan Manga. Default NYALA. */
     @Volatile var useDojing: Boolean = true
+    @Volatile var useKomiktap: Boolean = true
 
-    private fun isDg(id: String) = Dojing.isId(id.removePrefix(PREFIX))
+    private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap })
+    private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
 
-    private fun <T> interleave(a: List<T>, b: List<T>): List<T> {
-        val out = ArrayList<T>(a.size + b.size)
+    private fun <T> interleave(lists: List<List<T>>): List<T> {
+        val out = ArrayList<T>(lists.sumOf { it.size })
         var i = 0
-        while (i < a.size || i < b.size) { if (i < a.size) out.add(a[i]); if (i < b.size) out.add(b[i]); i++ }
+        while (lists.any { i < it.size }) { lists.forEach { if (i < it.size) out.add(it[i]) }; i++ }
         return out
     }
 
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+        try { Result.success(block()) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "sumber gagal: ${e.message}"); Result.failure(e) }
+
+    private fun <T> allFailed(rs: List<Result<T>>): Boolean = rs.all { it.isFailure }
+
     suspend fun home(): List<Manga> {
-        if (!useDojing) return homeDesu()
-        val a: Result<List<Manga>> = try { Result.success(homeDesu()) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-        val b: Result<List<Manga>> = try { Result.success(Dojing.list(null, 1).items) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Dojing: ${e.message}"); Result.failure(e) }
-        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
-        if (a.isSuccess) lastError = ""
-        return interleave(a.getOrNull().orEmpty(), b.getOrNull().orEmpty()).distinctBy { it.id }
+        val ss = sites()
+        if (ss.isEmpty()) return homeDesu()
+        val rs = listOf(attempt { homeDesu() }) + ss.map { s -> attempt { s.list(null, 1).items } }
+        if (allFailed(rs)) throw (rs.first().exceptionOrNull() ?: IOException("Doujin gagal"))
+        if (rs.first().isSuccess) lastError = ""
+        return interleave(rs.map { it.getOrNull().orEmpty() }).distinctBy { it.id }
     }
 
     suspend fun latest(want: Int): List<LatestItem> {
-        if (!useDojing) return latestDesu(want)
-        val a: Result<List<LatestItem>> = try { Result.success(latestDesu(want)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-        val b: Result<List<LatestItem>> = try { Result.success(Dojing.latest()) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Dojing latest: ${e.message}"); Result.failure(e) }
-        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
-        return interleave(a.getOrNull().orEmpty(), b.getOrNull().orEmpty()).distinctBy { it.manga.id }.take(want)
+        val ss = sites()
+        if (ss.isEmpty()) return latestDesu(want)
+        val rs = listOf(attempt { latestDesu(want) }) + ss.map { s -> attempt { s.latest() } }
+        if (allFailed(rs)) throw (rs.first().exceptionOrNull() ?: IOException("Doujin gagal"))
+        return interleave(rs.map { it.getOrNull().orEmpty() }).distinctBy { it.manga.id }.take(want)
     }
 
     suspend fun list(q: MQuery, offset: Int): MPage {
-        if (!useDojing) return listDesu(q, offset)
+        val ss = sites()
+        if (ss.isEmpty()) return listDesu(q, offset)
         val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
         val per = siteSize.coerceAtLeast(1)
-        val page = offset / (per + Dojing.pageSize.coerceAtLeast(1)) + 1
-        val a: Result<MPage> = try { Result.success(listDesu(q, (page - 1) * per)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-        val b: Result<Dojing.Listing> = try { Result.success(Dojing.list(term, page)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
-        val ai = a.getOrNull()?.items.orEmpty()
-        val bi = b.getOrNull()?.items.orEmpty()
+        val page = offset / (per + ss.sumOf { it.pageSize.coerceAtLeast(1) }) + 1
+        val a = attempt { listDesu(q, (page - 1) * per) }
+        val bs = ss.map { s -> attempt { s.list(term, page) } }
+        if (a.isFailure && allFailed(bs)) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
         val aNext = a.getOrNull()?.let { it.total > (page - 1) * per + it.items.size } == true
-        val bNext = b.getOrNull()?.hasNext == true
-        val items = interleave(ai, bi).distinctBy { it.id }
+        val bNext = bs.any { it.getOrNull()?.hasNext == true }
+        val items = interleave(listOf(a.getOrNull()?.items.orEmpty()) + bs.map { it.getOrNull()?.items.orEmpty() }).distinctBy { it.id }
         return MPage(items, offset + items.size + if (aNext || bNext) 1 else 0)
     }
 
-    suspend fun detail(m: Manga): Manga = if (isDg(m.id)) Dojing.detail(m) else detailDesu(m)
+    suspend fun detail(m: Manga): Manga = siteOf(m.id)?.detail(m) ?: detailDesu(m)
 
     suspend fun chapters(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> =
-        if (isDg(m.id)) Dojing.chapters(m).also { onPartial(it) } else chaptersDesu(m, onPartial)
+        siteOf(m.id)?.let { s -> s.chapters(m).also { onPartial(it) } } ?: chaptersDesu(m, onPartial)
 
-    suspend fun pages(c: MChapter): List<String> = if (isDg(c.id)) Dojing.pages(c) else pagesDesu(c)
+    suspend fun pages(c: MChapter): List<String> = siteOf(c.id)?.pages(c) ?: pagesDesu(c)
 }

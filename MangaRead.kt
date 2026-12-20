@@ -75,11 +75,12 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
         try { m = MangaHub.detail(m0) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         try { rating = MangaHub.rating(m0) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
+    var chMsg by remember { mutableStateOf("") }
     LaunchedEffect(m0.id, ms.lang, retry) {
         loadingCh = true; chErr = false; chapters = emptyList()
         try {
             chapters = MangaHub.chapters(m0, ms.lang) { part -> chapters = part; if (part.isNotEmpty()) loadingCh = false }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { chErr = true }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { chErr = true; chMsg = if (m0.sourceId == Doujin.SRC) (e.message ?: "").take(160) else "" }
         loadingCh = false
     }
 
@@ -204,6 +205,7 @@ fun MangaDetail(m0: Manga, ms: MangaStore, nav: MNav) {
                         tx(if (chErr) "Gagal memuat daftar bab." else "Belum ada bab di bahasa ini."),
                         color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center
                     )
+                    if (chErr && chMsg.isNotBlank()) Text(chMsg, color = Color(0xFF8A93A8), fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                     Text(
                         tx(if (chErr) "Coba lagi" else "Ganti bahasa bab"), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp).pressable(0.95f) { if (chErr) retry++ else settings = true }

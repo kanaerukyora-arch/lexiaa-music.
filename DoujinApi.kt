@@ -46,7 +46,53 @@ object Doujin {
 
     fun isKind(langs: List<String>) = langs.size == 1 && langs[0] == MARK
 
+    /**
+     * DNS-over-HTTPS khusus domain *.desu.* : provider internet di Indonesia sering memblokir domain ini di level DNS
+     * (jawabannya IP "Internet Positif" -> HTTP 404 / gambar gagal). DoH lewat IP Cloudflare/Google nggak kena blokir DNS.
+     * Kalau DoH gagal, jatuh ke DNS sistem.
+     */
+    private object DohDns : okhttp3.Dns {
+        private val boot = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+        private val memo = ConcurrentHashMap<String, Pair<Long, List<java.net.InetAddress>>>()
+        private val servers = listOf("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://1.0.0.1/dns-query")
+
+        private fun doh(host: String): List<java.net.InetAddress> {
+            for (srv in servers) {
+                try {
+                    val u = srv.toHttpUrl().newBuilder().addQueryParameter("name", host).addQueryParameter("type", "A").build()
+                    val body = boot.newCall(Request.Builder().url(u).header("Accept", "application/dns-json").build()).execute().use { r ->
+                        if (!r.isSuccessful) null else r.body?.string()
+                    } ?: continue
+                    val ans = JSONObject(body).optJSONArray("Answer") ?: continue
+                    val out = ArrayList<java.net.InetAddress>()
+                    for (i in 0 until ans.length()) {
+                        val a = ans.optJSONObject(i) ?: continue
+                        if (a.optInt("type") == 1) { // A record
+                            val ip = a.optString("data")
+                            if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(ip)) out.add(java.net.InetAddress.getByName(ip))
+                        }
+                    }
+                    if (out.isNotEmpty()) return out
+                } catch (e: Exception) { /* coba server berikutnya */ }
+            }
+            return emptyList()
+        }
+
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            if (!hostname.contains("desu")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+            val now = System.currentTimeMillis()
+            memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
+            val l = doh(hostname)
+            if (l.isNotEmpty()) { memo[hostname] = now to l; return l }
+            return okhttp3.Dns.SYSTEM.lookup(hostname)
+        }
+    }
+
+    /** Client untuk gambar Coil: sama dengan client Doujin (DoH). */
+    val imageClient: OkHttpClient get() = client
+
     private val client = OkHttpClient.Builder()
+        .dns(DohDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -56,7 +102,15 @@ object Doujin {
     private val cache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
     private var dir: File? = null
     /** dipanggil dari UI: cache disk supaya kuota API (±60 request) nggak habis; bertahan setelah aplikasi ditutup */
-    fun init(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.cacheDir, "doujin").apply { mkdirs() } }
+    @Volatile private var coilSet = false
+    fun init(ctx: Context) {
+        if (dir == null) dir = File(ctx.applicationContext.cacheDir, "doujin").apply { mkdirs() }
+        if (!coilSet) {
+            coilSet = true
+            // loader gambar global: hanya domain *.desu.* yang lewat DoH, sisanya DNS biasa (tetap sama seperti sebelumnya)
+            runCatching { coil.Coil.setImageLoader(coil.ImageLoader.Builder(ctx.applicationContext).okHttpClient(client).build()) }
+        }
+    }
     private fun diskFile(ck: String): File? = dir?.let { File(it, ck.hashCode().toUInt().toString(16) + ck.length) }
     private val H6 = 6 * 3_600_000L
     private val H12 = 12 * 3_600_000L
@@ -85,7 +139,7 @@ object Doujin {
 
     private suspend fun get(path: String, ttl: Long, vararg q: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val key = BuildConfig.SYLVATICA_API_KEY.trim()
-        val ck = path + "|" + q.joinToString("&") { it.first + "=" + it.second }
+        val ck = "v2|" + path + "|" + q.joinToString("&") { it.first + "=" + it.second }
         val now = System.currentTimeMillis()
         if (ttl > 0) cache[ck]?.let { (t, b) -> if (now - t < ttl) return@withContext b }
         val df = diskFile(ck)
@@ -157,13 +211,27 @@ object Doujin {
             }
         }.trim().removePrefix("\uFEFF")
         if (!body.startsWith("[") && !body.startsWith("{")) throw IOException("Situs Doujin balas bukan JSON")
-        val out = JSONObject()
-        if (body.startsWith("[")) out.put("data", JSONArray(body))
-        else {
-            val o = JSONObject(body)
-            if (o.has("error") && !o.has("id") && !o.has("slug")) throw IOException(o.optString("error"))
-            out.put("data", o)
+        // bentuk respons dibaca longgar: array langsung, atau dibungkus {data|manga|results|items: [...]}
+        val root: Any = if (body.startsWith("[")) JSONArray(body) else JSONObject(body)
+        var data: Any = root
+        if (root is JSONObject) {
+            for (k in listOf("data", "manga", "results", "items")) {
+                val v = root.opt(k)
+                if ((v is JSONArray || v is JSONObject) && (path == "doujin-search" || root.optString("slug").isBlank())) { data = v; break }
+            }
         }
+        // validasi: respons "sukses" tapi kosong / salah bentuk = anggap gagal supaya jatuh ke cadangan (dan nggak ke-cache)
+        when (path) {
+            "doujin-search" -> {
+                val arr = data as? JSONArray ?: throw IOException("Situs Doujin: bentuk daftar tak dikenal")
+                var ok = false
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { if (s(it, "slug").isNotBlank() && s(it, "title").isNotBlank()) ok = true }
+                if (!ok) throw IOException("Situs Doujin: daftar kosong")
+            }
+            "doujin-detail" -> if ((data as? JSONObject)?.let { s(it, "title").isNotBlank() } != true) throw IOException("Situs Doujin: detail kosong")
+            "doujin-chapter" -> if (((data as? JSONObject)?.optJSONArray("content_urls")?.length() ?: 0) == 0) throw IOException("Situs Doujin: bab tanpa gambar")
+        }
+        val out = JSONObject().put("data", data)
         Log.d(TAG, "native $path -> ${body.take(120)}")
         return out
     }
@@ -434,7 +502,10 @@ object Doujin {
             lastError = (e.message ?: e.javaClass.simpleName).take(220)
             Log.w(TAG, "HTML gagal: $lastError")
             try { return legacy() } catch (e2: java.util.concurrent.CancellationException) { throw e2 }
-            catch (e2: Exception) { throw IOException(lastError) }
+            catch (e2: Exception) {
+                lastError = (lastError + " || cadangan: " + (e2.message ?: e2.javaClass.simpleName)).take(400)
+                throw IOException(lastError)
+            }
         }
     }
 

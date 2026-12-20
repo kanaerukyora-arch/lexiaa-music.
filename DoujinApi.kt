@@ -79,7 +79,7 @@ object Doujin {
         }
 
         override fun lookup(hostname: String): List<java.net.InetAddress> {
-            if (!hostname.contains("desu")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (!hostname.contains("desu") && !hostname.contains("dojing")) return okhttp3.Dns.SYSTEM.lookup(hostname)
             val now = System.currentTimeMillis()
             memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
             val l = doh(hostname)
@@ -100,8 +100,12 @@ object Doujin {
 
     private val gate = Semaphore(3)
     private val cache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
-    private var dir: File? = null
+    internal var dir: File? = null
     /** dipanggil dari UI: cache disk supaya kuota API (±60 request) nggak habis; bertahan setelah aplikasi ditutup */
+    /** Saklar: Sylvatica (API berkuota) cuma dipakai kalau true. Diatur dari Pengaturan Manga. Default MATI. */
+    @Volatile var allowApi: Boolean = false
+    /** jumlah request Sylvatica sejak aplikasi dibuka (buat dipantau di Logcat, tag Doujin) */
+    @Volatile var apiCalls: Int = 0
     @Volatile private var coilSet = false
     fun init(ctx: Context) {
         if (dir == null) dir = File(ctx.applicationContext.cacheDir, "doujin").apply { mkdirs() }
@@ -122,11 +126,11 @@ object Doujin {
         if (url.contains("X-Amz-Signature")) return true
         val h = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").lowercase()
         if (h.isBlank()) return false
-        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv")
+        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net")
     }
     /** CDN gambar cuma melayani yang datang dari situs aslinya (host yang lagi aktif) */
-    fun referer(url: String): String = "https://$host/"
-    private val ratings = ConcurrentHashMap<String, Double>()
+    fun referer(url: String): String = if (url.contains("dojing.net")) "https://dojing.net/" else "https://$host/"
+    internal val ratings = ConcurrentHashMap<String, Double>()
 
     /** Domain situs yang dicoba berurutan. Kalau situsnya pindah domain, tinggal tambah/ganti di sini (redirect juga diikuti otomatis). */
     private val HOSTS = listOf("doujindesu.tv", "doujindesu.xxx", "doujin.desu.xxx")
@@ -154,7 +158,10 @@ object Doujin {
             return@withContext nat
         }
         val body = try {
+            if (!allowApi) throw IOException("Situs Doujin gagal (${nativeErr?.message}); cadangan Sylvatica MATI (saklar di Pengaturan Manga)")
             if (key.isBlank()) throw IOException("Situs Doujin nggak bisa dibuka (${nativeErr?.message}) dan SYLVATICA_API_KEY kosong")
+            apiCalls++
+            Log.w(TAG, "SYLVATICA (kuota) #$apiCalls: $path")
             val url = "$BASE/$path".toHttpUrl().newBuilder().apply {
                 q.forEach { addQueryParameter(it.first, it.second) }
                 addQueryParameter("apikey", key)
@@ -511,13 +518,13 @@ object Doujin {
 
     // ---------------------------------------------------------------- yang dipakai MangaHub
 
-    suspend fun home(): List<Manga> = withFallback({
+    private suspend fun homeDesu(): List<Manga> = withFallback({
         val a = htmlList(null, 1)
         val b = if (a.hasNext || a.cards.size >= 10) runCatching { htmlList(null, 2).cards }.getOrDefault(emptyList()) else emptyList()
         (a.cards + b).map { it.manga }.distinctBy { it.id }
     }, { legacyHome() })
 
-    suspend fun latest(want: Int): List<LatestItem> = withFallback({
+    private suspend fun latestDesu(want: Int): List<LatestItem> = withFallback({
         htmlList(null, 1).cards.mapNotNull { c ->
             val href = c.chHref ?: return@mapNotNull null
             LatestItem(c.manga, chapterOf(pathOf(href), mangaId = c.manga.id))
@@ -525,7 +532,7 @@ object Doujin {
     }, { legacyLatest(want) })
 
     /** Beranda/jelajah = semua judul; cari/genre = kata kunci. Halaman situs dihitung dari offset. */
-    suspend fun list(q: MQuery, offset: Int): MPage {
+    private suspend fun listDesu(q: MQuery, offset: Int): MPage {
         val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
         return withFallback({
             val page = offset / siteSize.coerceAtLeast(1) + 1
@@ -537,7 +544,7 @@ object Doujin {
 
     private fun isHtmlId(id: String) = chapterRe.containsMatchIn(id)
 
-    suspend fun detail(m: Manga): Manga = withFallback({
+    private suspend fun detailDesu(m: Manga): Manga = withFallback({
         val slug = m.id.removePrefix(PREFIX)
         val p = fetch("/manga/$slug/", H6)
         val d = Jsoup.parse(p.body, p.url)
@@ -557,7 +564,7 @@ object Doujin {
     fun rating(m: Manga): Double? = ratings[m.id]?.takeIf { it > 0 }
 
     /** Urut dari bab paling lama (UI yang membaliknya) */
-    suspend fun chapters(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> = withFallback({
+    private suspend fun chaptersDesu(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> = withFallback({
         val slug = m.id.removePrefix(PREFIX)
         val p = fetch("/manga/$slug/", H6)
         val d = Jsoup.parse(p.body, p.url)
@@ -590,7 +597,7 @@ object Doujin {
         return urls
     }
 
-    suspend fun pages(c: MChapter): List<String> {
+    private suspend fun pagesDesu(c: MChapter): List<String> {
         val id = c.id.removePrefix(PREFIX)
         if (!isHtmlId(id)) return legacyPages(c)
         return withFallback({
@@ -608,4 +615,58 @@ object Doujin {
             imgs
         }, { legacyPages(c) })
     }
+
+    // ---------------------------------------------------------------- fasad: doujindesu + Dojing (saklar useDojing)
+
+    /** Saklar sumber kedua (Dojing). Diatur dari Pengaturan Manga. Default NYALA. */
+    @Volatile var useDojing: Boolean = true
+
+    private fun isDg(id: String) = Dojing.isId(id.removePrefix(PREFIX))
+
+    private fun <T> interleave(a: List<T>, b: List<T>): List<T> {
+        val out = ArrayList<T>(a.size + b.size)
+        var i = 0
+        while (i < a.size || i < b.size) { if (i < a.size) out.add(a[i]); if (i < b.size) out.add(b[i]); i++ }
+        return out
+    }
+
+    suspend fun home(): List<Manga> {
+        if (!useDojing) return homeDesu()
+        val a: Result<List<Manga>> = try { Result.success(homeDesu()) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        val b: Result<List<Manga>> = try { Result.success(Dojing.list(null, 1).items) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Dojing: ${e.message}"); Result.failure(e) }
+        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
+        if (a.isSuccess) lastError = ""
+        return interleave(a.getOrNull().orEmpty(), b.getOrNull().orEmpty()).distinctBy { it.id }
+    }
+
+    suspend fun latest(want: Int): List<LatestItem> {
+        if (!useDojing) return latestDesu(want)
+        val a: Result<List<LatestItem>> = try { Result.success(latestDesu(want)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        val b: Result<List<LatestItem>> = try { Result.success(Dojing.latest()) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Dojing latest: ${e.message}"); Result.failure(e) }
+        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
+        return interleave(a.getOrNull().orEmpty(), b.getOrNull().orEmpty()).distinctBy { it.manga.id }.take(want)
+    }
+
+    suspend fun list(q: MQuery, offset: Int): MPage {
+        if (!useDojing) return listDesu(q, offset)
+        val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
+        val per = siteSize.coerceAtLeast(1)
+        val page = offset / (per + Dojing.pageSize.coerceAtLeast(1)) + 1
+        val a: Result<MPage> = try { Result.success(listDesu(q, (page - 1) * per)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        val b: Result<Dojing.Listing> = try { Result.success(Dojing.list(term, page)) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        if (a.isFailure && b.isFailure) throw (a.exceptionOrNull() ?: IOException("Doujin gagal"))
+        val ai = a.getOrNull()?.items.orEmpty()
+        val bi = b.getOrNull()?.items.orEmpty()
+        val aNext = a.getOrNull()?.let { it.total > (page - 1) * per + it.items.size } == true
+        val bNext = b.getOrNull()?.hasNext == true
+        val items = interleave(ai, bi).distinctBy { it.id }
+        return MPage(items, offset + items.size + if (aNext || bNext) 1 else 0)
+    }
+
+    suspend fun detail(m: Manga): Manga = if (isDg(m.id)) Dojing.detail(m) else detailDesu(m)
+
+    suspend fun chapters(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> =
+        if (isDg(m.id)) Dojing.chapters(m).also { onPartial(it) } else chaptersDesu(m, onPartial)
+
+    suspend fun pages(c: MChapter): List<String> = if (isDg(c.id)) Dojing.pages(c) else pagesDesu(c)
 }

@@ -788,6 +788,20 @@ fun MangaSettingsDialog(ms: MangaStore, showLang: Boolean, onDismiss: () -> Unit
                     }
                     LexSwitch(ms.saver) { ms.chooseSaver(it) }
                 }
+                if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tx("Doujin: sumber Dojing"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tx("Tambah judul dari dojing.net (tanpa key, tanpa kuota)"), color = MgMuted, fontSize = 12.sp)
+                    }
+                    LexSwitch(ms.djSite) { ms.chooseDjSite(it) }
+                }
+                if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tx("Doujin: cadangan API berkuota"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tx("Sylvatica dipakai HANYA kalau situs gagal. Mati = hemat kuota"), color = MgMuted, fontSize = 12.sp)
+                    }
+                    LexSwitch(ms.djApi) { ms.chooseDjApi(it) }
+                }
                 if (showLang) {
                     Text(tx("Bahasa bab"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
                     Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(16.dp), 0.05f)) {

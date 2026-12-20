@@ -469,6 +469,12 @@ class MangaStore private constructor(ctx: Context) {
 
     /** Gerbang umur buat jenis Doujin (18+) */
     var adultOk by mutableStateOf(sp.getBoolean("mg_adult_ok", false)); private set
+    var djApi by mutableStateOf(sp.getBoolean("mg_dj_api", false)); private set
+    init { Doujin.allowApi = djApi }
+    var djSite by mutableStateOf(sp.getBoolean("mg_dj_site", true)); private set
+    init { Doujin.useDojing = djSite }
+    fun chooseDjSite(v: Boolean) { djSite = v; Doujin.useDojing = v; sp.edit().putBoolean("mg_dj_site", v).apply() }
+    fun chooseDjApi(v: Boolean) { djApi = v; Doujin.allowApi = v; sp.edit().putBoolean("mg_dj_api", v).apply() }
     fun confirmAdult() { adultOk = true; sp.edit().putBoolean("mg_adult_ok", true).apply() }
 
     var kind by mutableIntStateOf(sp.getInt("mg_kind", 0).coerceIn(0, MKinds.lastIndex).let { if (MKinds[it].langs == Doujin.LANGS && !adultOk) 0 else it }); private set

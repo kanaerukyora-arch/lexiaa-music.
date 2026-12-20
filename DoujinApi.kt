@@ -156,7 +156,7 @@ object Doujin {
             withContext(Dispatchers.Main) { views[origin]?.evaluateJavascript(code, null) }
             val res = withTimeoutOrNull(25_000L) { d.await() }
             if (res == null) { pending.remove(id); readyAt.remove(origin); throw IOException("WebView: timeout") }
-            if (!res.startsWith("OK:")) { readyAt.remove(origin); throw IOException("WebView ${res.take(60)}") }
+            if (!res.startsWith("OK:")) { if (!res.startsWith("HTTP4")) readyAt.remove(origin); throw IOException("WebView ${res.take(60)}") }
             res.substring(3)
         }
     }

@@ -20,7 +20,10 @@ import org.jsoup.nodes.Element
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import android.util.LruCache
+import java.io.File
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -58,8 +61,30 @@ val NOVEL_GENRES = listOf("action", "adventure", "comedy", "drama", "ecchi", "fa
 private const val NOVEL_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
 private val novelHttp = OkHttpClient.Builder()
-    .connectTimeout(18, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
     .followRedirects(true).build()
+
+/** Cache halaman (memori + disk): buka ulang katalog/detail/chapter tidak perlu lewat Cloudflare lagi. */
+private object NovelCache {
+    private val mem = LruCache<String, Pair<Long, String>>(24)
+    @Volatile var dir: File? = null
+    private fun file(url: String) = dir?.let { File(it, "nv_" + url.hashCode().toUInt().toString(16) + url.length) }
+    fun fresh(url: String, ttl: Long): String? {
+        if (ttl <= 0) return null
+        val now = System.currentTimeMillis()
+        mem.get(url)?.let { (t, b) -> if (now - t < ttl) return b }
+        val f = file(url) ?: return null
+        if (f.exists() && now - f.lastModified() < ttl) {
+            runCatching { f.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { mem.put(url, f.lastModified() to it); return it }
+        }
+        return null
+    }
+    /** Cache basi: lebih baik daripada layar error kalau situs lagi memblokir. */
+    fun stale(url: String): String? = mem.get(url)?.second
+        ?: file(url)?.takeIf { it.exists() }?.let { runCatching { it.readText() }.getOrNull() }?.takeIf { it.isNotBlank() }
+    fun put(url: String, body: String) { mem.put(url, System.currentTimeMillis() to body); runCatching { file(url)?.writeText(body) } }
+    fun remove(url: String) { mem.remove(url); runCatching { file(url)?.delete() } }
+}
 
 private fun absUrl(base: String, raw: String?): String? = raw?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("data:") && !it.startsWith("javascript:") && it != "#" }?.let {
     runCatching { URL(URL(base), it).toString() }.getOrNull()
@@ -117,7 +142,19 @@ private object WebFetcher {
 
 object NovelScraper {
     private var appCtx: Context? = null
-    fun init(ctx: Context) { appCtx = ctx.applicationContext }
+    private val okSkipUntil = ConcurrentHashMap<String, Long>()
+    private const val TTL_CATALOG = 10 * 60_000L
+    private const val TTL_SEARCH = 5 * 60_000L
+    private const val TTL_DETAIL = 30 * 60_000L
+    private const val TTL_CHAPTER = 7 * 24 * 3_600_000L
+
+    fun init(ctx: Context) {
+        val app = ctx.applicationContext
+        appCtx = app
+        // WebView tersembunyi milik Doujin dipakai bersama (satu WebView per situs, tetap hangat 20 menit)
+        Doujin.WebApi.ctx = app
+        if (NovelCache.dir == null) NovelCache.dir = File(app.cacheDir, "novel").apply { mkdirs() }
+    }
 
     private fun looksBlocked(body: String) =
         body.contains("<title>Just a moment", true) || (body.contains("cf-chl", true) && body.length < 40_000) || body.contains("Attention Required! | Cloudflare", true)
@@ -131,19 +168,54 @@ object NovelScraper {
         novelHttp.newCall(b.build()).execute().use { r -> return r.code to r.body?.string().orEmpty() }
     }
 
-    /** OkHttp dulu (cepat); kalau diblokir Cloudflare / butuh JS, jatuh ke WebView. */
-    private suspend fun document(url: String, forceWeb: Boolean = false, readyJs: String? = null): Document = withContext(Dispatchers.IO) {
+    /**
+     * Urutan: cache -> OkHttp (cepat; dilewati 10 menit setelah ditolak Cloudflare) -> fetch() dari dalam WebView persisten
+     * (sama seperti menu Doujin) -> [forceWeb] muat halaman penuh lewat WebView untuk konten yang dirender JS.
+     */
+    private suspend fun document(url: String, forceWeb: Boolean = false, readyJs: String? = null, ttl: Long = 0L): Document = withContext(Dispatchers.IO) {
+        if (!forceWeb) NovelCache.fresh(url, ttl)?.let { return@withContext Jsoup.parse(it, url) }
+        val u = URL(url)
+        val origin = "${u.protocol}://${u.host}"
+        val pathQuery = u.file.ifBlank { "/" }
+        val errs = mutableListOf<String>()
+        fun usable(html: String) = html.length > 400 && !looksBlocked(html)
+        fun accept(html: String): Document { if (ttl > 0) NovelCache.put(url, html); return Jsoup.parse(html, url) }
+
         if (!forceWeb) {
-            val first = runCatching { httpGet(url) }.getOrNull()
-            if (first != null) {
-                if (first.first in 200..299 && !looksBlocked(first.second)) return@withContext Jsoup.parse(first.second, url)
-                if (first.first == 404) error("Halaman tidak ditemukan (404)")
+            // 1) OkHttp
+            if (System.currentTimeMillis() >= (okSkipUntil[u.host] ?: 0L)) {
+                try {
+                    val (code, body) = httpGet(url)
+                    if (code in 200..299 && usable(body)) return@withContext accept(body)
+                    if (code == 404) throw java.io.FileNotFoundException("Halaman tidak ditemukan (404)")
+                    okSkipUntil[u.host] = System.currentTimeMillis() + 10 * 60_000L // ditolak: 10 menit ke depan langsung WebView
+                    errs.add("OkHttp $code")
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: java.io.FileNotFoundException) { throw e }
+                catch (e: Exception) {
+                    okSkipUntil[u.host] = System.currentTimeMillis() + 2 * 60_000L
+                    errs.add("OkHttp ${e.message ?: e.javaClass.simpleName}")
+                }
             }
+            // 2) WebView persisten + fetch() same-origin
+            try {
+                val html = Doujin.WebApi.get(origin, pathQuery)
+                if (usable(html)) return@withContext accept(html)
+                errs.add("WebView: masih halaman tantangan")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e.message?.contains("HTTP404") == true) throw java.io.FileNotFoundException("Halaman tidak ditemukan (404)")
+                errs.add("WebView: ${e.message ?: e.javaClass.simpleName}")
+            }
+            NovelCache.stale(url)?.let { return@withContext Jsoup.parse(it, url) }
+        } else {
+            // 3) muat halaman penuh (konten dirender JS); cookie Cloudflare dari WebView di atas ikut terpakai
+            val ctx = appCtx ?: error("Scraper belum diinisialisasi")
+            val html = WebFetcher.html(ctx, url, readyJs)
+            if (usable(html)) return@withContext accept(html)
+            errs.add("WebView penuh: diblokir")
         }
-        val ctx = appCtx ?: error("Scraper belum diinisialisasi")
-        val html = WebFetcher.html(ctx, url, readyJs)
-        if (html.length < 400 || looksBlocked(html)) error("Situs memblokir akses (Cloudflare). Coba sumber lain atau ulangi sebentar lagi.")
-        Jsoup.parse(html, url)
+        error("Situs memblokir akses (Cloudflare). " + errs.joinToString(" | "))
     }
 
     // ---------- Katalog ----------
@@ -160,7 +232,7 @@ object NovelScraper {
         var lastError: Exception? = null
         for (path in catalogCandidates(source, page, genre)) {
             try {
-                val items = parseCatalog(source, document(source.base + path))
+                val items = parseCatalog(source, document(source.base + path, ttl = TTL_CATALOG))
                 if (items.isNotEmpty()) return items
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { lastError = e }
         }
@@ -175,7 +247,7 @@ object NovelScraper {
             NovelSource.SAKURA -> if (page <= 1) "${source.base}/?s=$q" else "${source.base}/page/$page/?s=$q"
             NovelSource.MEIO -> if (page <= 1) "${source.base}/?s=$q&post_type=wp-manga" else "${source.base}/page/$page/?s=$q&post_type=wp-manga"
         }
-        return parseCatalog(source, document(url))
+        return parseCatalog(source, document(url, ttl = TTL_SEARCH))
     }
 
     /** Parser berbasis pola URL (/series/slug/ atau /novel/slug/) — tidak tergantung nama class tema. */
@@ -312,7 +384,7 @@ object NovelScraper {
     }
 
     suspend fun detail(source: NovelSource, novel: NovelItem): Pair<NovelItem, List<NovelChapter>> {
-        var doc = document(novel.url)
+        var doc = document(novel.url, ttl = TTL_DETAIL)
         fun meta(p: String) = doc.selectFirst("meta[property=$p]")?.attr("content")?.trim().orEmpty()
         val title = doc.selectFirst(".series-titlex h2, h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
             ?: meta("og:title").substringBefore(" - ").replace(Regex("(?i)^baca novel\\s+"), "").ifBlank { novel.title }
@@ -332,7 +404,7 @@ object NovelScraper {
         if (chapters.isEmpty()) chapters = parseGenericChapters(doc, source)
         if (chapters.isEmpty()) {
             // Daftar chapter dimuat lewat JS -> render halaman dengan WebView lalu parse ulang
-            doc = document(novel.url, forceWeb = true, readyJs = "document.querySelectorAll('li.wp-manga-chapter, a[href*=chapter]').length > 3")
+            doc = document(novel.url, forceWeb = true, readyJs = "document.querySelectorAll('li.wp-manga-chapter, a[href*=chapter]').length > 3", ttl = TTL_DETAIL)
             chapters = parseMadaraChapters(doc, source.base).ifEmpty { parseGenericChapters(doc, source) }
         }
         return updated to ascending(chapters, source).take(4000)
@@ -354,13 +426,14 @@ object NovelScraper {
     }
 
     suspend fun read(source: NovelSource, chapter: NovelChapter): NovelText {
-        var doc = document(chapter.url)
+        var doc = document(chapter.url, ttl = TTL_CHAPTER)
         var paras = extractParagraphs(doc)
         if (paras.size < 2) {
-            doc = document(chapter.url, forceWeb = true, readyJs = "document.querySelectorAll('p').length > 3")
+            doc = document(chapter.url, forceWeb = true, readyJs = "document.querySelectorAll('p').length > 3", ttl = TTL_CHAPTER)
             paras = extractParagraphs(doc)
         }
         if (paras.isEmpty()) {
+            NovelCache.remove(chapter.url)
             val body = doc.text()
             if (chapter.locked || body.contains("koin", true) || body.contains("login", true)) error("Chapter ini terkunci (butuh koin/login di ${source.label}). Pilih chapter bertanda [Gratis] atau ganti sumber.")
             error("Isi chapter tidak terbaca dari halaman ini.")

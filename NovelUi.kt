@@ -75,7 +75,8 @@ fun NovelApp(onClose: () -> Unit) {
     fun loadCatalog(search: String = query) {
         scope.launch {
             loading = true; error = ""; catalogPage = 1; canMore = false; tab = 0
-            val order = listOf(source) + NovelSource.values().filter { it != source }
+            // Arch dibuka lewat WebView (lebih lambat): jangan jadi tujuan lompat otomatis, dan kalau Arch yang dipilih, tampilkan errornya apa adanya
+            val order = if (source == NovelSource.ARCH) listOf(source) else listOf(source) + NovelSource.values().filter { it != source && it != NovelSource.ARCH }
             var lastErr = ""
             var done = false
             for (s in order) {

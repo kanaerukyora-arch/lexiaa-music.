@@ -49,7 +49,9 @@ data class NovelText(val title: String, val paragraphs: List<String>, val previo
  */
 enum class NovelSource(val label: String, val base: String, val itemPath: String) {
     SAKURA("SakuraNovel", "https://sakuranovel.id", "/series/"),
-    MEIO("MeioNovel", "https://meionovels.com", "/novel/")
+    MEIO("MeioNovel", "https://meionovels.com", "/novel/"),
+    /** archtranslation.com: API-nya tertutup dari luar, jadi dibaca lewat WebView (lihat ArchApi.kt) */
+    ARCH("ArchNovel", "https://archtranslation.com", "/novel/")
 }
 
 /** Penanda paragraf berisi ilustrasi: "[[img]]" + url gambar. */
@@ -153,6 +155,7 @@ object NovelScraper {
         appCtx = app
         // WebView tersembunyi milik Doujin dipakai bersama (satu WebView per situs, tetap hangat 20 menit)
         Doujin.WebApi.ctx = app
+        ArchScraper.init(app)
         if (NovelCache.dir == null) NovelCache.dir = File(app.cacheDir, "novel").apply { mkdirs() }
     }
 
@@ -229,6 +232,7 @@ object NovelScraper {
     }
 
     suspend fun latest(source: NovelSource, page: Int = 1, genre: String? = null): List<NovelItem> {
+        if (source == NovelSource.ARCH) return ArchScraper.latest(page)
         var lastError: Exception? = null
         for (path in catalogCandidates(source, page, genre)) {
             try {
@@ -242,8 +246,10 @@ object NovelScraper {
 
     suspend fun search(source: NovelSource, query: String, page: Int = 1): List<NovelItem> {
         if (query.isBlank()) return latest(source, page)
+        if (source == NovelSource.ARCH) return ArchScraper.search(query, page)
         val q = URLEncoder.encode(query.trim(), "UTF-8")
         val url = when (source) {
+            NovelSource.ARCH -> "${source.base}/browse"
             NovelSource.SAKURA -> if (page <= 1) "${source.base}/?s=$q" else "${source.base}/page/$page/?s=$q"
             NovelSource.MEIO -> if (page <= 1) "${source.base}/?s=$q&post_type=wp-manga" else "${source.base}/page/$page/?s=$q&post_type=wp-manga"
         }
@@ -384,6 +390,7 @@ object NovelScraper {
     }
 
     suspend fun detail(source: NovelSource, novel: NovelItem): Pair<NovelItem, List<NovelChapter>> {
+        if (source == NovelSource.ARCH) return ArchScraper.detail(novel)
         var doc = document(novel.url, ttl = TTL_DETAIL)
         fun meta(p: String) = doc.selectFirst("meta[property=$p]")?.attr("content")?.trim().orEmpty()
         val title = doc.selectFirst(".series-titlex h2, h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
@@ -426,6 +433,7 @@ object NovelScraper {
     }
 
     suspend fun read(source: NovelSource, chapter: NovelChapter): NovelText {
+        if (source == NovelSource.ARCH) return ArchScraper.read(chapter)
         var doc = document(chapter.url, ttl = TTL_CHAPTER)
         var paras = extractParagraphs(doc)
         if (paras.size < 2) {

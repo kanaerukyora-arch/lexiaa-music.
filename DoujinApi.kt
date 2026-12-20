@@ -67,7 +67,6 @@ object Doujin {
 
     private suspend fun get(path: String, ttl: Long, vararg q: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val key = BuildConfig.SYLVATICA_API_KEY.trim()
-        if (key.isBlank()) throw IOException("SYLVATICA_API_KEY belum dipasang di GitHub Secrets")
         val ck = path + "|" + q.joinToString("&") { it.first + "=" + it.second }
         val now = System.currentTimeMillis()
         if (ttl > 0) cache[ck]?.let { (t, b) -> if (now - t < ttl) return@withContext b }
@@ -75,19 +74,29 @@ object Doujin {
         if (ttl > 0 && df != null && df.exists() && now - df.lastModified() < ttl) {
             runCatching { JSONObject(df.readText()) }.getOrNull()?.let { cache[ck] = df.lastModified() to it; return@withContext it }
         }
-        val url = "$BASE/$path".toHttpUrl().newBuilder().apply {
-            q.forEach { addQueryParameter(it.first, it.second) }
-            addQueryParameter("apikey", key)
-        }.build()
-        val body = try { gate.withPermit {
-            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
-                val s = r.body?.string().orEmpty()
-                if (r.code == 401 || r.code == 403) throw IOException("Kunci API ditolak (HTTP ${r.code})")
-                if (r.code == 429) throw IOException("Kuota API habis (HTTP 429)")
-                if (!r.isSuccessful) throw IOException("Doujin HTTP ${r.code}")
-                s
+        // 1) API asli situsnya (doujin.desu.xxx/api): tanpa key, tanpa kuota. 2) Sylvatica (berkuota) cuma cadangan.
+        var nativeErr: Exception? = null
+        val nat = try { native(path, q) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { nativeErr = e; null }
+        if (nat != null) {
+            if (ttl > 0) { cache[ck] = now to nat; runCatching { df?.writeText(nat.toString()) } }
+            return@withContext nat
+        }
+        val body = try {
+            if (key.isBlank()) throw IOException("Situs Doujin nggak bisa dibuka (${nativeErr?.message}) dan SYLVATICA_API_KEY kosong")
+            val url = "$BASE/$path".toHttpUrl().newBuilder().apply {
+                q.forEach { addQueryParameter(it.first, it.second) }
+                addQueryParameter("apikey", key)
+            }.build()
+            gate.withPermit {
+                client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+                    val s = r.body?.string().orEmpty()
+                    if (r.code == 401 || r.code == 403) throw IOException("Kunci API ditolak (HTTP ${r.code})")
+                    if (r.code == 429) throw IOException("Kuota API habis (HTTP 429)")
+                    if (!r.isSuccessful) throw IOException("Doujin HTTP ${r.code}")
+                    s
+                }
             }
-        } } catch (e: java.util.concurrent.CancellationException) { throw e }
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: IOException) {
             // gagal / kuota habis: pakai cache lama (walau kedaluwarsa) daripada kosong
             val old = if (df != null && df.exists()) runCatching { JSONObject(df.readText()) }.getOrNull() else null
@@ -103,6 +112,44 @@ object Doujin {
         json
     }
 
+    private const val SITE = "https://doujin.desu.xxx"
+
+    /** Panggil API internal situs (dipakai front-end mereka sendiri). Hasil dibungkus {data: ...} biar bentuknya sama dengan Sylvatica. */
+    private suspend fun native(path: String, q: Array<out Pair<String, String>>): JSONObject {
+        val m = q.toMap()
+        val url = when (path) {
+            "doujin-search" -> "$SITE/api/manga".toHttpUrl().newBuilder().apply {
+                if (!m["query"].isNullOrBlank()) addQueryParameter("search", m["query"])
+                addQueryParameter("type", "doujinshi,manga")
+                addQueryParameter("sort", "latest_chapter")
+                addQueryParameter("limit", m["limit"] ?: "20")
+                addQueryParameter("offset", m["offset"] ?: "0")
+            }.build()
+            "doujin-detail" -> "$SITE/api/manga/${java.net.URLEncoder.encode(m["slug"].orEmpty(), "UTF-8")}".toHttpUrl()
+            "doujin-chapter" -> "$SITE/api/chapters/${java.net.URLEncoder.encode(m["id"].orEmpty(), "UTF-8")}".toHttpUrl()
+            else -> throw IOException("endpoint tak dikenal")
+        }
+        val body = gate.withPermit {
+            client.newCall(
+                Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", UA)
+                    .header("Referer", "$SITE/").header("Origin", SITE).build()
+            ).execute().use { r ->
+                if (!r.isSuccessful) throw IOException("Situs Doujin HTTP ${r.code}")
+                r.body?.string().orEmpty()
+            }
+        }.trim().removePrefix("\uFEFF")
+        if (!body.startsWith("[") && !body.startsWith("{")) throw IOException("Situs Doujin balas bukan JSON")
+        val out = JSONObject()
+        if (body.startsWith("[")) out.put("data", JSONArray(body))
+        else {
+            val o = JSONObject(body)
+            if (o.has("error") && !o.has("id") && !o.has("slug")) throw IOException(o.optString("error"))
+            out.put("data", o)
+        }
+        Log.d(TAG, "native $path -> ${body.take(120)}")
+        return out
+    }
+
     private fun s(o: JSONObject, k: String): String = if (o.isNull(k)) "" else o.optString(k).trim()
 
     // ---------------------------------------------------------------- parser
@@ -115,6 +162,8 @@ object Doujin {
     }
 
     private fun tagsOf(o: JSONObject): List<String> {
+        val tl = s(o, "term_list") // format situs asli: "nama:jenis:slug|nama:jenis:slug"
+        if (tl.isNotBlank()) return tl.split("|").map { it.split(":") }.filter { it.getOrNull(1) == "genre" }.map { it[0].trim() }.filter { it.isNotBlank() }.take(10)
         val g = o.optJSONArray("manga_genres") ?: return emptyList()
         val out = ArrayList<String>()
         for (i in 0 until g.length()) g.optJSONObject(i)?.optJSONObject("genres")?.let { n -> s(n, "name").takeIf { it.isNotBlank() }?.let { out.add(it) } }
@@ -204,7 +253,7 @@ object Doujin {
         val arr = get("doujin-detail", H6, "slug" to m.id.removePrefix(PREFIX)).optJSONObject("data")?.optJSONArray("chapters")
             ?: return emptyList()
         val out = ArrayList<MChapter>()
-        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { c -> toChapter(c, m.id)?.let { out.add(it) } }
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf { it.optBoolean("is_honeypot", false).not() }?.let { c -> toChapter(c, m.id)?.let { out.add(it) } }
         val sorted = if (out.all { it.num != null }) out.sortedBy { it.num?.toFloatOrNull() ?: -1f } else out.asReversed()
         onPartial(sorted)
         return sorted

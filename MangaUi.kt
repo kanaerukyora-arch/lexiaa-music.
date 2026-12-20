@@ -109,6 +109,15 @@ fun mgImg(url: String?): Any? {
             b.build()
         }
     }
+    if (Doujin.isImage(url)) {
+        val ctx = LocalContext.current
+        return remember(url) {
+            ImageRequest.Builder(ctx).data(url)
+                .addHeader("Referer", Doujin.referer(url))
+                .addHeader("User-Agent", Doujin.UA)
+                .build()
+        }
+    }
     if (!Komiku.isKomikuImage(url)) return url
     val ctx = LocalContext.current
     return remember(url) {
@@ -323,6 +332,7 @@ private val GenreNames = listOf("Action", "Romance", "Comedy", "Fantasy", "Drama
 
 @Composable
 fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav: MNav, onClose: () -> Unit) {
+    Doujin.init(LocalContext.current)
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(false) }
     val langs = MKinds[ms.kind].langs

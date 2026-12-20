@@ -1,6 +1,8 @@
 package com.lexiaa.music
 
+import android.content.Context
 import android.util.Log
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -47,6 +49,17 @@ object Doujin {
 
     private val gate = Semaphore(3)
     private val cache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+    private var dir: File? = null
+    /** dipanggil dari UI: cache disk supaya kuota API (±60 request) nggak habis; bertahan setelah aplikasi ditutup */
+    fun init(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.cacheDir, "doujin").apply { mkdirs() } }
+    private fun diskFile(ck: String): File? = dir?.let { File(it, ck.hashCode().toUInt().toString(16) + ck.length) }
+    private val H6 = 6 * 3_600_000L
+    private val H12 = 12 * 3_600_000L
+
+    /** header buat gambar bab: CDN-nya (presigned) biasanya nolak User-Agent bawaan / tanpa Referer */
+    const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    fun isImage(url: String): Boolean = url.contains("X-Amz-Signature") || runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").endsWith("desu.pics")
+    fun referer(url: String): String = runCatching { java.net.URI(url).let { "${it.scheme}://${it.host}/" } }.getOrDefault("https://sylvatica.cloud/")
     private val ratings = ConcurrentHashMap<String, Double>()
 
     // ---------------------------------------------------------------- HTTP
@@ -57,11 +70,15 @@ object Doujin {
         val ck = path + "|" + q.joinToString("&") { it.first + "=" + it.second }
         val now = System.currentTimeMillis()
         if (ttl > 0) cache[ck]?.let { (t, b) -> if (now - t < ttl) return@withContext b }
+        val df = diskFile(ck)
+        if (ttl > 0 && df != null && df.exists() && now - df.lastModified() < ttl) {
+            runCatching { JSONObject(df.readText()) }.getOrNull()?.let { cache[ck] = df.lastModified() to it; return@withContext it }
+        }
         val url = "$BASE/$path".toHttpUrl().newBuilder().apply {
             q.forEach { addQueryParameter(it.first, it.second) }
             addQueryParameter("apikey", key)
         }.build()
-        val body = gate.withPermit {
+        val body = try { gate.withPermit {
             client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
                 val s = r.body?.string().orEmpty()
                 if (r.code == 401 || r.code == 403) throw IOException("Kunci API ditolak (HTTP ${r.code})")
@@ -69,13 +86,19 @@ object Doujin {
                 if (!r.isSuccessful) throw IOException("Doujin HTTP ${r.code}")
                 s
             }
+        } } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (e: IOException) {
+            // gagal / kuota habis: pakai cache lama (walau kedaluwarsa) daripada kosong
+            val old = if (df != null && df.exists()) runCatching { JSONObject(df.readText()) }.getOrNull() else null
+            if (old != null) return@withContext old
+            throw e
         }
         if (body.isBlank()) throw IOException("Doujin kosong")
         val json = try { JSONObject(body.trim().removePrefix("\uFEFF")) } catch (e: Exception) { throw IOException("Respons Doujin bukan JSON") }
         if (json.has("success") && !json.optBoolean("success", true)) throw IOException(s(json, "message").ifBlank { "Doujin error" })
         if (!json.has("data") || json.isNull("data")) throw IOException(s(json, "message").ifBlank { "Respons tanpa data" })
         Log.d(TAG, "$path -> ${body.take(160)}")
-        if (ttl > 0) cache[ck] = now to json
+        if (ttl > 0) { cache[ck] = now to json; runCatching { df?.writeText(body) } }
         json
     }
 
@@ -122,7 +145,7 @@ object Doujin {
     private class Hit(val manga: Manga, val updated: String, val last: MChapter?)
 
     private suspend fun searchRaw(q: String, offset: Int, limit: Int): List<Hit> {
-        val arr = get("doujin-search", 5 * 60_000L, "query" to q, "limit" to limit.toString(), "offset" to offset.toString()).optJSONArray("data")
+        val arr = get("doujin-search", H6, "query" to q, "limit" to limit.toString(), "offset" to offset.toString()).optJSONArray("data")
             ?: return emptyList()
         val out = ArrayList<Hit>()
         for (i in 0 until arr.length()) {
@@ -162,7 +185,7 @@ object Doujin {
     }
 
     suspend fun detail(m: Manga): Manga {
-        val d = get("doujin-detail", 5 * 60_000L, "slug" to m.id.removePrefix(PREFIX)).optJSONObject("data") ?: return m
+        val d = get("doujin-detail", H6, "slug" to m.id.removePrefix(PREFIX)).optJSONObject("data") ?: return m
         if (d.has("rating") && !d.isNull("rating")) ratings[m.id] = d.optDouble("rating", 0.0)
         return m.copy(
             title = s(d, "title").ifBlank { m.title },
@@ -177,7 +200,7 @@ object Doujin {
 
     /** Urut dari bab paling lama (UI yang membaliknya) */
     suspend fun chapters(m: Manga, onPartial: (List<MChapter>) -> Unit): List<MChapter> {
-        val arr = get("doujin-detail", 5 * 60_000L, "slug" to m.id.removePrefix(PREFIX)).optJSONObject("data")?.optJSONArray("chapters")
+        val arr = get("doujin-detail", H6, "slug" to m.id.removePrefix(PREFIX)).optJSONObject("data")?.optJSONArray("chapters")
             ?: return emptyList()
         val out = ArrayList<MChapter>()
         for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { c -> toChapter(c, m.id)?.let { out.add(it) } }
@@ -187,7 +210,7 @@ object Doujin {
     }
 
     suspend fun pages(c: MChapter): List<String> {
-        val arr = get("doujin-chapter", 60_000L, "id" to c.id.removePrefix(PREFIX)).optJSONObject("data")?.optJSONArray("content_urls")
+        val arr = get("doujin-chapter", H12, "id" to c.id.removePrefix(PREFIX)).optJSONObject("data")?.optJSONArray("content_urls")
             ?: return emptyList()
         val out = ArrayList<String>()
         for (i in 0 until arr.length()) arr.optString(i).takeIf { it.startsWith("http") }?.let { out.add(it) }

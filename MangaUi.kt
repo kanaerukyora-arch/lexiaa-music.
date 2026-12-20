@@ -382,7 +382,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     val hero = data.hero
                     if (hero == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
                     else if (hero.isNotEmpty()) MangaHero(hero, ms) { nav.push(MDest.Detail(it)) }
-                    else if (data.failed) MangaError { scope.launch { data.key = ""; data.load(ms) } }
+                    else if (data.failed) MangaError(if (Doujin.isKind(langs)) Doujin.lastError.ifBlank { null } else null) { scope.launch { data.key = ""; data.load(ms) } }
                 }
             }
             // ---- genre (Doujin: API cuma cari judul, jadi baris genre disembunyikan)
@@ -483,13 +483,14 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
 }
 
 @Composable
-private fun MangaError(onRetry: () -> Unit) {
+private fun MangaError(detail: String? = null, onRetry: () -> Unit) {
     Column(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth().mgGlass(RoundedCornerShape(24.dp), 0.07f).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(tx("Gagal memuat manga"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(tx("Cek internet lu dulu, lalu coba lagi."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+        Text(tx("Cek internet lu dulu, lalu coba lagi."), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = if (detail.isNullOrBlank()) 14.dp else 6.dp))
+        if (!detail.isNullOrBlank()) Text(detail, color = MgMuted.copy(alpha = 0.7f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.dp))
         Text(
             tx("Coba lagi"), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.pressable(0.95f, onRetry).clip(CircleShape).background(Color.White).padding(horizontal = 22.dp, vertical = 10.dp)

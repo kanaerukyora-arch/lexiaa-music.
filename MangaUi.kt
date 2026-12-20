@@ -804,6 +804,13 @@ fun MangaSettingsDialog(ms: MangaStore, showLang: Boolean, onDismiss: () -> Unit
                 }
                 if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text(tx("Doujin: sumber KomikDewasa"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tx("Tambah judul dari komikdewasa.art (lewat WebView, bisa lebih lambat)"), color = MgMuted, fontSize = 12.sp)
+                    }
+                    LexSwitch(ms.djKd) { ms.chooseDjKd(it) }
+                }
+                if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(tx("Doujin: cadangan API berkuota"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(tx("Sylvatica dipakai HANYA kalau situs gagal. Mati = hemat kuota"), color = MgMuted, fontSize = 12.sp)
                     }

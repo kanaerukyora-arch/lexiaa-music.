@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 class MsListing(val items: List<Manga>, val hasNext: Boolean)
 
 /** Situs bertema WordPress MangaStream (Dojing, Komiktap): HTML sama, beda host + pola URL bab. */
-class MsSite(val tagId: String, private val host: String, private val label: String, private val chapterInfix: String) {
+class MsSite(val tagId: String, private val host: String, private val label: String, private val chapterInfix: String, private val seg: String = "manga") {
     private val TAG_ID = tagId
     private val TAG = label
     private val HOST = host
@@ -37,6 +37,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
     private val H6 = 6 * 3_600_000L
 
     @Volatile var pageSize = 20
+    @Volatile private var httpSkipUntil = 0L
     private val gate = Semaphore(3)
     private val mem = ConcurrentHashMap<String, Pair<Long, String>>()
 
@@ -53,7 +54,9 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         if (df != null && df.exists() && now - df.lastModified() < ttl) {
             runCatching { df.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { mem[url] = df.lastModified() to it; return@withContext url to it }
         }
+        var webErr: String? = null
         val body = try {
+            if (System.currentTimeMillis() < httpSkipUntil) throw IOException("$label: lewati OkHttp (ditolak barusan)")
             gate.withPermit {
                 Doujin.imageClient.newCall(
                     Request.Builder().url(url).header("User-Agent", Doujin.UA).header("Referer", "$BASE/")
@@ -68,9 +71,21 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
             }
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: IOException) {
+            val em = e.message ?: ""
+            if (em.contains("Cloudflare")) httpSkipUntil = System.currentTimeMillis() + 10 * 60_000L
+            val notFound = em.contains("HTTP 404") || em.contains("HTTP 410") // halaman memang nggak ada: WebView nggak bakal menolong
+            // Cloudflare / diblokir: buka lewat WebView asli (lolos tantangan) lalu fetch() dari dalam halamannya
+            val viaWeb = if (notFound) null else try {
+                Doujin.WebApi.get(BASE, url.removePrefix(BASE)).takeIf { !it.contains("<title>Just a moment", true) && it.length > 300 }
+            } catch (e2: java.util.concurrent.CancellationException) { throw e2 } catch (e2: Exception) { webErr = e2.message; null }
+            if (viaWeb != null) {
+                mem[url] = now to viaWeb
+                runCatching { df?.writeText(viaWeb) }
+                return@withContext url to viaWeb
+            }
             val old = if (df != null && df.exists()) runCatching { df.readText() }.getOrNull() else null // cache lama lebih baik daripada kosong
             if (!old.isNullOrBlank()) return@withContext url to old
-            throw e
+            throw IOException("${e.message}" + (webErr?.let { " | WebView: $it" } ?: ""))
         }
         mem[url] = now to body
         runCatching { df?.writeText(body) }
@@ -91,7 +106,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
     }
 
     private fun mangaSlug(href: String): String? =
-        Regex("^/manga/([^/?#]+)/?$").find(runCatching { java.net.URI(href).path.orEmpty() }.getOrDefault(""))?.groupValues?.get(1)
+        Regex("^/$seg/([^/?#]+)/?$").find(runCatching { java.net.URI(href).path.orEmpty() }.getOrDefault(""))?.groupValues?.get(1)
 
     private class Card(val manga: Manga, val epLabel: String, val chHref: String = "")
 
@@ -130,7 +145,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
     suspend fun list(term: String?, page: Int): MsListing {
         val path = when {
             !term.isNullOrBlank() -> if (page > 1) "/page/$page/?s=${enc(term)}" else "/?s=${enc(term)}"
-            else -> "/manga/?page=$page&order=update"
+            else -> "/$seg/?page=$page&order=update"
         }
         val (u, body) = try { fetch(path, H1) } catch (e: IOException) {
             if (term.isNullOrBlank()) fetch(if (page > 1) "/page/$page" else "/", H1) else throw e
@@ -159,7 +174,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
 
     suspend fun detail(m: Manga): Manga {
         val slug = slugOfId(m.id)
-        val (u, body) = fetch("/manga/$slug/", H6)
+        val (u, body) = fetch("/$seg/$slug/", H6)
         val d = Jsoup.parse(body, u)
         d.selectFirst(".num[itemprop=ratingValue], .rating .num")?.text()?.trim()?.replace(',', '.')?.toDoubleOrNull()?.let { Doujin.ratings[m.id] = it }
         val status = d.select(".imptdt").firstOrNull { it.text().startsWith("Status", true) }?.selectFirst("i")?.text().orEmpty()
@@ -175,7 +190,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
 
     suspend fun chapters(m: Manga): List<MChapter> {
         val slug = slugOfId(m.id)
-        val (u, body) = fetch("/manga/$slug/", H6)
+        val (u, body) = fetch("/$seg/$slug/", H6)
         val d = Jsoup.parse(body, u)
         val out = ArrayList<MChapter>()
         for (li in d.select("#chapterlist li")) {
@@ -215,7 +230,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         // pola URL meleset: cari lewat daftar bab judulnya
         val series = slug.replace(Regex("-(?:chapter-)?\\d+(?:-\\d+)?$"), "")
         val m = Manga(id = Doujin.PREFIX + TAG_ID + series, title = "", cover = null, origLang = "ja", sourceId = Doujin.SRC)
-        val real = chapters(m).firstOrNull { it.num == c.num && it.id != c.id } ?: throw IOException("$label: bab nggak ketemu")
+        val real = chapters(m).firstOrNull { it.num?.toDoubleOrNull() != null && it.num?.toDoubleOrNull() == c.num?.toDoubleOrNull() && it.id != c.id } ?: throw IOException("$label: bab nggak ketemu")
         val (u, body) = fetch("/" + slugOfId(real.id) + "/", H6)
         return imagesOf(body, u).ifEmpty { throw IOException("$label: gambar bab nggak ketemu") }
     }
@@ -223,3 +238,4 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
 
 val Dojing = MsSite("dg~", "dojing.net", "Dojing", "")
 val Komiktap = MsSite("tp~", "komiktap.info", "Komiktap", "chapter-")
+val Komikdewasa = MsSite("kd~", "komikdewasa.art", "KomikDewasa", "chapter-", "komik")

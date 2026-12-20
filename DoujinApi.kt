@@ -90,7 +90,7 @@ object Doujin {
         }
 
         override fun lookup(hostname: String): List<java.net.InetAddress> {
-            if (!hostname.contains("desu") && !hostname.contains("dojing") && !hostname.contains("komiktap")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (!hostname.contains("desu") && !hostname.contains("dojing") && !hostname.contains("komiktap") && !hostname.contains("komikdewasa")) return okhttp3.Dns.SYSTEM.lookup(hostname)
             val now = System.currentTimeMillis()
             memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
             val l = doh(hostname)
@@ -103,10 +103,10 @@ object Doujin {
      * WebView tersembunyi: browser asli lolos tantangan Cloudflare, lalu fetch() ke API situs dari DALAM halamannya
      * (same-origin, tanpa key & tanpa kuota). Dipakai kalau OkHttp biasa ditolak situs.
      */
-    private object WebApi {
+    internal object WebApi {
         @Volatile var ctx: Context? = null
-        private var wv: WebView? = null
-        @Volatile private var readyAt = 0L
+        private val views = ConcurrentHashMap<String, WebView>()
+        private val readyAt = ConcurrentHashMap<String, Long>()
         private val mutex = Mutex()
         private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
 
@@ -119,43 +119,44 @@ object Doujin {
         }
 
         @SuppressLint("SetJavaScriptEnabled")
-        private suspend fun ensure(c: Context) = withContext(Dispatchers.Main) {
-            if (wv != null && System.currentTimeMillis() - readyAt < 20 * 60_000L) return@withContext
-            wv?.let { runCatching { it.stopLoading(); it.destroy() } }
+        private suspend fun ensure(c: Context, origin: String) = withContext(Dispatchers.Main) {
+            if (views[origin] != null && System.currentTimeMillis() - (readyAt[origin] ?: 0L) < 20 * 60_000L) return@withContext
+            views.remove(origin)?.let { runCatching { it.stopLoading(); it.destroy() } }
             val v = WebView(c)
-            wv = v
+            views[origin] = v
             v.settings.javaScriptEnabled = true
             v.settings.domStorageEnabled = true
             v.settings.userAgentString = UA
             v.settings.blockNetworkImage = true
             v.addJavascriptInterface(Bridge(), "LexBridge")
             v.webViewClient = WebViewClient()
-            v.loadUrl("https://doujin.desu.xxx/")
+            v.loadUrl("$origin/")
             delay(1500)
             val start = System.currentTimeMillis()
             while (System.currentTimeMillis() - start < 30_000L) {
                 val title = js(v, "document.title").lowercase()
                 val blocked = title.contains("just a moment") || title.contains("attention required") || title.contains("sebentar")
-                if (!blocked && js(v, "document.readyState").contains("complete")) { readyAt = System.currentTimeMillis(); return@withContext }
+                if (!blocked && js(v, "document.readyState").contains("complete")) { readyAt[origin] = System.currentTimeMillis(); return@withContext }
                 delay(700)
             }
-            wv = null; runCatching { v.destroy() }
-            throw IOException("WebView: Cloudflare menahan halaman (atau situs nggak kebuka)")
+            views.remove(origin); runCatching { v.destroy() }
+            throw IOException("WebView: Cloudflare menahan $origin (atau situs nggak kebuka)")
         }
 
-        suspend fun get(pathAndQuery: String): String = mutex.withLock {
+        /** fetch() dari dalam halaman origin (sudah lolos Cloudflare). Hasilnya teks mentah (JSON / HTML). */
+        suspend fun get(origin: String, pathAndQuery: String): String = mutex.withLock {
             val c = ctx ?: throw IOException("WebView belum siap")
-            ensure(c)
+            ensure(c, origin)
             val id = java.util.UUID.randomUUID().toString()
             val d = CompletableDeferred<String>()
             pending[id] = d
-            val code = "fetch(" + JSONObject.quote(pathAndQuery) + ",{headers:{'Accept':'application/json'},credentials:'include'})" +
+            val code = "fetch(" + JSONObject.quote(pathAndQuery) + ",{credentials:'include'})" +
                 ".then(function(r){return r.text().then(function(t){LexBridge.done('" + id + "',(r.ok?'OK:':'HTTP'+r.status+':')+t)})})" +
                 ".catch(function(e){LexBridge.done('" + id + "','ERR:'+e)})"
-            withContext(Dispatchers.Main) { wv?.evaluateJavascript(code, null) }
+            withContext(Dispatchers.Main) { views[origin]?.evaluateJavascript(code, null) }
             val res = withTimeoutOrNull(25_000L) { d.await() }
-            if (res == null) { pending.remove(id); readyAt = 0L; throw IOException("WebView: timeout") }
-            if (!res.startsWith("OK:")) { readyAt = 0L; throw IOException("WebView ${res.take(60)}") }
+            if (res == null) { pending.remove(id); readyAt.remove(origin); throw IOException("WebView: timeout") }
+            if (!res.startsWith("OK:")) { readyAt.remove(origin); throw IOException("WebView ${res.take(60)}") }
             res.substring(3)
         }
     }
@@ -199,12 +200,13 @@ object Doujin {
         if (url.contains("X-Amz-Signature")) return true
         val h = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").lowercase()
         if (h.isBlank()) return false
-        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net") || h.endsWith("komiktap.info") || h.endsWith("uqni.net")
+        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net") || h.endsWith("komiktap.info") || h.endsWith("uqni.net") || h.endsWith("komikdewasa.art") || h.contains("warungkomik")
     }
     /** CDN gambar cuma melayani yang datang dari situs aslinya (host yang lagi aktif) */
     fun referer(url: String): String = when {
         url.contains("dojing.net") -> "https://dojing.net/"
         url.contains("komiktap.info") || url.contains("uqni.net") -> "https://komiktap.info/"
+        url.contains("komikdewasa") || url.contains("warungkomik") -> "https://komikdewasa.art/"
         else -> "https://$host/"
     }
     internal val ratings = ConcurrentHashMap<String, Double>()
@@ -304,7 +306,7 @@ object Doujin {
             null
         }
         val body = viaHttp ?: try {
-            WebApi.get(url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: "")).trim().removePrefix("\uFEFF")
+            WebApi.get(SITE, url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: "")).trim().removePrefix("\uFEFF")
                 .takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("WebView: respons bukan JSON")
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: Exception) { throw IOException("OkHttp & WebView gagal: ${e.message}") }
@@ -713,9 +715,10 @@ object Doujin {
     /** Saklar sumber tambahan. Diatur dari Pengaturan Manga. Default NYALA. */
     @Volatile var useDojing: Boolean = true
     @Volatile var useKomiktap: Boolean = true
+    @Volatile var useKomdew: Boolean = true
 
-    private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap })
-    private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
+    private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap }, Komikdewasa.takeIf { useKomdew })
+    private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap, Komikdewasa).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
 
     private fun <T> interleave(lists: List<List<T>>): List<T> {
         val out = ArrayList<T>(lists.sumOf { it.size })

@@ -476,6 +476,9 @@ class MangaStore private constructor(ctx: Context) {
     var djTap by mutableStateOf(sp.getBoolean("mg_dj_tap", true)); private set
     init { Doujin.useKomiktap = djTap }
     fun chooseDjTap(v: Boolean) { djTap = v; Doujin.useKomiktap = v; sp.edit().putBoolean("mg_dj_tap", v).apply() }
+    var djKd by mutableStateOf(sp.getBoolean("mg_dj_kd", true)); private set
+    init { Doujin.useKomdew = djKd }
+    fun chooseDjKd(v: Boolean) { djKd = v; Doujin.useKomdew = v; sp.edit().putBoolean("mg_dj_kd", v).apply() }
     fun chooseDjSite(v: Boolean) { djSite = v; Doujin.useDojing = v; sp.edit().putBoolean("mg_dj_site", v).apply() }
     fun chooseDjApi(v: Boolean) { djApi = v; Doujin.allowApi = v; sp.edit().putBoolean("mg_dj_api", v).apply() }
     fun confirmAdult() { adultOk = true; sp.edit().putBoolean("mg_adult_ok", true).apply() }

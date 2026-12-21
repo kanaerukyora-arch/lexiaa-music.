@@ -108,6 +108,28 @@ var seen={},out=[];
 return JSON.stringify(out);
 })()"""
 
+    /** Beranda: semua kartu novel + nama bagian (h2) tempat kartu itu berada. Kartu = leluhur terbesar yang hanya memuat satu novel. */
+    private const val EXTRACT_HOME = """(function(){
+var heads=[].slice.call(document.querySelectorAll('h2,h3')).filter(function(h){return h.tagName==='H2'||/^\s*top novel/i.test(h.textContent||'');});
+function sec(a){var s='';for(var i=0;i<heads.length;i++){if(heads[i].compareDocumentPosition(a)&4)s=(heads[i].innerText||heads[i].textContent||'').replace(/\s+/g,' ').trim();else break;}return s;}
+function slugOf(a){try{var u=new URL(a.href);var p=u.pathname.split('/').filter(Boolean);if(p.length===2&&p[0]==='novel')return p[1];}catch(e){}return '';}
+function slugsIn(el){var m={},n=0;[].slice.call(el.querySelectorAll('a[href*="/novel/"]')).forEach(function(a){var s=slugOf(a);if(s&&!m[s]){m[s]=1;n++;}});return n;}
+var seen={},out=[];
+[].slice.call(document.querySelectorAll('a[href*="/novel/"]')).forEach(function(a){
+  var slug=slugOf(a);if(!slug)return;
+  var sc=sec(a),key=sc+'|'+slug;if(seen[key])return;seen[key]=1;
+  var el=a;
+  for(var i=0;i<6;i++){var p=el.parentElement;if(!p||p===document.body||p.querySelector('h2'))break;if(slugsIn(p)>1)break;el=p;}
+  var img=el.querySelector('img');var cover='';
+  if(img){cover=img.currentSrc||img.getAttribute('data-src')||img.src||'';if(/^data:/.test(cover))cover='';}
+  var h=el.querySelector('h3');
+  var ca=el.querySelector('a[href*="/chapter/"]');
+  var lines=(el.innerText||el.textContent||'').split('\n').map(function(s){return s.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  out.push({sec:sc,slug:slug,url:location.origin+'/novel/'+slug,title:h?(h.innerText||h.textContent||'').trim():'',alt:img?(img.getAttribute('alt')||''):'',aria:a.getAttribute('title')||'',lines:lines,cover:cover,chu:ca?ca.href:'',cht:ca?(ca.innerText||ca.textContent||'').replace(/\s+/g,' ').trim():''});
+});
+return JSON.stringify(out);
+})()"""
+
     /** Fungsi bantu untuk halaman novel (accordion volume & daftar bab); disimpan di window.__lx. */
     private const val INSTALL_LX = """(function(){
 var L={};
@@ -149,11 +171,31 @@ return 'ok';
 
     private val badgeRe = Regex("(?i)(JP|KR|CN|EN|ID|LN|WN|ORI|MTL|MTLE|HTL|AI Cover|AI Assist|Ongoing|Completed|Hiatus|Drop|Dropped|Tamat)")
     private val numRe = Regex("(\\d+(?:\\.\\d+)?)")
+    private val relTimeRe = Regex("(?i)(\\d+\\s*(detik|menit|jam|hari|minggu|bulan|tahun|d|j|h|bln|thn|mnt|mgg)\\s*(yang\\s*)?lalu)")
     private val statRe = Regex("(?i)[\\d.,]+\\s*[kKmM]?")
     private val chLineRe = Regex("(?i)(v\\d+\\s*)?(ch|bab|epi|ex|ss|kp|vol|chapter)\\b.*")
+    private val idxRe = Regex("\\d+\\s*/\\s*\\d+")
+    private val plusRe = Regex("\\+\\d+")
+
+    private val genreWords = listOf(
+        "action", "adventure", "comedy", "drama", "fantasy", "harem", "romance", "yuri", "game world", "academy", "horror", "mystery",
+        "school life", "slice of life", "sci-fi", "supernatural", "tragedy", "isekai", "seinen", "shounen", "shoujo ai", "shoujo", "martial arts",
+        "xianxia", "xuanhuan", "wuxia", "psychological", "ecchi", "mature", "historical", "reincarnation", "yandere", "light novel", "school",
+        "time travel", "gaming", "magic", "military", "urban fantasy", "villainess", "medieval", "apocalypse", "cohabitation", "childhood friend"
+    ).sortedByDescending { it.length }
+
+    /** Baris yang isinya cuma chip genre (mis. "ComedyHarem+4"): kembalikan daftar genre yang ditemukan, atau null kalau bukan baris genre. */
+    private fun genresOfLine(l: String): List<String>? {
+        var rest = l.lowercase().replace(plusRe, "")
+        val found = ArrayList<String>()
+        for (g in genreWords) if (rest.contains(g)) { found.add(g.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }); rest = rest.replace(g, "") }
+        return if (found.isNotEmpty() && rest.isBlank()) found else null
+    }
 
     private fun prettySlug(slug: String): String =
         slug.split('-').filter { it.isNotBlank() }.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+
+    private fun coverFor(slug: String): String = "$ORIGIN/wp-content/uploads/covers/cover_$slug-768x960.webp"
 
     private fun slugsOf(json: String): List<String> {
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
@@ -162,28 +204,39 @@ return 'ok';
         return out
     }
 
+    private fun strList(a: JSONArray?): List<String> {
+        val out = ArrayList<String>()
+        if (a != null) for (k in 0 until a.length()) out.add(a.optString(k))
+        return out
+    }
+
+    private fun isPlain(l: String) = !badgeRe.matches(l) && !statRe.matches(l) && !chLineRe.matches(l) && !idxRe.matches(l) && !plusRe.matches(l) && !l.contains("views", true) && !relTimeRe.containsMatchIn(l) && genresOfLine(l) == null
+
+    /** Satu kartu novel (hasil EXTRACT_CARDS / EXTRACT_HOME) -> NovelItem. */
+    private fun cardItem(o: JSONObject): NovelItem? {
+        val slug = o.optString("slug")
+        val url = o.optString("url")
+        if (slug.isBlank() || url.isBlank()) return null
+        val lines = strList(o.optJSONArray("lines"))
+        val title = listOf(o.optString("title"), o.optString("alt").takeUnless { it.startsWith("Latar Belakang") }.orEmpty(), o.optString("aria").removePrefix("Buka novel").trim())
+            .firstOrNull { it.length > 2 }
+            ?: lines.filter { isPlain(it) }.maxByOrNull { it.length }
+            ?: prettySlug(slug)
+        val badges = lines.filter { badgeRe.matches(it) }.distinct()
+        val author = lines.firstOrNull { it != title && isPlain(it) && it.length in 2..60 && !it.equals("Buka novel $title", true) }.orEmpty()
+        val lastCh = lines.firstOrNull { chLineRe.matches(it) && it.length < 24 }
+        val views = lines.firstOrNull { it.contains("views", true) }?.substringBefore('•')?.trim()
+        val rating = lines.firstOrNull { Regex("\\d\\.\\d").matches(it) }?.let { "⭐ $it" }
+        val info = (badges + listOfNotNull(rating, lastCh, views)).joinToString(" · ")
+        val genres = lines.mapNotNull { genresOfLine(it) }.flatten().distinct().take(4)
+        val cover = o.optString("cover").takeIf { it.startsWith("http") }
+        return NovelItem(url, title, url, cover, info, author, genres, "arch")
+    }
+
     private fun parseCards(json: String): List<NovelItem> {
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
         val out = ArrayList<NovelItem>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val slug = o.optString("slug")
-            val url = o.optString("url")
-            if (slug.isBlank() || url.isBlank()) continue
-            val lines = ArrayList<String>()
-            val la = o.optJSONArray("lines")
-            if (la != null) for (k in 0 until la.length()) lines.add(la.optString(k))
-            val title = listOf(o.optString("title"), o.optString("alt"), o.optString("aria").removePrefix("Buka novel").trim())
-                .firstOrNull { it.length > 2 }
-                ?: lines.filter { !badgeRe.matches(it) && !statRe.matches(it) && !chLineRe.matches(it) }.maxByOrNull { it.length }
-                ?: prettySlug(slug)
-            val badges = lines.filter { badgeRe.matches(it) }.distinct()
-            val author = lines.firstOrNull { it != title && !badgeRe.matches(it) && !statRe.matches(it) && !chLineRe.matches(it) && it.length in 2..60 }.orEmpty()
-            val lastCh = lines.firstOrNull { chLineRe.matches(it) && it.length < 24 }
-            val info = (badges + listOfNotNull(lastCh)).joinToString(" · ")
-            val cover = o.optString("cover").takeIf { it.startsWith("http") }
-            out.add(NovelItem(url, title, url, cover, info, author, emptyList(), "arch"))
-        }
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cardItem(it) }?.let { out.add(it) }
         return out
     }
 
@@ -194,7 +247,7 @@ return 'ok';
         val key = "browse:$page"
         listCache.get(key)?.let { (t, v) -> if (System.currentTimeMillis() - t < TTL_CATALOG) return v }
         val items = try {
-            browsePage(page)
+            browseLive(null, null, page)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             // WebView gagal / tombol halaman tak ketemu -> cadangan: daftar slug dari sitemap (tanpa cover)
@@ -205,34 +258,123 @@ return 'ok';
         return items
     }
 
-    private suspend fun browsePage(page: Int): List<NovelItem> = withPage("$ORIGIN/browse") { wv ->
-        if (!cardsReady(wv)) error("Katalog Arch tidak termuat (situs lambat atau menahan WebView)")
-        delay(1200)
-        if (page > 1) {
-            var before = slugsOf(js(wv, EXTRACT_CARDS))
-            var changed = false
-            var step = 0
-            while (step <= page && !changed) {
-                step++
-                val r = js(wv, clickPageJs(page))
-                if (r == "none") error("Tombol halaman $page di katalog Arch tidak ketemu")
-                if (r == "next") { // nomor halaman target belum tampil: maju satu halaman dulu, lalu cari lagi
-                    delay(1500)
-                    before = slugsOf(js(wv, EXTRACT_CARDS))
-                    continue
-                }
-                val start = System.currentTimeMillis()
-                while (System.currentTimeMillis() - start < 12_000L) {
+    /** Jelajah dengan filter negara (JP / KR,CN,EN / ID, lewat URL) dan/atau genre (klik tombol filter di halaman). */
+    suspend fun browse(country: String?, genre: String?, page: Int): List<NovelItem> {
+        if (country == null && genre == null) return latest(page)
+        val key = "browse:" + country.orEmpty() + ":" + genre.orEmpty() + ":" + page
+        listCache.get(key)?.let { (t, v) -> if (System.currentTimeMillis() - t < TTL_CATALOG) return v }
+        val items = browseLive(country, genre, page)
+        if (items.isNotEmpty()) listCache.put(key, System.currentTimeMillis() to items)
+        return items
+    }
+
+    private fun clickGenreJs(g: String): String = """(function(g){
+function tx(e){return (e.innerText||e.textContent||'').replace(/\s+/g,' ').trim();}
+var gl=g.toLowerCase();
+var bs=[].slice.call(document.querySelectorAll('button,a,[role=button],label,li,span')).filter(function(e){var t=tx(e);return t.toLowerCase().indexOf(gl)===0&&/^\d+/.test(t.substring(g.length).trim())&&/^\d+/.test(t.substring(g.length).trim())&&t.substring(g.length).trim().replace(/\d/g,'')==='';});
+if(!bs.length)return 'none';
+bs.sort(function(a,b){var pa=/^(BUTTON|A)/.test(a.tagName)?0:1,pb=/^(BUTTON|A)/.test(b.tagName)?0:1;return pa-pb||tx(a).length-tx(b).length;});
+bs[0].click();return 'ok';
+})(""" + JSONObject.quote(g) + ")"
+
+    private const val OPEN_ALL_GENRES_JS = """(function(){
+var b=[].slice.call(document.querySelectorAll('button,a,[role=button]')).filter(function(e){var t=(e.innerText||e.textContent||'').trim();return /^lihat semua/i.test(t)&&/genre/i.test(t);});
+if(b.length){b[0].click();return 'ok';}return 'none';
+})()"""
+
+    private suspend fun browseLive(country: String?, genre: String?, page: Int): List<NovelItem> =
+        withPage(ORIGIN + "/browse" + (if (country != null) "?country=$country" else "")) { wv ->
+            if (!cardsReady(wv)) error("Katalog Arch tidak termuat (situs lambat atau menahan WebView)")
+            delay(1200)
+            if (genre != null) {
+                val before0 = slugsOf(js(wv, EXTRACT_CARDS))
+                var r = js(wv, clickGenreJs(genre))
+                if (r != "ok") { js(wv, OPEN_ALL_GENRES_JS); delay(900); r = js(wv, clickGenreJs(genre)) }
+                if (r != "ok") error("Genre \"$genre\" tidak ketemu di filter Arch")
+                var ch = false
+                val st = System.currentTimeMillis()
+                while (System.currentTimeMillis() - st < 12_000L) {
                     delay(500)
                     val now = slugsOf(js(wv, EXTRACT_CARDS))
-                    if (now.isNotEmpty() && now != before) { changed = true; break }
+                    if (now.isNotEmpty() && now != before0) { ch = true; break }
                 }
-                if (!changed) error("Halaman $page katalog Arch tidak berganti")
+                if (!ch) error("Filter genre \"$genre\" tidak mengubah daftar")
+                delay(800)
             }
-            if (!changed) error("Halaman $page katalog Arch tidak ketemu")
-            delay(600)
+            if (page > 1) {
+                var before = slugsOf(js(wv, EXTRACT_CARDS))
+                var changed = false
+                var step = 0
+                while (step <= page && !changed) {
+                    step++
+                    val r = js(wv, clickPageJs(page))
+                    if (r == "none") error("Tombol halaman $page di katalog Arch tidak ketemu")
+                    if (r == "next") { // nomor halaman target belum tampil: maju satu halaman dulu, lalu cari lagi
+                        delay(1500)
+                        before = slugsOf(js(wv, EXTRACT_CARDS))
+                        continue
+                    }
+                    val start = System.currentTimeMillis()
+                    while (System.currentTimeMillis() - start < 12_000L) {
+                        delay(500)
+                        val now = slugsOf(js(wv, EXTRACT_CARDS))
+                        if (now.isNotEmpty() && now != before) { changed = true; break }
+                    }
+                    if (!changed) error("Halaman $page katalog Arch tidak berganti")
+                }
+                if (!changed) error("Halaman $page katalog Arch tidak ketemu")
+                delay(600)
+            }
+            parseCards(js(wv, EXTRACT_CARDS))
         }
-        parseCards(js(wv, EXTRACT_CARDS))
+
+    // ---------------------------------------------------------------- Beranda (hero, update terbaru, top Jepang, KR/CN/EN, lokal, populer)
+
+    class ArchUpdate(val item: NovelItem, val chapter: String, val ago: String)
+    class ArchHome(
+        val hero: List<NovelItem>, val latest: List<ArchUpdate>, val japan: List<NovelItem>,
+        val intl: List<NovelItem>, val local: List<NovelItem>, val popular: List<NovelItem>
+    )
+
+    @Volatile private var homeCache: Pair<Long, ArchHome>? = null
+
+    /** Beranda situs (HTML server-render): satu kali muat memberi semua bagian. */
+    suspend fun home(force: Boolean = false): ArchHome {
+        homeCache?.let { (t, h) -> if (!force && System.currentTimeMillis() - t < TTL_CATALOG) return h }
+        val json = withPage("$ORIGIN/") { wv ->
+            if (!waitUntil(wv, "document.querySelectorAll('a[href*=\"/novel/\"]').length>=8", 30_000)) error("Beranda Arch tidak termuat (situs lambat atau menahan WebView)")
+            delay(1500)
+            js(wv, EXTRACT_HOME)
+        }
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: error("Beranda Arch tidak terbaca")
+        val hero = ArrayList<NovelItem>(); val latest = ArrayList<ArchUpdate>(); val japan = ArrayList<NovelItem>()
+        val intl = ArrayList<NovelItem>(); val local = ArrayList<NovelItem>(); val popular = ArrayList<NovelItem>()
+        val covers = HashMap<String, String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val item = cardItem(o) ?: continue
+            val sec = o.optString("sec").lowercase()
+            val slug = o.optString("slug")
+            if (item.cover != null && sec.isNotEmpty() && !sec.startsWith("top novel")) covers[slug] = item.cover
+            when {
+                sec.isEmpty() -> if (hero.none { it.url == item.url }) hero.add(item)
+                sec.contains("rilisan") -> {
+                    val lines = strList(o.optJSONArray("lines"))
+                    val ch = lines.firstOrNull { chLineRe.matches(it) && it.length < 24 }.orEmpty()
+                    val ago = lines.firstNotNullOfOrNull { relTimeRe.find(it)?.value }.orEmpty()
+                    if (latest.none { it.item.url == item.url }) latest.add(ArchUpdate(item, ch, ago))
+                }
+                sec.contains("top japan") -> if (japan.none { it.url == item.url }) japan.add(item)
+                sec.contains("korean") -> if (intl.none { it.url == item.url }) intl.add(item)
+                sec.contains("lokal") -> if (local.none { it.url == item.url }) local.add(item)
+                sec.startsWith("top novel") -> if (popular.none { it.url == item.url }) popular.add(item)
+            }
+        }
+        fun fill(l: List<NovelItem>) = l.map { it.copy(cover = it.cover ?: covers[it.url.substringAfterLast('/')] ?: coverFor(it.url.substringAfterLast('/'))) }
+        val res = ArchHome(fill(hero), latest.map { ArchUpdate(fill(listOf(it.item))[0], it.chapter, it.ago) }, fill(japan), fill(intl), fill(local), fill(popular))
+        if (res.latest.isEmpty() && res.japan.isEmpty() && res.intl.isEmpty()) error("Beranda Arch kosong (struktur halaman berubah?)")
+        homeCache = System.currentTimeMillis() to res
+        return res
     }
 
     suspend fun search(query: String, page: Int): List<NovelItem> {
@@ -371,8 +513,6 @@ return 'ok';
         if (chapters.isNotEmpty()) detailCache.put(novel.url, System.currentTimeMillis() to result)
         return result
     }
-
-    private val relTimeRe = Regex("(?i)(\\d+\\s*(detik|menit|jam|hari|minggu|bulan|tahun|d|j|h|bln|thn|mnt|mgg)\\s*(yang\\s*)?lalu)")
 
     private fun numOf(s: String): Double? = numRe.find(s)?.value?.toDoubleOrNull()
 

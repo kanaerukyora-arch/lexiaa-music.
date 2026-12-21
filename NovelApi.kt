@@ -44,12 +44,11 @@ data class NovelText(val title: String, val paragraphs: List<String>, val previo
 
 /**
  * SAKURA : sakuranovel.id  (halaman seri di /series/slug/)
- * MEIO   : meionovels.com  (tema Madara, halaman novel di /novel/slug/; filter Jepang = /novel-tag/novel-jepang/)
- * MGNovel dihapus: domainnya sudah tidak merespons (sumber error 404).
+ * ARCH   : archtranslation.com (lihat ArchApi.kt)
+ * MeioNovel & MGNovel dihapus (tidak berguna / domain mati).
  */
 enum class NovelSource(val label: String, val base: String, val itemPath: String) {
     SAKURA("SakuraNovel", "https://sakuranovel.id", "/series/"),
-    MEIO("MeioNovel", "https://meionovels.com", "/novel/"),
     /** archtranslation.com: API-nya tertutup dari luar, jadi dibaca lewat WebView (lihat ArchApi.kt) */
     ARCH("ArchNovel", "https://archtranslation.com", "/novel/")
 }
@@ -62,7 +61,51 @@ val NOVEL_GENRES = listOf("action", "adventure", "comedy", "drama", "ecchi", "fa
 
 private const val NOVEL_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
+/**
+ * DNS-over-HTTPS untuk domain sumber novel. Provider internet di Indonesia sering memblokir domain di level DNS
+ * (jawaban palsu "Internet Positif" -> halaman 404 / koneksi gagal). DoH lewat IP Cloudflare/Google tidak kena blokir itu.
+ * Kalau DoH gagal, jatuh ke DNS sistem.
+ */
+private object NovelDns : okhttp3.Dns {
+    private val boot = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+    private val memo = ConcurrentHashMap<String, Pair<Long, List<java.net.InetAddress>>>()
+    private val servers = listOf("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://1.0.0.1/dns-query")
+
+    private fun doh(host: String): List<java.net.InetAddress> {
+        for (srv in servers) {
+            try {
+                val u = okhttp3.HttpUrl.Builder().scheme("https").host(srv.substringAfter("https://").substringBefore('/')).addPathSegments(srv.substringAfter("https://").substringAfter('/'))
+                    .addQueryParameter("name", host).addQueryParameter("type", "A").build()
+                val body = boot.newCall(Request.Builder().url(u).header("Accept", "application/dns-json").build()).execute().use { r ->
+                    if (!r.isSuccessful) null else r.body?.string()
+                } ?: continue
+                val ans = JSONObject(body).optJSONArray("Answer") ?: continue
+                val out = ArrayList<java.net.InetAddress>()
+                for (i in 0 until ans.length()) {
+                    val a = ans.optJSONObject(i) ?: continue
+                    if (a.optInt("type") == 1) {
+                        val ip = a.optString("data")
+                        if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(ip)) out.add(java.net.InetAddress.getByName(ip))
+                    }
+                }
+                if (out.isNotEmpty()) return out
+            } catch (e: Exception) { /* coba server berikutnya */ }
+        }
+        return emptyList()
+    }
+
+    override fun lookup(hostname: String): List<java.net.InetAddress> {
+        if (!hostname.contains("sakuranovel") && !hostname.contains("archtranslation")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+        val now = System.currentTimeMillis()
+        memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
+        val l = doh(hostname)
+        if (l.isNotEmpty()) { memo[hostname] = now to l; return l }
+        return okhttp3.Dns.SYSTEM.lookup(hostname)
+    }
+}
+
 private val novelHttp = OkHttpClient.Builder()
+    .dns(NovelDns)
     .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
     .followRedirects(true).build()
 
@@ -231,6 +274,10 @@ object NovelScraper {
         else -> listOf("/novel-tag/novel-jepang/page/$page/", "/novel/page/$page/")
     }
 
+    /** Jelajah dengan filter: Arch (negara lewat URL, genre lewat tombol filter) atau Sakura (genre = slug). */
+    suspend fun browse(source: NovelSource, country: String?, genre: String?, page: Int): List<NovelItem> =
+        if (source == NovelSource.ARCH) ArchScraper.browse(country, genre, page) else latest(source, page, genre)
+
     suspend fun latest(source: NovelSource, page: Int = 1, genre: String? = null): List<NovelItem> {
         if (source == NovelSource.ARCH) return ArchScraper.latest(page)
         var lastError: Exception? = null
@@ -251,7 +298,6 @@ object NovelScraper {
         val url = when (source) {
             NovelSource.ARCH -> "${source.base}/browse"
             NovelSource.SAKURA -> if (page <= 1) "${source.base}/?s=$q" else "${source.base}/page/$page/?s=$q"
-            NovelSource.MEIO -> if (page <= 1) "${source.base}/?s=$q&post_type=wp-manga" else "${source.base}/page/$page/?s=$q&post_type=wp-manga"
         }
         return parseCatalog(source, document(url, ttl = TTL_SEARCH))
     }
@@ -407,7 +453,6 @@ object NovelScraper {
 
         var chapters = parseMadaraChapters(doc, source.base)
         if (chapters.isEmpty() && source == NovelSource.SAKURA) chapters = parseSakuraChapters(doc)
-        if (chapters.isEmpty() && source == NovelSource.MEIO) chapters = madaraAjaxChapters(novel.url)
         if (chapters.isEmpty()) chapters = parseGenericChapters(doc, source)
         if (chapters.isEmpty()) {
             // Daftar chapter dimuat lewat JS -> render halaman dengan WebView lalu parse ulang

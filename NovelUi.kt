@@ -43,6 +43,8 @@ private sealed class NovelPage {
     data class Browse(val heading: String, val country: String?, val genre: String?) : NovelPage()
     data object Search : NovelPage()
     data object Library : NovelPage()
+    data object Profile : NovelPage()
+    data object Settings : NovelPage()
     data class Detail(val item: NovelItem) : NovelPage()
     data class Reader(val item: NovelItem, val chapter: NovelChapter, val chapters: List<NovelChapter>, val index: Int) : NovelPage()
 }
@@ -181,10 +183,12 @@ fun NovelApp(onClose: () -> Unit) {
         page = when (val p = page) {
             is NovelPage.Reader -> NovelPage.Detail(p.item)
             is NovelPage.Detail -> detailFrom
-            is NovelPage.Browse, NovelPage.Search, NovelPage.Library -> NovelPage.Home
+            is NovelPage.Browse, NovelPage.Search, NovelPage.Library, NovelPage.Profile, NovelPage.Settings -> NovelPage.Home
             NovelPage.Home -> { onClose(); NovelPage.Home }
         }
     }
+    fun openSearch() { query = ""; sGenre = null; sItems = emptyList(); sSearched = false; sError = ""; sJob?.cancel(); shuffleRecs(); page = NovelPage.Search }
+    val tab = when (page) { NovelPage.Home -> 0; NovelPage.Search -> 1; NovelPage.Profile -> 2; NovelPage.Settings -> 3; else -> -1 }
     BackHandler { back() }
     LaunchedEffect(Unit) { loadHome() }
     // rekomendasi acak buat halaman cari (dari beranda; kalau beranda gagal, dari katalog)
@@ -194,7 +198,8 @@ fun NovelApp(onClose: () -> Unit) {
         else if (homeError.isNotBlank()) recs = runCatching { NovelScraper.latest(1) }.getOrDefault(emptyList()).distinctBy { it.id }.shuffled().take(24)
     }
 
-    Box(Modifier.fillMaxSize().background(NvBg)) {
+    Column(Modifier.fillMaxSize().background(NvBg)) {
+        Box(Modifier.weight(1f).fillMaxWidth().then(if (tab >= 0) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
         AnimatedContent(
             page,
             transitionSpec = { (fadeIn(tween(340)) + slideInHorizontally(tween(380)) { it / 10 }) togetherWith fadeOut(tween(160)) },
@@ -204,7 +209,7 @@ fun NovelApp(onClose: () -> Unit) {
                 NovelPage.Home -> NovelHomeScreen(
                     arch = archHome, error = homeError, store = store, listState = homeList,
                     onBack = { back() },
-                    onSearch = { query = ""; sGenre = null; sItems = emptyList(); sSearched = false; sError = ""; sJob?.cancel(); shuffleRecs(); page = NovelPage.Search },
+                    onSearch = { openSearch() },
                     onLibrary = { page = NovelPage.Library },
                     onOpen = { n -> openNovel(n) },
                     onBrowse = { h, c, g -> openBrowse(h, c, g) },
@@ -239,6 +244,8 @@ fun NovelApp(onClose: () -> Unit) {
                     emptyText = if (libTab == 0) "Belum ada novel tersimpan." else "Belum ada riwayat baca.",
                     onBack = { back() }, onOpen = { n -> openNovel(n) }, onMore = {}, onRetry = {}
                 ) { Box(Modifier.padding(top = 16.dp)) { MgSegment(listOf("Tersimpan " + store.saved.size, "Riwayat"), libTab) { libTab = it } } }
+                NovelPage.Profile -> NovelProfileScreen(store, onOpen = { n -> openNovel(n) }, onLibrary = { page = NovelPage.Library })
+                NovelPage.Settings -> NovelSettingsScreen(store)
                 is NovelPage.Detail -> {
                     val n = selected?.takeIf { it.id == p.item.id } ?: p.item
                     NovelDetailScreen(
@@ -256,4 +263,10 @@ fun NovelApp(onClose: () -> Unit) {
             }
         }
     }
+        if (tab >= 0) NovelBottomBar(tab) { i ->
+            when (i) { 0 -> page = NovelPage.Home; 1 -> if (tab != 1) openSearch(); 2 -> page = NovelPage.Profile; else -> page = NovelPage.Settings }
+        }
+    }
 }
+
+

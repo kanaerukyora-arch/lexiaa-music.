@@ -67,6 +67,7 @@ class NovelStore private constructor(ctx: Context) {
         }
     }
     private fun save(key: String, list: List<NovelItem>) { val a = JSONArray(); list.forEach { a.put(json(it)) }; prefs.edit().putString(key, a.toString()).apply() }
+    fun clearHistory() { history.clear(); save("history", history) }
     fun isSaved(n: NovelItem) = saved.any { it.id == n.id }
     fun toggle(n: NovelItem) { val i = saved.indexOfFirst { it.id == n.id }; if (i >= 0) saved.removeAt(i) else saved.add(0, n); save("saved", saved) }
 

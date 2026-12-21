@@ -153,13 +153,9 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                     MenuItem(Icons.Outlined.MenuBook, "Lexiaa Novel", "Light novel & web novel Sub Indo · Genre · Reader internal") { onNovel() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() },
                     MenuItem(Icons.Outlined.LiveTv, "Nonton Dracin", "Drama pendek China · Sub Indo · Dracinema") { onDracin() },
-                    MenuItem(Icons.Outlined.CloudDownload, "Terabox", "Tempel link · putar langsung atau unduh") { onTerabox() },
                     MenuItem(Icons.Outlined.VideoLibrary, "Unduh Media", "TikTok · Instagram · YouTube · Facebook · Pinterest · Spotify") { onMediaDl() },
                     MenuItem(Icons.Outlined.EmojiEmotions, "Cari Stiker", "Rekomendasi & populer · simpan ke WhatsApp") { onStickers() },
-                    MenuItem(Icons.Outlined.Palette, "Teks ke Gambar", "Tulis deskripsi · AI buatkan gambarnya") { onTxtImg() },
-                    MenuItem(Icons.Outlined.AutoFixHigh, "HD-in Foto & Video", "Perbesar resolusi pakai AI · PixelCut · PhotoCat") { onHd() },
                     MenuItem(Icons.Outlined.AutoAwesome, "HD BeautyPlus", "BeautyPlus HD · Remini HD · Tingkatkan kualitas foto") { onBeautyPlus() },
-                    MenuItem(Icons.Outlined.PhoneAndroid, "Nomor Virtual", "Pilih nomor · Cek OTP yang masuk") { onVirtualNumber() },
                     MenuItem(Icons.Outlined.Build, "Lexiaa Tools", "Shortlink tools · WhatsApp Channel Reaction") { onTools() }
                 )
             }

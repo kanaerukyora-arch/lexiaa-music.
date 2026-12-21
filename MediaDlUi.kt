@@ -132,8 +132,8 @@ private fun MediaDlHome(s: MdState, onLoad: () -> Unit, onClose: () -> Unit) {
                     )
                 }
                 Row(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().pressable(0.97f) { onLoad() }.clip(RoundedCornerShape(16.dp))
-                        .background(Brush.horizontalGradient(listOf(LxCoral, Color(0xFFE9567A)))).padding(vertical = 14.dp),
+                    Modifier.padding(top = 12.dp).fillMaxWidth().pressable(0.97f) { onLoad() }.mgGlass(RoundedCornerShape(16.dp), 0.18f)
+                        .padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(19.dp))

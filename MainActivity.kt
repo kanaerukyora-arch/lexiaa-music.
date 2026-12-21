@@ -172,10 +172,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 "anime" -> { aiAnimeQ = null; showAnime = true }
                 "cari_anime" -> { aiAnimeQ = arg; showAnime = true }
                 "dracin" -> showDracin = true
-                "terabox" -> showTerabox = true
                 "unduh" -> showMediaDl = true
-                "teks_gambar" -> showTxtImg = true
-                "hd" -> showHd = true
                 "beautyplus" -> showBeautyPlus = true
                 "tools" -> showTools = true
                 "room" -> showRoom = true

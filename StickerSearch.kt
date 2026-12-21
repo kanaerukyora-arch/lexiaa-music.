@@ -445,7 +445,7 @@ fun StickerSearchApp(onClose: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item("hero") {
-                        LxHero("Stiker seru,", "tinggal pilih.", Modifier.padding(horizontal = 18.dp).rise("hero", 0, played))
+                        LxHero("Sticker Whatsapp", modifier = Modifier.padding(horizontal = 18.dp).rise("hero", 0, played))
                     }
                     item("search") {
                         Row(Modifier.padding(horizontal = 16.dp).rise("search", 1, played).fillMaxWidth().mgGlass(CircleShape, 0.08f)

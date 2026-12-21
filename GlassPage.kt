@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Text
@@ -63,14 +64,13 @@ fun LxTopBar(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Judul besar dua baris; baris kedua di atas balok kaca warna karang. */
+/** Judul besar; baris kedua (opsional) di atas balok kaca. */
 @Composable
-fun LxHero(first: String, second: String, modifier: Modifier = Modifier) {
+fun LxHero(first: String, second: String? = null, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(first, color = Color.White, fontFamily = LxFont, fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
-        Box(Modifier.padding(top = 4.dp).mgGlass(androidx.compose.foundation.shape.RoundedCornerShape(12.dp), 0.06f)
-            .drawBehind { drawRect(LxCoral.copy(alpha = 0.72f)) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
-            Text(second, color = Color.White, fontFamily = LxFont, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+        if (second != null) Box(Modifier.padding(top = 6.dp).mgGlass(RoundedCornerShape(14.dp), 0.12f).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Text(second, color = Color.White, fontFamily = LxFont, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

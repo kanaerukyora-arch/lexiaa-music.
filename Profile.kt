@@ -2,6 +2,7 @@ package com.lexiaa.music
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -143,7 +144,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
             Spacer(Modifier.height(14.dp))
             Entrance(2) {
                 MenuGroup(
-                    MenuItem(Icons.Outlined.VerifiedUser, "Lexiaa Verifikasi", "Verifikasi akun menggunakan Magic Link") { nav.page = P_VERIFY }
+                    MenuItem(Icons.Outlined.VerifiedUser, "Alight Motion", "Verifikasi Alight Motion lewat link dari Gmail") { nav.page = P_VERIFY }
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -750,30 +751,52 @@ private fun LexiaaVerificationPage(nav: ProfNav) {
     var magicLink by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf(0) }
-    var message by remember { mutableStateOf("Masukkan email untuk meminta Magic Link.") }
+    var message by remember { mutableStateOf("Masukkan Gmail untuk memulai.") }
     var uid by remember { mutableStateOf("") }
     var plan by remember { mutableStateOf("") }
     var validUntil by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    PageFrame("Lexiaa Verifikasi", { nav.back() }) {
+    PageFrame("Alight Motion", { nav.back() }) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        val fieldShape = RoundedCornerShape(18.dp)
+        val emailOk = email.contains("@") && email.substringAfter('@').contains('.')
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 36.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 260.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(Modifier.fillMaxWidth().surfaceCard(CardShape).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.VerifiedUser, null, tint = Blue, modifier = Modifier.size(30.dp))
-                Text("Verifikasi akun", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("Kirim Magic Link ke email, lalu salin tautan dari inbox untuk menyelesaikan verifikasi.", color = Muted, fontSize = 13.sp)
+            Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(26.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(58.dp).mgGlass(androidx.compose.foundation.shape.CircleShape, 0.16f), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.VerifiedUser, null, tint = Blue, modifier = Modifier.size(28.dp))
+                }
+                Text("Verifikasi Alight Motion", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Selesai dalam beberapa langkah lewat Gmail kamu.", color = Muted, fontSize = 13.sp)
             }
-            OutlinedTextField(
-                value = email, onValueChange = { email = it.trim() }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Alamat email") }, singleLine = true
-            )
-            Button(
-                onClick = {
+            Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(22.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Panduan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                listOf(
+                    "Masukkan alamat Gmail kamu, lalu tekan Kirim Notifikasi.",
+                    "Buka Gmail dan cari email verifikasinya. Cek juga folder Spam.",
+                    "Tekan lama tombol atau link verifikasinya, lalu Salin alamat link. Jangan langsung dibuka.",
+                    "Kembali ke sini, tempel link-nya, tekan Verifikasi, lalu lihat statusnya."
+                ).forEachIndexed { i, step ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(26.dp).mgGlass(androidx.compose.foundation.shape.CircleShape, 0.14f), contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(step, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it.trim() }, modifier = Modifier.fillMaxWidth(), shape = fieldShape,
+                    label = { Text("Alamat Gmail") }, singleLine = true
+                )
+                Button(
+                    onClick = {
                     scope.launch {
-                        busy = true; message = "Mengirim Magic Link…"
+                        busy = true; message = "Mengirim notifikasi…"
                         try {
                             val result = withContext(Dispatchers.IO) {
                                 val body = JSONObject().put("email", email).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -789,22 +812,22 @@ private fun LexiaaVerificationPage(nav: ProfNav) {
                             }
                             if (!result.optBoolean("success")) throw IllegalStateException(result.optString("message", "Gagal mengirim Magic Link"))
                             stage = 1
-                            message = result.optString("message", "Magic Link berhasil dikirim. Periksa inbox email lu.")
+                            message = result.optString("message", "Notifikasi terkirim. Cek Gmail kamu.")
                         } catch (e: Exception) { message = "Gagal: ${e.message ?: "Terjadi kesalahan"}" }
                         finally { busy = false }
                     }
-                }, enabled = !busy && email.contains("@") && email.substringAfter('@').contains('.') , modifier = Modifier.fillMaxWidth()
-            ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Kirim Magic Link") }
-
-            if (stage >= 1) {
-                OutlinedTextField(
-                    value = magicLink, onValueChange = { magicLink = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("URL Magic Link") }, placeholder = { Text("https://…") }, minLines = 2
-                )
-                Button(
-                    onClick = {
+                    }, enabled = !busy && emailOk, modifier = Modifier.fillMaxWidth().height(50.dp), shape = fieldShape
+                ) { Text(if (stage >= 1) "Kirim Ulang Notifikasi" else "Kirim Notifikasi Verifikasi") }
+                if (stage >= 1) {
+                    OutlinedTextField(
+                        value = magicLink, onValueChange = { magicLink = it }, modifier = Modifier.fillMaxWidth(), shape = fieldShape,
+                        label = { Text("Link verifikasi") }, placeholder = { Text("https://…") }, maxLines = 3,
+                        trailingIcon = { TextButton(onClick = { magicLink = clipboard.getText()?.text?.trim().orEmpty() }) { Text("Tempel") } }
+                    )
+                    Button(
+                        onClick = {
                         scope.launch {
-                            busy = true; message = "Memverifikasi Magic Link…"
+                            busy = true; message = "Memverifikasi link…"
                             try {
                                 val uri = android.net.Uri.parse(magicLink.trim())
                                 if (uri.scheme != "https" || uri.host.isNullOrBlank()) throw IllegalArgumentException("Masukkan URL HTTPS yang valid.")
@@ -829,21 +852,27 @@ private fun LexiaaVerificationPage(nav: ProfNav) {
                             } catch (e: Exception) { message = "Gagal: ${e.message ?: "Terjadi kesalahan"}" }
                             finally { busy = false }
                         }
-                    }, enabled = !busy && magicLink.trim().startsWith("https://"), modifier = Modifier.fillMaxWidth()
-                ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Verifikasi") }
-            }
-
-            Column(Modifier.fillMaxWidth().surfaceCard(CardShape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Status", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(message, color = Muted, fontSize = 13.sp)
-                if (uid.isNotBlank()) {
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                    Text("UID: $uid", color = Color.White, fontSize = 13.sp)
-                    Text("Plan: ${plan.ifBlank { "—" }}", color = Color.White, fontSize = 13.sp)
-                    Text("Valid Until: ${validUntil.ifBlank { "—" }}", color = Color.White, fontSize = 13.sp)
+                        }, enabled = !busy && magicLink.trim().startsWith("https://"), modifier = Modifier.fillMaxWidth().height(50.dp), shape = fieldShape
+                    ) { Text("Verifikasi") }
                 }
             }
-            Text("Gunakan hanya email dan tautan milik akun lu sendiri. Magic Link bersifat rahasia; jangan bagikan ke orang lain.", color = Muted, fontSize = 11.sp)
+            Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(22.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Status", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
+                Text(message, color = if (message.startsWith("Gagal")) Color(0xFFFF8A8A) else if (uid.isNotBlank()) Color(0xFF7EE2A0) else Muted, fontSize = 13.sp)
+                if (uid.isNotBlank()) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    listOf("UID" to uid, "Paket" to plan.ifBlank { "—" }, "Berlaku sampai" to validUntil.ifBlank { "—" }).forEach { (k, v) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(k, color = Muted, fontSize = 13.sp)
+                            Text(v, color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            Text("Email dan link kamu dikirim ke server pihak ketiga untuk diproses. Link verifikasi bersifat rahasia, jadi pakai hanya milik akun sendiri.", color = Muted, fontSize = 11.sp)
         }
     }
 }

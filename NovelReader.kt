@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -23,6 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +61,10 @@ private val FONTS: List<Pair<String, FontFamily>> = listOf(
     "Tulisan tangan" to FontFamily.Cursive
 )
 
+private fun Modifier.readerGlass(fg: Color, shape: Shape = CircleShape, a: Float = 0.08f): Modifier = this.clip(shape)
+    .background(Brush.verticalGradient(listOf(fg.copy(alpha = a + 0.04f), fg.copy(alpha = a * 0.5f))))
+    .border(1.dp, Brush.linearGradient(listOf(fg.copy(alpha = 0.28f), fg.copy(alpha = 0.05f), fg.copy(alpha = 0.14f))), shape)
+
 /** 0% = 12sp, 50% = 18sp (ukuran lama), 100% = 30sp. */
 private fun sizeOf(p: Int): Float = if (p <= 50) 12f + p * 0.12f else 18f + (p - 50) * 0.24f
 
@@ -83,11 +90,11 @@ internal fun NovelReaderScreen(
 
     Column(Modifier.fillMaxSize().background(theme.bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(line).clickable { onBack() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).readerGlass(fg).clickable { onBack() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = fg, modifier = Modifier.size(20.dp))
             }
             Text(chapter.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-            Box(Modifier.size(40.dp).clip(CircleShape).background(if (panel) fg.copy(alpha = 0.22f) else line).clickable { panel = !panel }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).readerGlass(fg, a = if (panel) 0.20f else 0.08f).clickable { panel = !panel }, contentAlignment = Alignment.Center) {
                 Text("Aa", color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -107,7 +114,17 @@ internal fun NovelReaderScreen(
         }
 
         AnimatedVisibility(panel) {
-            Column(Modifier.fillMaxWidth().background(line).padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().readerGlass(fg, RoundedCornerShape(26.dp)).padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pengaturan baca", color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Reset", color = fg, fontSize = 12.sp, modifier = Modifier.readerGlass(fg).clickable {
+                        themeId = 0; fontId = 0; percent = 50; prefs.edit().clear().apply()
+                    }.padding(horizontal = 14.dp, vertical = 7.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(32.dp).readerGlass(fg).clickable { panel = false }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, "Tutup", tint = fg, modifier = Modifier.size(18.dp))
+                    }
+                }
                 Text("Tema · ${theme.name}", color = soft, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(THEMES.size) { i ->
@@ -142,9 +159,9 @@ internal fun NovelReaderScreen(
         }
 
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("‹ Sebelumnya", color = if (index > 0) fg else soft, modifier = Modifier.clickable(enabled = index > 0) { onChapter(index - 1) }.padding(8.dp))
+            Text("‹ Sebelumnya", color = if (index > 0) fg else soft, fontSize = 13.sp, modifier = Modifier.readerGlass(fg).clickable(enabled = index > 0) { onChapter(index - 1) }.padding(horizontal = 18.dp, vertical = 11.dp))
             Text("${index + 1}/$total", color = soft, fontSize = 11.sp)
-            Text("Selanjutnya ›", color = if (index < total - 1) fg else soft, modifier = Modifier.clickable(enabled = index < total - 1) { onChapter(index + 1) }.padding(8.dp))
+            Text("Selanjutnya ›", color = if (index < total - 1) fg else soft, fontSize = 13.sp, modifier = Modifier.readerGlass(fg).clickable(enabled = index < total - 1) { onChapter(index + 1) }.padding(horizontal = 18.dp, vertical = 11.dp))
         }
     }
 }

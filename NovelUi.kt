@@ -90,8 +90,6 @@ fun NovelApp(onClose: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var text by remember { mutableStateOf<NovelText?>(null) }
-    var fontSize by remember { mutableFloatStateOf(18f) }
-    var darkReader by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
     fun loadHome(force: Boolean = false) {
@@ -250,44 +248,12 @@ fun NovelApp(onClose: () -> Unit) {
                         onRead = { i -> openChapter(n, chapters, i) }, onRetry = { loadDetail(n) }
                     )
                 }
-                is NovelPage.Reader -> Column(Modifier.fillMaxSize().background(NvBg).statusBarsPadding()) {
-                    NvOldHeader { back() }
-                val bg = if (darkReader) NvBg else Color(0xFFF4F0E8)
-                val fg = if (darkReader) Color(0xFFE7EAF1) else Color(0xFF242424)
-                Column(Modifier.fillMaxSize().background(bg)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.chapter.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Aa", color = fg, modifier = Modifier.clickable { fontSize = if (fontSize >= 22f) 16f else fontSize + 1f }.padding(8.dp))
-                        Text(if (darkReader) "☼" else "☾", color = fg, modifier = Modifier.clickable { darkReader = !darkReader }.padding(8.dp))
-                    }
-                    if (loading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 23.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-                        item { Text(text?.title ?: p.chapter.title, color = fg, fontSize = (fontSize + 3).sp, fontWeight = FontWeight.Bold, lineHeight = (fontSize + 10).sp) }
-                        if (text?.paragraphs.isNullOrEmpty()) item { Text(error.ifBlank { "Konten chapter tidak terbaca." }, color = fg, fontSize = fontSize.sp) }
-                        items(text?.paragraphs ?: emptyList()) { para ->
-                            if (para.startsWith(NOVEL_IMG)) AsyncImage(para.removePrefix(NOVEL_IMG), null, Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.FillWidth)
-                            else Text(para, color = fg, fontSize = fontSize.sp, lineHeight = (fontSize * 1.7f).sp)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("‹ Sebelumnya", color = if (p.index > 0) fg else NvMuted, modifier = Modifier.clickable(enabled = p.index > 0) { openChapter(p.item, p.chapters, p.index - 1) }.padding(8.dp))
-                        Text("${p.index + 1}/${p.chapters.size}", color = NvMuted, fontSize = 11.sp)
-                        Text("Selanjutnya ›", color = if (p.index < p.chapters.lastIndex) fg else NvMuted, modifier = Modifier.clickable(enabled = p.index < p.chapters.lastIndex) { openChapter(p.item, p.chapters, p.index + 1) }.padding(8.dp))
-                    }
-                }
-                }
+                is NovelPage.Reader -> NovelReaderScreen(
+                    chapter = p.chapter, text = text, loading = loading, error = error,
+                    index = p.index, total = p.chapters.size, onBack = { back() },
+                    onChapter = { openChapter(p.item, p.chapters, it) }
+                )
             }
         }
     }
 }
-
-@Composable
-private fun NvOldHeader(onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(24.dp).clickable { onBack() })
-        Spacer(Modifier.width(14.dp))
-        Text("LEXIAA NOVEL", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text("LEXIAA", color = NvMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-}
-

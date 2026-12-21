@@ -138,7 +138,6 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var showRoom by rememberSaveable { mutableStateOf(false) } // dengarkan bersama (menutupi seluruh layar; musik tetap jalan kalau ditutup)
     var showStickerSearch by rememberSaveable { mutableStateOf(false) } // pencarian sticker pack Sticker.ly
     var showNovel by rememberSaveable { mutableStateOf(false) } // Lexiaa Novel (menutupi seluruh layar)
-    var showTemplate by rememberSaveable { mutableStateOf(false) } // Template Viral
     var splash by rememberSaveable { mutableStateOf(!Perf.low) } // animasi buka aplikasi, sekali per buka
     val appCtx = LocalContext.current
     // kalau saklar "Beri tahu saat ada pembaruan" nyala: cek rilis baru sekali pas aplikasi dibuka
@@ -225,7 +224,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onTemplate = { showTemplate = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true }, onStickers = { showStickerSearch = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true }, onStickers = { showStickerSearch = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -340,10 +339,6 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             NovelApp(onClose = { showNovel = false })
         }
 
-        AnimatedVisibility(showTemplate, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            TemplateViralApp(onClose = { showTemplate = false })
-        }
-
         if (splash) SplashOverlay { splash = false }
     }
     }
@@ -352,7 +347,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showTxtImg && !showHd && !showBeautyPlus && !showVirtualNumber && !showTools && !showAi && !showNovel && !showTemplate && !showRoom && !showStickerSearch) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showTxtImg && !showHd && !showBeautyPlus && !showVirtualNumber && !showTools && !showAi && !showNovel && !showRoom && !showStickerSearch) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu

@@ -565,7 +565,7 @@ if(b.length){b[0].click();return 'ok';}return 'none';
     }
 
     private suspend fun renderHtml(url: String): String = withPage(url) { wv ->
-        waitUntil(wv, "document.querySelectorAll('p').length>3", 25_000)
+        waitUntil(wv, "document.querySelectorAll('p,img').length>3", 25_000)
         delay(600)
         js(wv, "document.documentElement.outerHTML")
     }
@@ -591,6 +591,7 @@ if(b.length){b[0].click();return 'ok';}return 'none';
     }
 
     private val junkRe = Regex("(?i)(^iklan\\b|baca tanpa iklan|diterjemahkan resmi|hanya baca di portal|archtranslation\\.com|menit baca|^bagaimana perasaanmu|^hak cipta karya asli|suka\\(\\d+\\))")
+    private val BLOCK_TAGS = setOf("p", "img", "figure", "picture")
     private val sepRe = Regex("(?:\\s|◇|◆|\\*|✦|\\\\u25c7)+")
 
     private fun parseChapter(doc: Document, chapter: NovelChapter): NovelText? {
@@ -599,9 +600,11 @@ if(b.length){b[0].click();return 'ok';}return 'none';
         val prev = doc.select("a[href*=\"/chapter/\"]").firstOrNull { it.text().contains("Sebelumnya", true) || it.text().trim().equals("Prev", true) }?.absUrl("href")?.takeIf { it.startsWith("http") }
         val next = doc.select("a[href*=\"/chapter/\"]").firstOrNull { val t = it.text(); t.contains("Selanjutnya", true) || t.contains("Berikutnya", true) || t.contains("Next", true) }?.absUrl("href")?.takeIf { it.startsWith("http") }
         doc.select("script,style,noscript,svg,button,form,iframe,nav").remove()
+        // wadah isi = elemen dengan anak paling banyak yang berupa paragraf ATAU gambar (chapter ilustrasi nyaris tanpa <p>)
+        fun blocks(e: Element) = e.children().count { it.tagName() in BLOCK_TAGS || (it.tagName() == "div" && it.selectFirst("img") != null) }
         val root: Element? = doc.select("div, article, section, main")
-            .maxByOrNull { e -> e.children().count { it.tagName() == "p" } }
-            ?.takeIf { r -> r.children().count { it.tagName() == "p" } >= 3 }
+            .maxByOrNull { e -> blocks(e) }
+            ?.takeIf { r -> blocks(r) >= 3 }
         val out = ArrayList<String>()
         fun addText(raw: String) {
             val t = raw.replace("u25c7", "◇").replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
@@ -609,17 +612,19 @@ if(b.length){b[0].click();return 'ok';}return 'none';
             out.add(if (sepRe.matches(t)) "◇ ◇ ◇" else t)
         }
         fun addImg(img: Element) {
-            val src = img.absUrl("src").ifBlank { img.absUrl("data-src") }
-            if (src.startsWith("http") && !src.contains("avatar", true) && !src.contains("/icons/", true)) out.add(NOVEL_IMG + src)
+            val cands = listOf("data-src", "data-lazy-src", "data-original", "src").map { img.absUrl(it) }
+            val src = cands.firstOrNull { it.startsWith("http") }.orEmpty()
+            if (src.isNotBlank() && !src.contains("avatar", true) && !src.contains("/icons/", true) && out.lastOrNull() != NOVEL_IMG + src) out.add(NOVEL_IMG + src)
         }
         fun addFrom(el: Element) {
             when (el.tagName()) {
                 "p", "blockquote", "h2", "h3", "h4", "li" -> { el.select("img").forEach { addImg(it) }; addText(el.text()) }
                 "img" -> addImg(el)
                 else -> {
-                    val ps = el.select("p")
-                    if (ps.isNotEmpty()) ps.forEach { addFrom(it) }
-                    else { el.select("img").forEach { addImg(it) }; addText(el.text()) }
+                    if (el.children().isNotEmpty()) {
+                        addText(el.ownText())
+                        el.children().forEach { addFrom(it) }
+                    } else addText(el.text())
                 }
             }
         }
@@ -631,7 +636,7 @@ if(b.length){b[0].click();return 'ok';}return 'none';
         // baris pertama sering mengulang subjudul bab -> buang
         val sub = title.substringAfter(':', "").trim()
         if (out.isNotEmpty() && sub.isNotBlank() && out[0].equals(sub, true)) out.removeAt(0)
-        if (out.count { !it.startsWith(NOVEL_IMG) } < 2) return null
+        if (out.count { !it.startsWith(NOVEL_IMG) } < 2 && out.none { it.startsWith(NOVEL_IMG) }) return null
         return NovelText(title, out.take(3000), prev, next)
     }
 }

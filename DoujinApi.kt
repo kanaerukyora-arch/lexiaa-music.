@@ -90,7 +90,7 @@ object Doujin {
         }
 
         override fun lookup(hostname: String): List<java.net.InetAddress> {
-            if (!hostname.contains("desu") && !hostname.contains("dojing") && !hostname.contains("komiktap") && !hostname.contains("komikdewasa")) return okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (!hostname.contains("desu") && !hostname.contains("dojing") && !hostname.contains("komiktap") && !hostname.contains("komikdewasa") && !hostname.contains("areakomik") && !hostname.contains("gudangkomik")) return okhttp3.Dns.SYSTEM.lookup(hostname)
             val now = System.currentTimeMillis()
             memo[hostname]?.let { (t, l) -> if (now - t < 10 * 60_000L) return l }
             val l = doh(hostname)
@@ -200,12 +200,13 @@ object Doujin {
         if (url.contains("X-Amz-Signature")) return true
         val h = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").lowercase()
         if (h.isBlank()) return false
-        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net") || h.endsWith("komiktap.info") || h.endsWith("uqni.net") || h.endsWith("komikdewasa.art") || h.contains("warungkomik")
+        return h in imgHosts || h in HOSTS || h.endsWith("desu.pics") || h.endsWith("desu.xxx") || h.endsWith("desu.photos") || h.endsWith("doujindesu.tv") || h.endsWith("dojing.net") || h.endsWith("areakomik.com") || h.endsWith("gudangkomik.top") || h.endsWith("komiktap.info") || h.endsWith("uqni.net") || h.endsWith("komikdewasa.art") || h.contains("warungkomik")
     }
     /** CDN gambar cuma melayani yang datang dari situs aslinya (host yang lagi aktif) */
     fun referer(url: String): String = when {
         url.contains("dojing.net") -> "https://dojing.net/"
         url.contains("komiktap.info") || url.contains("uqni.net") -> "https://komiktap.info/"
+        url.contains("areakomik") || url.contains("gudangkomik") -> "https://areakomik.com/"
         url.contains("komikdewasa") || url.contains("warungkomik") -> "https://komikdewasa.art/"
         else -> "https://$host/"
     }
@@ -716,9 +717,12 @@ object Doujin {
     @Volatile var useDojing: Boolean = true
     @Volatile var useKomiktap: Boolean = true
     @Volatile var useKomdew: Boolean = true
+    @Volatile var useArea: Boolean = true
+    /** filter tipe ala areakomik: "" = semua; manga|manhwa|manhua|lokal|toon = hanya AreaKomik dengan tipe itu */
+    @Volatile var typeFilter: String = ""
 
-    private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap }, Komikdewasa.takeIf { useKomdew })
-    private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap, Komikdewasa).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
+    private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap }, Komikdewasa.takeIf { useKomdew }, AreaKomikSite.takeIf { useArea })
+    private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap, Komikdewasa, AreaKomikSite).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
 
     private fun <T> interleave(lists: List<List<T>>): List<T> {
         val out = ArrayList<T>(lists.sumOf { it.size })
@@ -733,6 +737,7 @@ object Doujin {
     private fun <T> allFailed(rs: List<Result<T>>): Boolean = rs.all { it.isFailure }
 
     suspend fun home(): List<Manga> {
+        if (typeFilter.isNotBlank()) return AreaKomikSite.listTyped(null, 1, typeFilter).items
         val ss = sites()
         if (ss.isEmpty()) return homeDesu()
         val rs = listOf(attempt { homeDesu() }) + ss.map { s -> attempt { s.list(null, 1).items } }
@@ -742,6 +747,7 @@ object Doujin {
     }
 
     suspend fun latest(want: Int): List<LatestItem> {
+        if (typeFilter.isNotBlank()) return AreaKomikSite.latestTyped(typeFilter).take(want)
         val ss = sites()
         if (ss.isEmpty()) return latestDesu(want)
         val rs = listOf(attempt { latestDesu(want) }) + ss.map { s -> attempt { s.latest() } }
@@ -750,6 +756,12 @@ object Doujin {
     }
 
     suspend fun list(q: MQuery, offset: Int): MPage {
+        if (typeFilter.isNotBlank()) {
+            val t = q.title?.takeIf { it.isNotBlank() }
+            val page = offset / AreaKomikSite.pageSize.coerceAtLeast(1) + 1
+            val r = AreaKomikSite.listTyped(t, page, typeFilter)
+            return MPage(r.items, offset + r.items.size + if (r.hasNext) 1 else 0)
+        }
         val ss = sites()
         if (ss.isEmpty()) return listDesu(q, offset)
         val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }

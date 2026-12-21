@@ -28,13 +28,13 @@ import java.util.concurrent.ConcurrentHashMap
 class MsListing(val items: List<Manga>, val hasNext: Boolean)
 
 /** Situs bertema WordPress MangaStream (Dojing, Komiktap): HTML sama, beda host + pola URL bab. */
-class MsSite(val tagId: String, private val host: String, private val label: String, private val chapterInfix: String, private val seg: String = "manga") {
+open class MsSite(val tagId: String, private val host: String, protected val label: String, private val chapterInfix: String, private val seg: String = "manga") {
     private val TAG_ID = tagId
     private val TAG = label
     private val HOST = host
-    private val BASE = "https://$host"
-    private val H1 = 30 * 60_000L
-    private val H6 = 6 * 3_600_000L
+    protected val BASE = "https://$host"
+    protected val H1 = 30 * 60_000L
+    protected val H6 = 6 * 3_600_000L
 
     @Volatile var pageSize = 20
     @Volatile private var httpSkipUntil = 0L
@@ -46,7 +46,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
 
     // ---------------------------------------------------------------- HTTP
 
-    private suspend fun fetch(path: String, ttl: Long): Pair<String, String> = withContext(Dispatchers.IO) {
+    protected suspend fun fetch(path: String, ttl: Long): Pair<String, String> = withContext(Dispatchers.IO) {
         val url = if (path.startsWith("http")) path else BASE + path
         val now = System.currentTimeMillis()
         mem[url]?.let { (t, b) -> if (now - t < ttl) return@withContext url to b }
@@ -96,7 +96,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
 
     // ---------------------------------------------------------------- parser
 
-    private fun imgOf(img: Element?): String? {
+    protected fun imgOf(img: Element?): String? {
         if (img == null) return null
         for (k in listOf("data-src", "data-lazy-src", "src")) {
             val v = img.absUrl(k).ifBlank { img.attr(k) }.trim()
@@ -142,7 +142,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
     // ---------------------------------------------------------------- publik
 
     /** term kosong = semua judul urut update. page mulai dari 1. */
-    suspend fun list(term: String?, page: Int): MsListing {
+    open suspend fun list(term: String?, page: Int): MsListing {
         val path = when {
             !term.isNullOrBlank() -> if (page > 1) "/page/$page/?s=${enc(term)}" else "/?s=${enc(term)}"
             else -> "/$seg/?page=$page&order=update"
@@ -158,7 +158,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         return MsListing(cards.map { it.manga }, next)
     }
 
-    suspend fun latest(): List<LatestItem> {
+    open suspend fun latest(): List<LatestItem> {
         val (u, body) = fetch("/", H1)
         val doc = Jsoup.parse(body, u)
         val sec = doc.select(".bixbox").firstOrNull { val h = it.selectFirst(".releases h2")?.text().orEmpty(); h.contains("Terbaru", true) || h.contains("Latest", true) } ?: doc
@@ -172,7 +172,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         }
     }
 
-    suspend fun detail(m: Manga): Manga {
+    open suspend fun detail(m: Manga): Manga {
         val slug = slugOfId(m.id)
         val (u, body) = fetch("/$seg/$slug/", H6)
         val d = Jsoup.parse(body, u)
@@ -188,7 +188,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         )
     }
 
-    suspend fun chapters(m: Manga): List<MChapter> {
+    open suspend fun chapters(m: Manga): List<MChapter> {
         val slug = slugOfId(m.id)
         val (u, body) = fetch("/$seg/$slug/", H6)
         val d = Jsoup.parse(body, u)
@@ -220,7 +220,7 @@ class MsSite(val tagId: String, private val host: String, private val label: Str
         return out.distinct()
     }
 
-    suspend fun pages(c: MChapter): List<String> {
+    open suspend fun pages(c: MChapter): List<String> {
         val slug = slugOfId(c.id)
         val first = try {
             val (u, body) = fetch("/$slug/", H6)

@@ -242,7 +242,7 @@ fun MangaApp(initialSearch: String? = null, onClose: () -> Unit) {
         val q = initialSearch?.trim().orEmpty()
         if (q.isNotEmpty() && stack.isEmpty()) stack.add(MDest.Browse(MQuery(), true, MBrowseState().also { it.text = q; it.focused = true }))
     }
-    LaunchedEffect(ms.kind, ms.lang) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
+    LaunchedEffect(ms.kind, ms.lang, ms.djType) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) { // blokir ketukan tembus ke aplikasi di belakang
         AnimatedContent(
@@ -282,7 +282,7 @@ class MangaHomeData {
     var failed by mutableStateOf(false)
 
     suspend fun load(ms: MangaStore) {
-        val k = "${ms.kind}|${ms.lang}"
+        val k = "${ms.kind}|${ms.lang}|${ms.djType}"
         if (k == key && !failed) return
         key = ""; hero = null; latest = null; rows.clear(); failed = false
         val langs = MKinds[ms.kind].langs
@@ -390,6 +390,15 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 Spacer(Modifier.height(18.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(GenreNames) { g -> MgChip(g, false) { openGenre(g) } }
+                }
+            }
+            // ---- Doujin: filter tipe (Semua / Manga / Manhwa / Manhua / Lokal / Toon)
+            if (Doujin.isKind(langs)) item {
+                Spacer(Modifier.height(18.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("" to "Semua", "manga" to "Manga", "manhwa" to "Manhwa", "manhua" to "Manhua", "lokal" to "Lokal", "toon" to "Toon")) { (v, label) ->
+                        MgChip(label, ms.djType == v) { if (ms.djType != v) ms.chooseDjType(v) }
+                    }
                 }
             }
             // ---- lanjut baca
@@ -808,6 +817,13 @@ fun MangaSettingsDialog(ms: MangaStore, showLang: Boolean, onDismiss: () -> Unit
                         Text(tx("Tambah judul dari komikdewasa.art (lewat WebView, bisa lebih lambat)"), color = MgMuted, fontSize = 12.sp)
                     }
                     LexSwitch(ms.djKd) { ms.chooseDjKd(it) }
+                }
+                if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tx("Doujin: sumber AreaKomik"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tx("Tambah judul dari areakomik.com. Filter tipe (Manga/Manhwa/…) selalu pakai AreaKomik"), color = MgMuted, fontSize = 12.sp)
+                    }
+                    LexSwitch(ms.djArea) { ms.chooseDjArea(it) }
                 }
                 if (showLang && ms.adultOk) Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

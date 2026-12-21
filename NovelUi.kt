@@ -2,6 +2,7 @@ package com.lexiaa.music
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -31,18 +32,25 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val NvBg = Color(0xFF090B10)
-private val NvCard = Color(0xFF171B25)
 private val NvMuted = Color(0xFF9AA3B5)
+
 private sealed class NovelPage {
     data object Home : NovelPage()
-    data class Browse(val heading: String, val source: NovelSource, val country: String?, val genre: String?) : NovelPage()
+    data class Browse(val heading: String, val country: String?, val genre: String?) : NovelPage()
     data object Search : NovelPage()
     data object Library : NovelPage()
     data class Detail(val item: NovelItem) : NovelPage()
     data class Reader(val item: NovelItem, val chapter: NovelChapter, val chapters: List<NovelChapter>, val index: Int) : NovelPage()
+}
+
+private fun browseTitle(country: String?, genre: String?): String = when {
+    genre != null && country != null -> genre + " · " + (ARCH_COUNTRIES.firstOrNull { it.first == country }?.second ?: country)
+    genre != null -> genre
+    else -> nvCountryHeading(country)
 }
 
 @Composable
@@ -50,27 +58,30 @@ fun NovelApp(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NovelStore.get(context) }
     remember { NovelScraper.init(context) }
-    var source by remember { mutableStateOf(NovelSource.ARCH) }
     var page by remember { mutableStateOf<NovelPage>(NovelPage.Home) }
     var detailFrom by remember { mutableStateOf<NovelPage>(NovelPage.Home) }
     // beranda
     var archHome by remember { mutableStateOf<ArchScraper.ArchHome?>(null) }
-    var sakuraHome by remember { mutableStateOf<List<NovelItem>?>(null) }
     var homeError by remember { mutableStateOf("") }
     val homeList = rememberLazyListState()
-    // jelajah (genre / negara)
+    // jelajah (negara / genre)
     var bItems by remember { mutableStateOf<List<NovelItem>>(emptyList()) }
     var bLoading by remember { mutableStateOf(false) }
     var bMore by remember { mutableStateOf(false) }
     var bCanMore by remember { mutableStateOf(false) }
     var bError by remember { mutableStateOf("") }
     var bPage by remember { mutableIntStateOf(1) }
+    val bTick = remember { intArrayOf(0) }
     // cari
     var query by remember { mutableStateOf("") }
+    var sGenre by remember { mutableStateOf<String?>(null) }
     var sItems by remember { mutableStateOf<List<NovelItem>>(emptyList()) }
     var sLoading by remember { mutableStateOf(false) }
     var sError by remember { mutableStateOf("") }
     var sSearched by remember { mutableStateOf(false) }
+    var recs by remember { mutableStateOf<List<NovelItem>>(emptyList()) }
+    var sJob by remember { mutableStateOf<Job?>(null) }
+    val sTick = remember { intArrayOf(0) }
     // koleksi
     var libTab by remember { mutableIntStateOf(0) }
     // detail & pembaca
@@ -84,61 +95,86 @@ fun NovelApp(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     fun loadHome(force: Boolean = false) {
-        val src = source
         homeError = ""
         scope.launch {
-            try {
-                if (src == NovelSource.ARCH) archHome = ArchScraper.home(force)
-                else sakuraHome = NovelScraper.latest(NovelSource.SAKURA, 1)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (src == source) homeError = e.message ?: "Gagal memuat beranda" }
+            try { archHome = ArchScraper.home(force) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { homeError = e.message ?: "Gagal memuat beranda" }
         }
     }
     fun loadBrowse(p: NovelPage.Browse, pg: Int) {
+        val my = ++bTick[0]
         if (pg == 1) { bLoading = true; bError = ""; bItems = emptyList(); bCanMore = false } else bMore = true
         scope.launch {
             try {
-                val r = NovelScraper.browse(p.source, p.country, p.genre, pg)
+                val r = NovelScraper.browse(p.country, p.genre, pg)
+                if (bTick[0] != my) return@launch
                 bItems = if (pg == 1) r else (bItems + r).distinctBy { it.id }
                 bPage = pg
                 bCanMore = r.size >= 10
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (pg == 1) bError = e.message ?: "Gagal memuat" else bCanMore = false }
-            finally { bLoading = false; bMore = false }
+            catch (e: Exception) { if (bTick[0] == my) { if (pg == 1) bError = e.message ?: "Gagal memuat" else bCanMore = false } }
+            finally { if (bTick[0] == my) { bLoading = false; bMore = false } }
         }
     }
     fun openBrowse(heading: String, country: String?, genre: String?) {
-        val p = NovelPage.Browse(heading, source, country, genre)
+        val p = NovelPage.Browse(heading, country, genre)
         bPage = 1
         page = p
         loadBrowse(p, 1)
     }
+    fun shuffleRecs() {
+        val h = archHome ?: return
+        recs = (h.popular + h.japan + h.intl + h.local + h.hero + h.latest.map { it.item }).distinctBy { it.id }.shuffled().take(24)
+    }
     fun runSearch() {
         val q = query.trim()
-        if (q.isBlank()) return
+        val g = sGenre
+        sJob?.cancel()
+        val my = ++sTick[0]
+        if (q.isBlank() && g == null) { sItems = emptyList(); sSearched = false; sError = ""; sLoading = false; return }
         sLoading = true; sError = ""; sSearched = true; sItems = emptyList()
-        val src = source
+        sJob = scope.launch {
+            try {
+                val r = if (q.isBlank()) NovelScraper.browse(null, g, 1)
+                else {
+                    val all = NovelScraper.search(q, 1)
+                    // filter genre di sisi aplikasi hanya kalau hasil pencarian memang membawa info genre
+                    if (g == null || all.none { it.genres.isNotEmpty() }) all else all.filter { n -> n.genres.any { it.equals(g, true) } }
+                }
+                if (sTick[0] == my) sItems = r.distinctBy { it.id }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (sTick[0] == my) sError = e.message ?: "Gagal mencari" }
+            finally { if (sTick[0] == my) sLoading = false }
+        }
+    }
+    fun loadDetail(n: NovelItem) {
+        loading = true; error = ""
         scope.launch {
-            try { sItems = NovelScraper.search(src, q, 1) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { sError = e.message ?: "Gagal mencari" }
-            finally { sLoading = false }
+            try {
+                val (updated, list) = NovelScraper.detail(n)
+                if (selected?.id == n.id) {
+                    // cover jangan sampai hilang: pakai cover baru, kalau kosong tetap cover dari kartu asal
+                    val fixed = updated.copy(cover = updated.cover ?: n.cover)
+                    selected = fixed; chapters = list
+                    store.opened(fixed)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (selected?.id == n.id) error = e.message ?: "Gagal memuat detail" }
+            finally { if (selected?.id == n.id) loading = false }
         }
     }
     fun openNovel(n: NovelItem) {
-        detailFrom = page; selected = n; store.opened(n); page = NovelPage.Detail(n); loading = true; error = ""
-        scope.launch {
-            try { val (updated, list) = NovelScraper.detail(sourceFor(n), n); selected = updated; chapters = list; page = NovelPage.Detail(updated) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Gagal memuat detail" }
-            finally { loading = false }
-        }
+        detailFrom = page; selected = n; store.opened(n); chapters = emptyList()
+        page = NovelPage.Detail(n)
+        loadDetail(n)
     }
     fun openChapter(n: NovelItem, list: List<NovelChapter>, index: Int) {
         val c = list.getOrNull(index) ?: return
         store.setProgress(n, index)
         page = NovelPage.Reader(n, c, list, index); text = null; loading = true; error = ""
         scope.launch {
-            try { text = NovelScraper.read(sourceFor(n), c) }
+            try { text = NovelScraper.read(c) }
             catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Gagal memuat isi chapter" }
             finally { loading = false }
         }
@@ -152,34 +188,52 @@ fun NovelApp(onClose: () -> Unit) {
         }
     }
     BackHandler { back() }
-    LaunchedEffect(source) {
-        homeError = ""
-        if (page == NovelPage.Home && ((source == NovelSource.ARCH && archHome == null) || (source == NovelSource.SAKURA && sakuraHome == null))) loadHome()
+    LaunchedEffect(Unit) { loadHome() }
+    // rekomendasi acak buat halaman cari (dari beranda; kalau beranda gagal, dari katalog)
+    LaunchedEffect(page, archHome, homeError) {
+        if (page != NovelPage.Search || recs.isNotEmpty()) return@LaunchedEffect
+        if (archHome != null) shuffleRecs()
+        else if (homeError.isNotBlank()) recs = runCatching { NovelScraper.latest(1) }.getOrDefault(emptyList()).distinctBy { it.id }.shuffled().take(24)
     }
 
     Box(Modifier.fillMaxSize().background(NvBg)) {
-        AnimatedContent(page, transitionSpec = { (slideInHorizontally { it / 8 } + fadeIn()) togetherWith fadeOut() }, label = "novel_page") { p ->
+        AnimatedContent(
+            page,
+            transitionSpec = { (fadeIn(tween(340)) + slideInHorizontally(tween(380)) { it / 10 }) togetherWith fadeOut(tween(160)) },
+            label = "novel_page"
+        ) { p ->
             when (p) {
                 NovelPage.Home -> NovelHomeScreen(
-                    source = source, onSource = { s -> source = s },
-                    arch = archHome, sakura = sakuraHome, error = homeError, store = store, listState = homeList,
+                    arch = archHome, error = homeError, store = store, listState = homeList,
                     onBack = { back() },
-                    onSearch = { query = ""; sItems = emptyList(); sSearched = false; sError = ""; page = NovelPage.Search },
+                    onSearch = { query = ""; sGenre = null; sItems = emptyList(); sSearched = false; sError = ""; sJob?.cancel(); shuffleRecs(); page = NovelPage.Search },
                     onLibrary = { page = NovelPage.Library },
                     onOpen = { n -> openNovel(n) },
                     onBrowse = { h, c, g -> openBrowse(h, c, g) },
                     onRetry = { loadHome(true) }
                 )
                 is NovelPage.Browse -> NovelGridScreen(
-                    title = p.heading, sub = p.source.label, items = bItems, loading = bLoading, loadingMore = bMore, canMore = bCanMore, error = bError,
+                    title = p.heading, sub = "ArchNovel", items = bItems, loading = bLoading, loadingMore = bMore, canMore = bCanMore, error = bError,
                     emptyText = "Tidak ada novel untuk filter ini.", onBack = { back() }, onOpen = { n -> openNovel(n) },
                     onMore = { loadBrowse(p, bPage + 1) }, onRetry = { loadBrowse(p, 1) }
+                ) {
+                    Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NvCountryRow(p.country, 0.dp) { code, _ ->
+                            if (code != p.country) {
+                                if (code == null && p.genre == null) page = NovelPage.Home
+                                else openBrowse(browseTitle(code, p.genre), code, p.genre)
+                            }
+                        }
+                        NvGenreRow(p.genre, 0.dp) { g -> openBrowse(browseTitle(p.country, g), p.country, g) }
+                    }
+                }
+                NovelPage.Search -> NovelSearchScreen(
+                    query = query, onQuery = { query = it }, onSubmit = { runSearch() },
+                    genre = sGenre, onGenre = { sGenre = it; runSearch() },
+                    items = sItems, recs = recs, showRecs = !sSearched,
+                    loading = sLoading, error = sError, emptyText = "Tidak ada hasil. Coba judul atau genre lain.",
+                    onShuffle = { shuffleRecs() }, onBack = { back() }, onOpen = { n -> openNovel(n) }, onRetry = { runSearch() }
                 )
-                NovelPage.Search -> NovelGridScreen(
-                    title = "Cari novel", sub = source.label, items = sItems, loading = sLoading, loadingMore = false, canMore = false, error = sError,
-                    emptyText = if (sSearched) "Tidak ada hasil. Coba judul lain." else "Ketik judul lalu tekan cari.",
-                    onBack = { back() }, onOpen = { n -> openNovel(n) }, onMore = {}, onRetry = { runSearch() }
-                ) { NovelSearchField(query, { query = it }, { runSearch() }) }
                 NovelPage.Library -> NovelGridScreen(
                     title = "Koleksi", sub = "Tersimpan & riwayat baca",
                     items = if (libTab == 0) store.saved.toList() else store.history.toList(),
@@ -187,39 +241,14 @@ fun NovelApp(onClose: () -> Unit) {
                     emptyText = if (libTab == 0) "Belum ada novel tersimpan." else "Belum ada riwayat baca.",
                     onBack = { back() }, onOpen = { n -> openNovel(n) }, onMore = {}, onRetry = {}
                 ) { Box(Modifier.padding(top = 16.dp)) { MgSegment(listOf("Tersimpan " + store.saved.size, "Riwayat"), libTab) { libTab = it } } }
-                is NovelPage.Detail -> Column(Modifier.fillMaxSize().background(NvBg).statusBarsPadding()) {
-                    NvOldHeader { back() }
-                val n = selected ?: p.item
-                Column(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item {
-                            Row(verticalAlignment = Alignment.Top) {
-                                AsyncImage(n.cover, null, Modifier.width(112.dp).height(156.dp).clip(RoundedCornerShape(12.dp)))
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(n.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                    if (n.author.isNotBlank()) Text(n.author, color = NvMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
-                                    Text(sourceFor(n).label, color = Color(0xFF9AB7FF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-                                    Text(if (store.isSaved(n)) "Tersimpan" else "Simpan novel", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(9.dp)).background(NvCard).clickable { store.toggle(n) }.padding(9.dp))
-                                }
-                            }
-                            if (n.synopsis.isNotBlank()) Text(n.synopsis, color = NvMuted, fontSize = 13.sp, lineHeight = 20.sp)
-                            if (n.genres.isNotEmpty()) Text(n.genres.joinToString(" · "), color = Color(0xFF9AB7FF), fontSize = 11.sp)
-                            val prog = store.progress(n)
-                            if (prog in chapters.indices) Text("LANJUT BACA · ${chapters[prog].title}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF30394D)).clickable { openChapter(n, chapters, prog) }.padding(14.dp))
-                            Text("DAFTAR CHAPTER", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
-                        }
-                        if (loading && chapters.isEmpty()) item { CircularProgressIndicator(color = Color(0xFF9AB7FF)) }
-                        items(chapters.size) { i ->
-                            val c = chapters[i]
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(NvCard).clickable { openChapter(n, chapters, i) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) { Text(if (c.locked) "🔒 ${c.title}" else c.title, color = if (c.locked) NvMuted else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium); if (c.date.isNotBlank()) Text(c.date, color = NvMuted, fontSize = 10.sp) }
-                                Text("BACA  ›", color = Color(0xFF9AB7FF), fontSize = 11.sp)
-                            }
-                        }
-                        if (!loading && chapters.isEmpty()) item { Text(error.ifBlank { "Daftar chapter belum ditemukan dari struktur halaman ini." }, color = NvMuted, fontSize = 12.sp) }
-                    }
-                }
+                is NovelPage.Detail -> {
+                    val n = selected?.takeIf { it.id == p.item.id } ?: p.item
+                    NovelDetailScreen(
+                        item = n, chapters = chapters, loading = loading, error = error,
+                        saved = store.isSaved(n), progress = store.progress(n),
+                        onBack = { back() }, onToggleSave = { store.toggle(n) },
+                        onRead = { i -> openChapter(n, chapters, i) }, onRetry = { loadDetail(n) }
+                    )
                 }
                 is NovelPage.Reader -> Column(Modifier.fillMaxSize().background(NvBg).statusBarsPadding()) {
                     NvOldHeader { back() }
@@ -262,4 +291,3 @@ private fun NvOldHeader(onBack: () -> Unit) {
     }
 }
 
-private fun sourceFor(n: NovelItem) = NovelSource.values().firstOrNull { it.name.equals(n.source, true) } ?: NovelSource.SAKURA

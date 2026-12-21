@@ -229,14 +229,14 @@ return 'ok';
         val rating = lines.firstOrNull { Regex("\\d\\.\\d").matches(it) }?.let { "⭐ $it" }
         val info = (badges + listOfNotNull(rating, lastCh, views)).joinToString(" · ")
         val genres = lines.mapNotNull { genresOfLine(it) }.flatten().distinct().take(4)
-        val cover = o.optString("cover").takeIf { it.startsWith("http") }
+        val cover = o.optString("cover").takeIf { it.startsWith("http") } 
         return NovelItem(url, title, url, cover, info, author, genres, "arch")
     }
 
     private fun parseCards(json: String): List<NovelItem> {
         val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
         val out = ArrayList<NovelItem>()
-        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cardItem(it) }?.let { out.add(it) }
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cardItem(it) }?.let { out.add(it.copy(cover = it.cover ?: coverFor(it.url.substringAfterLast('/')))) }
         return out
     }
 
@@ -426,7 +426,7 @@ if(b.length){b[0].click();return 'ok';}return 'none';
 
     private fun slugItem(slug: String): NovelItem {
         val url = "$ORIGIN/novel/$slug"
-        return NovelItem(url, prettySlug(slug), url, null, "Info & cover dimuat saat dibuka", "", emptyList(), "arch")
+        return NovelItem(url, prettySlug(slug), url, coverFor(slug), "Info & cover dimuat saat dibuka", "", emptyList(), "arch")
     }
 
     private suspend fun sitemapPage(page: Int): List<NovelItem> {
@@ -487,7 +487,7 @@ if(b.length){b[0].click();return 'ok';}return 'none';
         }
         val doc = Jsoup.parse(html, novel.url)
         val title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: novel.title
-        val cover = doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.startsWith("http") } ?: novel.cover
+        val cover = doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.startsWith("http") } ?: novel.cover ?: coverFor(novel.url.substringAfterLast('/'))
         val author = labelValue(doc, "Author").ifBlank { novel.author }
         val type = labelValue(doc, "Type")
         val status = labelValue(doc, "Status")

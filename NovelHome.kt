@@ -1,6 +1,13 @@
 package com.lexiaa.music
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -11,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -23,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -74,11 +84,53 @@ private fun NvHeader(title: String, sub: String, onBack: () -> Unit, hPad: andro
     }
 }
 
+/** Muncul perlahan (fade + naik sedikit) saat item pertama kali masuk layar; dipakai di beranda, grid, dan halaman detail. */
+@Composable
+internal fun Reveal(index: Int = 0, content: @Composable () -> Unit) {
+    val a = remember { Animatable(if (Perf.low) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (Perf.low) return@LaunchedEffect
+        delay((index % 6) * 70L)
+        a.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+    }
+    Box(Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 40f }) { content() }
+}
+
 @Composable
 private fun NvSectionHeader(title: String, onMore: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (onMore != null) MgIcon(Icons.AutoMirrored.Rounded.ArrowForward, 34, onClick = onMore)
+    Reveal {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (onMore != null) MgIcon(Icons.AutoMirrored.Rounded.ArrowForward, 34, onClick = onMore)
+        }
+    }
+}
+
+/** Filter negara (kode situs Arch). null = semua. */
+val ARCH_COUNTRIES: List<Pair<String?, String>> = listOf(
+    null to "Semua", "JP" to "Jepang", "KR" to "Korea", "CN" to "Cina", "EN" to "Inggris", "ID" to "Lokal"
+)
+
+fun nvCountryHeading(code: String?): String = when (code) {
+    "JP" -> "Novel Jepang"
+    "KR" -> "Novel Korea"
+    "CN" -> "Novel Cina"
+    "EN" -> "Novel Inggris"
+    "ID" -> "Karya lokal"
+    else -> "Semua novel"
+}
+
+@Composable
+internal fun NvCountryRow(selected: String?, hPad: androidx.compose.ui.unit.Dp = 20.dp, onSelect: (code: String?, label: String) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = hPad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(ARCH_COUNTRIES) { (code, label) -> MgChip(label, code == selected) { onSelect(code, label) } }
+    }
+}
+
+@Composable
+internal fun NvGenreRow(selected: String?, hPad: androidx.compose.ui.unit.Dp = 20.dp, onSelect: (String?) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = hPad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(ARCH_GENRES) { g -> MgChip(g, g == selected) { onSelect(if (g == selected) null else g) } }
     }
 }
 
@@ -209,10 +261,7 @@ private fun NvError(message: String, onRetry: () -> Unit) {
 
 @Composable
 internal fun NovelHomeScreen(
-    source: NovelSource,
-    onSource: (NovelSource) -> Unit,
     arch: ArchScraper.ArchHome?,
-    sakura: List<NovelItem>?,
     error: String,
     store: NovelStore,
     listState: LazyListState,
@@ -223,56 +272,48 @@ internal fun NovelHomeScreen(
     onBrowse: (heading: String, country: String?, genre: String?) -> Unit,
     onRetry: () -> Unit
 ) {
-    val isArch = source == NovelSource.ARCH
     NvPageBackground {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
             // ---- header
             item {
-                NvHeader("Lexiaa Novel", if (isArch) "Arch · Jepang, Korea, Cina, Inggris, Lokal" else "Sakura · Light novel Jepang · Bahasa Indonesia", onBack) {
+                NvHeader("Lexiaa Novel", "Jepang, Korea, Cina, Inggris & karya lokal", onBack) {
                     MgIcon(Icons.Rounded.Search) { onSearch() }
                     MgIcon(Icons.Rounded.Bookmarks) { onLibrary() }
                 }
             }
-            // ---- sumber
+            // ---- filter negara
             item {
                 Spacer(Modifier.height(18.dp))
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    val all = NovelSource.values().toList()
-                    MgSegment(all.map { it.label.removeSuffix("Novel") }, all.indexOf(source).coerceAtLeast(0)) { i -> onSource(all[i]) }
-                }
+                Reveal(1) { NvCountryRow(null) { code, label -> if (code != null) onBrowse(nvCountryHeading(code), code, null) } }
             }
             // ---- hero
             item {
                 Spacer(Modifier.height(18.dp))
-                val hero = if (isArch) arch?.hero else sakura?.take(6)
+                val hero = arch?.hero
                 if (error.isNotBlank() && hero == null) NvError(error, onRetry)
                 else if (hero == null) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(340.dp), RoundedCornerShape(28.dp))
-                else if (hero.isNotEmpty()) Entrance(1) { NvHero(hero, if (isArch) "Top Spotlight" else "Update terbaru", onOpen) }
+                else if (hero.isNotEmpty()) Entrance(1) { NvHero(hero, "Top Spotlight", onOpen) }
             }
             // ---- genre
             item {
                 Spacer(Modifier.height(18.dp))
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isArch) items(ARCH_GENRES) { g -> MgChip(g, false) { onBrowse(g, null, g) } }
-                    else items(NOVEL_GENRES) { g ->
-                        val name = g.replace('-', ' ').replaceFirstChar { it.uppercase() }
-                        MgChip(name, false) { onBrowse(name, null, g) }
-                    }
-                }
+                Reveal(2) { NvGenreRow(null) { g -> if (g != null) onBrowse(g, null, g) } }
             }
             // ---- lanjut baca
             if (store.history.isNotEmpty()) {
                 item { NvSectionHeader("Lanjut baca") }
                 item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(store.history.take(10), key = { it.id }) { n -> NvContinueCard(n, store.progress(n)) { onOpen(n) } }
+                    Reveal {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(store.history.take(10), key = { it.id }) { n -> NvContinueCard(n, store.progress(n)) { onOpen(n) } }
+                        }
                     }
                 }
             }
-            if (isArch) archSections(arch, error, onOpen, onBrowse) else sakuraSections(sakura, error, onOpen, onBrowse)
+            archSections(arch, error, onOpen, onBrowse)
             item {
                 Text(
-                    if (isArch) "Sumber: archtranslation.com. Bab dibaca langsung dari situs sumbernya." else "Sumber: sakuranovel.id. Bab dibaca langsung dari situs sumbernya.",
+                    "Sumber: archtranslation.com. Bab dibaca langsung dari situs sumbernya.",
                     color = Color(0xFF6B7285), fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 28.dp)
                 )
@@ -308,7 +349,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.updateList(rows: List
     }
 }
 
-/** Baris daftar "update terbaru": satu bentuk untuk Arch (ada bab & waktu) dan Sakura (cuma judul & ringkasan). */
+/** Baris daftar "update terbaru": judul, bab terbaru, dan waktu rilis. */
 private class NovelUpdateRow(val item: NovelItem, val line: String, val sub: String, val ago: String)
 
 private fun androidx.compose.foundation.lazy.LazyListScope.archSections(
@@ -326,17 +367,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.archSections(
     item { NvPosterRow(h?.intl, onOpen) }
     item { NvSectionHeader("Karya lokal Indonesia") { onBrowse("Karya lokal Indonesia", "ID", null) } }
     item { NvPosterRow(h?.local, onOpen) }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.sakuraSections(
-    all: List<NovelItem>?, error: String,
-    onOpen: (NovelItem) -> Unit, onBrowse: (String, String?, String?) -> Unit
-) {
-    if (error.isNotBlank() && all == null) return
-    item { NvSectionHeader("Update terbaru") { onBrowse("Update terbaru", null, null) } }
-    updateList(all?.take(8)?.map { NovelUpdateRow(it, "", it.synopsis.lineSequence().firstOrNull().orEmpty(), "") }, onOpen)
-    item { NvSectionHeader("Lainnya") { onBrowse("Update terbaru", null, null) } }
-    item { NvPosterRow(all?.drop(8), onOpen) }
 }
 
 // =====================================================================================
@@ -383,7 +413,7 @@ fun NovelGridScreen(
                     Text(emptyText, color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, top = 40.dp))
                 }
                 else -> {
-                    items(items, key = { it.id }) { n -> NvPoster(n, Modifier.padding(horizontal = 6.dp)) { onOpen(n) } }
+                    itemsIndexed(items, key = { _, n -> n.id }) { i, n -> Reveal(i % 3) { NvPoster(n, Modifier.padding(horizontal = 6.dp)) { onOpen(n) } } }
                     if (canMore) item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                             if (loadingMore) CircularProgressIndicator(color = Color.White)
@@ -413,5 +443,133 @@ fun NovelSearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -> U
             decorationBox = { inner -> if (query.isEmpty()) Text("Cari judul novel...", color = MgMuted, fontSize = 15.sp); inner() }
         )
         Text("CARI", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.pressable(0.92f) { onSubmit() }.padding(start = 10.dp))
+    }
+}
+
+// =====================================================================================
+//  PENCARIAN: kolom cari + filter genre + grid cover (rekomendasi acak sebelum mencari)
+// =====================================================================================
+
+@Composable
+private fun NvCard(n: NovelItem, onClick: () -> Unit) {
+    val kind = kindOf(n)
+    val info = n.synopsis.split(" · ").drop(if (kind != null) 1 else 0).joinToString(" · ").takeIf { it.isNotBlank() && !it.contains("dimuat saat dibuka") }
+    Column(Modifier.fillMaxWidth().pressable(0.97f, onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.72f)) {
+            MgCover(n.cover, Modifier.fillMaxSize(), RoundedCornerShape(20.dp))
+            if (kind != null) Text(
+                kind, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).mgGlass(CircleShape, 0.12f).padding(horizontal = 9.dp, vertical = 3.dp)
+            )
+        }
+        if (n.genres.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            n.genres.take(2).forEach { MgTag(it) }
+        }
+        Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+        if (info != null) Text(info, color = MgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NovelSearchScreen(
+    query: String,
+    onQuery: (String) -> Unit,
+    onSubmit: () -> Unit,
+    genre: String?,
+    onGenre: (String?) -> Unit,
+    items: List<NovelItem>,
+    recs: List<NovelItem>,
+    showRecs: Boolean,
+    loading: Boolean,
+    error: String,
+    emptyText: String,
+    onShuffle: () -> Unit,
+    onBack: () -> Unit,
+    onOpen: (NovelItem) -> Unit,
+    onRetry: () -> Unit
+) {
+    var genresOpen by remember { mutableStateOf(true) }
+    val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    NvPageBackground {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            item(span = full) { NvHeader("Cari novel", "Judul, genre, atau jelajahi rekomendasi", onBack, 0.dp) }
+            item(span = full) {
+                Reveal(0) {
+                    Column(Modifier.fillMaxWidth().mgGlass(RoundedCornerShape(26.dp), 0.07f).padding(16.dp)) {
+                        // kolom cari
+                        Row(
+                            Modifier.fillMaxWidth().mgGlass(CircleShape, 0.05f).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Search, null, tint = MgMuted, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            BasicTextField(
+                                query, onQuery, modifier = Modifier.weight(1f), singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                                cursorBrush = SolidColor(Color.White),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                                decorationBox = { inner -> if (query.isEmpty()) Text("Cari novel...", color = MgMuted, fontSize = 15.sp); inner() }
+                            )
+                            if (query.isNotEmpty()) Icon(
+                                Icons.Rounded.Close, null, tint = MgMuted,
+                                modifier = Modifier.padding(horizontal = 8.dp).size(18.dp).pressable(0.85f) { onQuery("") }
+                            )
+                            Text(
+                                "Cari", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.pressable(0.94f) { onSubmit() }.clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp)
+                            )
+                        }
+                        // filter genre
+                        Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("FILTER GENRE", color = MgMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                            Text(
+                                if (genresOpen) "Sembunyikan" else "Tampilkan", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                                modifier = Modifier.pressable(0.95f) { genresOpen = !genresOpen }.mgGlass(CircleShape, 0.06f).padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                        AnimatedVisibility(genresOpen, enter = fadeIn(tween(260)) + expandVertically(tween(300)), exit = fadeOut(tween(160)) + shrinkVertically(tween(220))) {
+                            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ARCH_GENRES.forEach { g -> MgChip(g, g == genre) { onGenre(if (g == genre) null else g) } }
+                            }
+                        }
+                        if (genre != null || query.isNotBlank()) Text(
+                            "Hapus semua", color = Color(0xFF9AB7FF), fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.End).padding(top = 12.dp).pressable(0.95f) { onQuery(""); onGenre(null) }
+                        )
+                    }
+                }
+            }
+            item(span = full) {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            showRecs -> "Rekomendasi untukmu"
+                            query.isBlank() && genre != null -> "Genre: $genre"
+                            else -> "Hasil pencarian" + if (items.isNotEmpty()) " · ${items.size}" else ""
+                        },
+                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                    )
+                    if (showRecs) MgIcon(Icons.Rounded.Refresh, 36) { onShuffle() }
+                }
+            }
+            val list = (if (showRecs) recs else items).distinctBy { it.id }
+            when {
+                showRecs && list.isEmpty() -> items(4) { Skeleton(Modifier.fillMaxWidth().aspectRatio(0.72f), RoundedCornerShape(20.dp)) }
+                !showRecs && loading && list.isEmpty() -> item(span = full) {
+                    Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                }
+                !showRecs && error.isNotBlank() && list.isEmpty() -> item(span = full) { NvError(error, onRetry) }
+                list.isEmpty() -> item(span = full) { Text(emptyText, color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 24.dp)) }
+                else -> itemsIndexed(list, key = { _, n -> n.id }) { i, n -> Reveal(i % 2) { NvCard(n) { onOpen(n) } } }
+            }
+        }
     }
 }

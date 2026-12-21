@@ -85,7 +85,7 @@ class ProfNav {
 }
 
 @Composable
-fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onMediaDl: () -> Unit = {}, onTxtImg: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}, onAi: () -> Unit = {}, onBeautyPlus: () -> Unit = {}, onVirtualNumber: () -> Unit = {}, onTools: () -> Unit = {}, onStickers: () -> Unit = {}) {
+fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit = {}, onAnime: () -> Unit = {}, onHd: () -> Unit = {}, onDracin: () -> Unit = {}, onTerabox: () -> Unit = {}, onMediaDl: () -> Unit = {}, onTxtImg: () -> Unit = {}, onNovel: () -> Unit = {}, onRoom: () -> Unit = {}, onAi: () -> Unit = {}, onBeautyPlus: () -> Unit = {}, onVirtualNumber: () -> Unit = {}, onTools: () -> Unit = {}, onStickers: () -> Unit = {}, onTemplate: () -> Unit = {}) {
     AnimatedContent(
         targetState = nav.page,
         transitionSpec = {
@@ -107,7 +107,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
             P_SETTINGS -> SettingsPage(store, nav)
             P_THEME -> ThemePage(nav)
             P_VERIFY -> LexiaaVerificationPage(nav)
-            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onMediaDl, onTxtImg, onNovel, onRoom, onAi, onBeautyPlus, onVirtualNumber, onTools, onStickers)
+            else -> ProfileRoot(store, nav, onMic, onAbout, onManga, onAnime, onHd, onDracin, onTerabox, onMediaDl, onTxtImg, onNovel, onRoom, onAi, onBeautyPlus, onVirtualNumber, onTools, onStickers, onTemplate)
         }
     }
 }
@@ -115,7 +115,7 @@ fun ProfileScreen(store: Store, ctrl: PlayerController, nav: ProfNav, onMic: () 
 // ------------------------------------------------------------------ halaman utama Profil
 
 @Composable
-private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onMediaDl: () -> Unit, onTxtImg: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit, onBeautyPlus: () -> Unit, onVirtualNumber: () -> Unit, onTools: () -> Unit, onStickers: () -> Unit) {
+private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: () -> Unit, onManga: () -> Unit, onAnime: () -> Unit, onHd: () -> Unit, onDracin: () -> Unit, onTerabox: () -> Unit, onMediaDl: () -> Unit, onTxtImg: () -> Unit, onNovel: () -> Unit, onRoom: () -> Unit, onAi: () -> Unit, onBeautyPlus: () -> Unit, onVirtualNumber: () -> Unit, onTools: () -> Unit, onStickers: () -> Unit, onTemplate: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     LaunchedEffect(nav.pendingImport) { if (nav.pendingImport) { importing = true; nav.pendingImport = false } }
     Box(
@@ -151,6 +151,7 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
                 MenuGroup(
                     MenuItem(Icons.Outlined.AutoStories, "Baca Manga", "Manga · Manhwa · Manhua") { onManga() },
                     MenuItem(Icons.Outlined.MenuBook, "Lexiaa Novel", "Light novel & web novel Sub Indo · Genre · Reader internal") { onNovel() },
+                    MenuItem(Icons.Outlined.Movie, "Template Viral", "Template CapCut & preset Alight Motion · simpan MP4") { onTemplate() },
                     MenuItem(Icons.Outlined.PlayCircle, "Nonton Anime", "16 sumber · Samehadaku · Otakudesu · Anichin · dll") { onAnime() },
                     MenuItem(Icons.Outlined.LiveTv, "Nonton Dracin", "Drama pendek China · Sub Indo · Dracinema") { onDracin() },
                     MenuItem(Icons.Outlined.VideoLibrary, "Unduh Media", "TikTok · Instagram · YouTube · Facebook · Pinterest · Spotify") { onMediaDl() },

@@ -52,6 +52,14 @@ fun txf(s: String, vararg a: Pair<String, Any>): String {
 
 // urutan: English, Melayu, Español, 日本語
 private val D: Map<String, List<String>> = mapOf(
+    "Cari Stiker" to listOf("Sticker Search", "Cari Pelekat", "Buscar stickers", "スタンプ検索"),
+    "Rekomendasi & populer · simpan ke WhatsApp" to listOf("Picks & popular · save to WhatsApp", "Cadangan & popular · simpan ke WhatsApp", "Recomendados y populares · guarda en WhatsApp", "おすすめと人気 · WhatsAppに保存"),
+    "Download video sosmed." to listOf("Download social videos.", "Muat turun video sosial.", "Descarga videos de redes.", "SNS動画をダウンロード。"),
+    "Tanpa ribet, sekali klik." to listOf("No hassle, one tap.", "Mudah, sekali ketik.", "Sin líos, en un toque.", "ワンタップで簡単。"),
+    "Video, foto, atau lagu dari link publik." to listOf("Video, photo or song from a public link.", "Video, foto atau lagu dari pautan awam.", "Video, foto o canción desde un enlace público.", "公開リンクから動画・写真・曲を保存。"),
+    "Link media" to listOf("Media link", "Pautan media", "Enlace del medio", "メディアのリンク"),
+    "Memproses…" to listOf("Processing…", "Memproses…", "Procesando…", "処理中…"),
+    "Proses download" to listOf("Get download", "Proses muat turun", "Procesar descarga", "ダウンロード準備"),
     "Teks ke Gambar" to listOf("Text to Image", "Teks ke Imej", "Texto a imagen", "テキストから画像"),
     "Deskripsikan gambar yang kamu mau (lebih bagus pakai bahasa Inggris)…" to listOf("Describe the image you want (English works best)…", "Terangkan imej yang anda mahu (bahasa Inggeris lebih baik)…", "Describe la imagen que quieres (mejor en inglés)…", "作りたい画像を説明してください（英語がおすすめ）…"),
     "Sembunyikan prompt negatif" to listOf("Hide negative prompt", "Sembunyikan prompt negatif", "Ocultar prompt negativo", "ネガティブプロンプトを隠す"),
@@ -71,7 +79,7 @@ private val D: Map<String, List<String>> = mapOf(
     "Ambil" to listOf("Fetch", "Dapatkan", "Obtener", "取得"),
     "Log disalin" to listOf("Log copied", "Log disalin", "Registro copiado", "ログをコピーしました"),
     "Tempel link TikTok, Instagram, YouTube, Facebook, Pinterest, atau Spotify, lalu ketuk Ambil." to listOf("Paste a TikTok, Instagram, YouTube, Facebook, Pinterest or Spotify link, then tap Fetch.", "Tampal pautan TikTok, Instagram, YouTube, Facebook, Pinterest atau Spotify, kemudian ketik Dapatkan.", "Pega un enlace de TikTok, Instagram, YouTube, Facebook, Pinterest o Spotify y toca Obtener.", "TikTok・Instagram・YouTube・Facebook・Pinterest・Spotify のリンクを貼り付けて「取得」をタップ。"),
-    "Link unduhan dari layanan pihak ketiga bisa kedaluwarsa dalam waktu singkat. Kalau gagal, ketuk Ambil lagi." to listOf("Download links from the third-party service can expire quickly. If one fails, tap Fetch again.", "Pautan muat turun daripada perkhidmatan pihak ketiga boleh tamat tempoh dengan cepat. Jika gagal, ketik Dapatkan semula.", "Los enlaces del servicio externo pueden caducar rápido. Si falla, toca Obtener de nuevo.", "外部サービスのダウンロードリンクはすぐ期限切れになることがあります。失敗したらもう一度「取得」をタップ。"),
+    "Link unduhan dari layanan pihak ketiga bisa kedaluwarsa dalam waktu singkat. Kalau gagal, proses ulang link-nya." to listOf("Third-party download links can expire quickly. If it fails, process the link again.", "Pautan muat turun pihak ketiga boleh tamat tempoh dengan cepat. Jika gagal, proses semula pautan.", "Los enlaces de terceros pueden caducar pronto. Si falla, procesa el enlace otra vez.", "外部サービスのリンクはすぐ期限切れになることがあります。失敗したらもう一度処理してください。"),
     "Dengerin musik & nonton Tube bareng teman" to listOf("Listen to music & watch Tube with friends", "Dengar muzik & tonton Tube bersama kawan", "Escucha música y mira Tube con amigos", "友達と音楽を聴いて Tube を観よう"),
     "Dengerin musik dan nonton Tube bareng teman. Yang diputar host otomatis sama di semua anggota." to listOf("Listen to music and watch Tube with friends. What the host plays is automatically the same for every member.", "Dengar muzik dan tonton Tube bersama kawan. Apa yang dimainkan hos disamakan automatik untuk semua ahli.", "Escucha música y mira Tube con amigos. Lo que reproduce el anfitrión se sincroniza para todos.", "友達と音楽を聴いて Tube を観よう。ホストの再生内容が全員に自動で同期されます。"),
     "Watch Party cuma buat akun yang sudah login Google. Buka Profil, lalu ketuk Masuk dengan Google." to listOf("Watch Party is only for accounts signed in with Google. Open Profile, then tap Sign in with Google.", "Watch Party hanya untuk akaun yang sudah log masuk Google. Buka Profil, kemudian ketik Log masuk dengan Google.", "Watch Party es solo para cuentas con sesión de Google. Abre Perfil y toca Iniciar sesión con Google.", "Watch Party は Google にログインしたアカウント専用です。プロフィールを開いて「Google でログイン」をタップしてください。"),

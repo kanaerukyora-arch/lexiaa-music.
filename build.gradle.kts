@@ -41,6 +41,8 @@ val prepareIconRes = tasks.register("prepareIconRes") {
 </vector>
 """
         )
+        // font halaman Cari Stiker & Unduh Media
+        for (w in listOf("regular", "medium", "bold")) put("poppins_$w.ttf", "font", "poppins_$w.ttf")
         put("dev_photo.jpg", "drawable-nodpi", "dev_photo.jpg")
         put("about_poster.jpg", "drawable-nodpi", "about_poster.jpg")
         put("about_header.mp4", "raw", "about_header.mp4")

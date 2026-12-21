@@ -27,13 +27,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -245,6 +254,12 @@ fun StickerSearchApp(onClose: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var recs by remember { mutableStateOf(StickerRecs.cache) }
+    var recsError by remember { mutableStateOf<String?>(null) }
+    var recsAttempt by remember { mutableIntStateOf(0) }
+    val played = remember { mutableSetOf<String>() }
+    val homeList = rememberLazyListState()
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingPackId by remember { mutableStateOf<String?>(null) }
@@ -289,16 +304,45 @@ fun StickerSearchApp(onClose: () -> Unit) {
         return false
     }
 
-    fun search() {
-        val q = query.trim()
-        if (q.isEmpty() || loading) return
+    fun search(keyword: String = query) {
+        val q = keyword.trim()
+        if (q.isEmpty()) return
+        searchJob?.cancel()
+        query = q
         loading = true; searched = true; error = null; notice = null
         results = emptyList(); selectedPack = null; selected.clear()
-        scope.launch {
-            try { results = withContext(Dispatchers.IO) { StickerlyApi.search(q) } }
+        searchJob = scope.launch {
+            try {
+                results = withContext(Dispatchers.IO) { StickerlyApi.search(q) }
+                homeList.scrollToItem(0)
+            }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "Terjadi kesalahan saat mencari stiker." }
-            finally { loading = false }
+            loading = false
         }
+    }
+
+    fun showRecommendations() {
+        searchJob?.cancel()
+        query = ""; searched = false; loading = false; results = emptyList(); error = null
+    }
+
+    fun openPack(pack: StickerPack) { selectedPack = pack; selected.clear(); error = null }
+
+    fun goBack() {
+        when {
+            selectedPack != null -> { selectedPack = null; selected.clear(); error = null }
+            searched -> showRecommendations()
+            else -> onClose()
+        }
+    }
+
+    LaunchedEffect(recsAttempt) {
+        if (recs.isNotEmpty()) return@LaunchedEffect
+        recsError = null
+        val loaded = StickerRecs.load()
+        recs = loaded.first
+        recsError = loaded.second
     }
 
     fun addToWhatsApp() {
@@ -324,35 +368,9 @@ fun StickerSearchApp(onClose: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Bg).lxGlow().pointerInput(Unit) { detectTapGestures { } }) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                StickerIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali") {
-                    if (selectedPack != null) { selectedPack = null; selected.clear(); error = null }
-                    else onClose()
-                }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(if (selectedPack == null) "Cari Stiker" else "Pilih Stiker", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(if (selectedPack == null) "Cari dan tambahkan pilihanmu ke WhatsApp" else "Pilih 3–30 stiker untuk pack WhatsApp", color = Color.White.copy(alpha = .58f), fontSize = 12.sp)
-                }
-            }
-
-            if (selectedPack == null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = .08f)).padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(Color.White),
-                        decorationBox = { inner -> Box { if (query.isEmpty()) Text("Cari meme, anime, ekspresi...", color = Color.White.copy(alpha = .4f), fontSize = 14.sp); inner() } },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }))
-                    if (query.isNotEmpty()) {
-                        Icon(Icons.Rounded.Close, "Hapus", tint = Color.White.copy(alpha = .6f), modifier = Modifier.size(20.dp).pressable { query = "" })
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Box(Modifier.clip(CircleShape).background(Color.White).pressable { search() }.padding(9.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Search, "Cari", tint = Color(0xFF101522), modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
+            LxTopBar(if (selectedPack == null) "Cari Stiker" else "Pilih Stiker", ::goBack)
 
             if (notice != null) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
@@ -376,10 +394,10 @@ fun StickerSearchApp(onClose: () -> Unit) {
             if (error != null) Text(error.orEmpty(), color = Color(0xFFFF9B9B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
 
             when {
-                loading || installing -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                installing -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
-                        Text(if (installing) "Menyiapkan stiker untuk WhatsApp..." else "Sedang mencari stiker...", color = Color.White.copy(alpha = .65f), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                        Text("Menyiapkan stiker untuk WhatsApp...", color = Color.White.copy(alpha = .65f), fontFamily = LxFont, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
                     }
                 }
                 selectedPack != null -> {
@@ -421,37 +439,148 @@ fun StickerSearchApp(onClose: () -> Unit) {
                         }
                     }
                 }
-                results.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { Text("${results.size} sticker pack ditemukan", color = Color.White.copy(alpha = .58f), fontSize = 12.sp) }
-                    items(results) { pack ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .07f))
-                            .pressable { selectedPack = pack; selected.clear(); error = null }
-                            .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(model = pack.previewUrl, contentDescription = pack.name, modifier = Modifier.size(88.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(alpha = .06f)), contentScale = ContentScale.Crop)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(pack.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(pack.author, color = Color.White.copy(alpha = .55f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-                                Text("${pack.stickers.size} stiker  •  ${pack.exports} ekspor  •  ${pack.views} dilihat${if (pack.animated) "  •  Animasi" else ""}", color = Color.White.copy(alpha = .5f), fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 5.dp))
-                                Text(if (pack.animated) "Pack animasi" else "Pilih stiker satu per satu →", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 7.dp))
+                else -> LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(), state = homeList,
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item("hero") {
+                        LxHero("Stiker seru,", "tinggal pilih.", Modifier.padding(horizontal = 18.dp).rise("hero", 0, played))
+                    }
+                    item("search") {
+                        Row(Modifier.padding(horizontal = 16.dp).rise("search", 1, played).fillMaxWidth().mgGlass(CircleShape, 0.08f)
+                            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicTextField(value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontFamily = LxFont, fontSize = 14.sp), cursorBrush = SolidColor(Color.White),
+                                decorationBox = { inner -> Box { if (query.isEmpty()) Text("Cari meme, anime, ekspresi…", color = Color.White.copy(alpha = .45f), fontFamily = LxFont, fontSize = 14.sp); inner() } },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }))
+                            if (query.isNotEmpty() || searched) {
+                                Icon(Icons.Rounded.Close, "Hapus", tint = Color.White.copy(alpha = .6f), modifier = Modifier.size(20.dp).pressable { showRecommendations() })
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Box(Modifier.pressable { search() }.clip(CircleShape).background(LxCoral).padding(10.dp)) {
+                                Icon(Icons.Rounded.Search, "Cari", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                    item("chips") {
+                        LazyRow(Modifier.rise("chips", 2, played), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(StickerRecs.chips) { (label, keyword) ->
+                                MgChip(label, searched && query == keyword) { search(keyword) }
+                            }
+                        }
+                    }
+
+                    if (searched) {
+                        if (loading) items(4) { Skeleton(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(100.dp), RoundedCornerShape(20.dp)) }
+                        else {
+                            if (results.isEmpty() && error == null) item { StickerHint("Nggak ketemu. Coba kata kunci lain.") }
+                            if (results.isNotEmpty()) item { StickerHint("${results.size} pack ditemukan") }
+                            itemsIndexed(results) { i, pack ->
+                                PackListRow(pack, Modifier.padding(horizontal = 16.dp).rise("res-$query-${pack.id}", minOf(i, 5), played)) { openPack(pack) }
+                            }
+                        }
+                    } else if (recs.isEmpty()) {
+                        if (recsError == null) items(3) { Skeleton(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(160.dp), RoundedCornerShape(22.dp)) }
+                        else item {
+                            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().mgGlass(RoundedCornerShape(22.dp), 0.07f).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Rekomendasi belum bisa dimuat", color = Color.White, fontFamily = LxFont, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(recsError.orEmpty(), color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                                MgChip("Coba lagi", true) { recsAttempt++ }
+                            }
+                        }
+                    } else {
+                        val popular = recs.values.flatten().distinctBy { it.id }.sortedByDescending { it.exports }.take(10)
+                        item("popular") {
+                            PackShelf("Populer", popular, 188.dp, Modifier.rise("popular", 3, played), ::openPack)
+                        }
+                        StickerRecs.shelves.forEachIndexed { i, (title, keyword) ->
+                            val packs = recs[keyword].orEmpty().take(12)
+                            if (packs.isNotEmpty()) item(keyword) {
+                                PackShelf(title, packs, 138.dp, Modifier.rise(keyword, minOf(4 + i, 6), played), ::openPack) { search(keyword) }
                             }
                         }
                     }
                 }
-                searched && !loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("Belum ada sticker pack untuk kata kunci ini.", color = Color.White.copy(alpha = .6f), fontSize = 13.sp)
-                }
-                else -> Box(Modifier.fillMaxWidth().weight(1f).padding(28.dp), contentAlignment = Alignment.Center) {
-                    Text("Ketik kata kunci untuk menemukan sticker pack.", color = Color.White.copy(alpha = .45f), fontSize = 14.sp)
-                }
             }
         }
     }
-    BackHandler { if (selectedPack != null) { selectedPack = null; selected.clear() } else onClose() }
+    BackHandler { goBack() }
+}
+
+
+/** Rekomendasi: API cuma punya pencarian, jadi baris-barisnya diisi dari kata kunci siap pakai. */
+private object StickerRecs {
+    val shelves = listOf("Meme lucu" to "meme", "Kucing" to "kucing", "Anime" to "anime", "Reaksi chat" to "reaction")
+    val chips = listOf("Meme" to "meme", "Kucing" to "kucing", "Anime" to "anime", "Reaksi" to "reaction", "Bucin" to "bucin", "Islami" to "islami")
+    var cache: Map<String, List<StickerPack>> = emptyMap()
+        private set
+
+    /** Ambil semua baris sekaligus. Hasil disimpan selama aplikasi hidup. */
+    suspend fun load(): Pair<Map<String, List<StickerPack>>, String?> = coroutineScope {
+        val jobs = shelves.map { (_, keyword) ->
+            keyword to async(Dispatchers.IO) { runCatching { StickerlyApi.search(keyword) } }
+        }
+        var failure: String? = null
+        val out = LinkedHashMap<String, List<StickerPack>>()
+        jobs.forEach { (keyword, job) ->
+            job.await()
+                .onSuccess { packs ->
+                    val usable = packs.filter { !it.animated && it.stickers.size >= 3 }
+                    if (usable.isNotEmpty()) out[keyword] = usable
+                }
+                .onFailure { failure = it.message }
+        }
+        if (out.size == shelves.size) cache = out
+        out to if (out.isEmpty()) failure ?: "Belum ada rekomendasi." else null
+    }
 }
 
 @Composable
-private fun StickerIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = .08f)).pressable { onClick() }, contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
+private fun StickerHint(text: String) {
+    Text(text, color = MgMuted, fontFamily = LxFont, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+}
+
+/** Satu baris pack yang digeser ke samping. */
+@Composable
+private fun PackShelf(title: String, packs: List<StickerPack>, width: Dp, modifier: Modifier, onOpen: (StickerPack) -> Unit, onMore: (() -> Unit)? = null) {
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontFamily = LxFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (onMore != null) Text("Lihat semua", color = LxCoral, fontFamily = LxFont, fontSize = 12.sp, modifier = Modifier.pressable { onMore() })
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(packs, key = { it.id }) { pack -> PackCard(pack, width) { onOpen(pack) } }
+        }
+    }
+}
+
+/** Kartu kaca dengan intipan 4 stiker. */
+@Composable
+private fun PackCard(pack: StickerPack, width: Dp, onClick: () -> Unit) {
+    Column(Modifier.width(width).pressable(0.96f, onClick).mgGlass(RoundedCornerShape(22.dp), 0.07f).padding(10.dp)) {
+        val preview = pack.stickers.take(if (Perf.low) 1 else 4)
+        Column(Modifier.fillMaxWidth().aspectRatio(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            preview.chunked(2).forEach { row ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { AsyncImage(model = it.url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f).fillMaxHeight()) }
+                }
+            }
+        }
+        Text(pack.name, color = Color.White, fontFamily = LxFont, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text("${pack.stickers.size} stiker", color = MgMuted, fontFamily = LxFont, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun PackListRow(pack: StickerPack, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.fillMaxWidth().pressable(0.98f, onClick).mgGlass(RoundedCornerShape(20.dp), 0.07f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(model = pack.previewUrl, contentDescription = pack.name, contentScale = ContentScale.Fit,
+            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .06f)).padding(6.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(pack.name, color = Color.White, fontFamily = LxFont, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(pack.author, color = MgMuted, fontFamily = LxFont, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${pack.stickers.size} stiker" + if (pack.animated) " · animasi (belum bisa dipasang)" else "", color = MgMuted, fontFamily = LxFont, fontSize = 11.sp)
+        }
     }
 }

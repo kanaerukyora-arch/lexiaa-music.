@@ -227,7 +227,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true }, onStickers = { showStickerSearch = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -254,7 +254,6 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Search) { go(1) }
-                PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.EmojiEmotions) { showStickerSearch = true }
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.GraphicEq) { showDetect = true }
                 PlayCircle(48.dp, CircleBtn, Color.White, Icons.Rounded.Mic) { onMic() }
             }
@@ -351,7 +350,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     if (showDetect) DetectSongDialog(ctrl, yt, onSearch = { pendingQuery = it; go(1) }, onDismiss = { showDetect = false })
 
     // Tombol back HP: tutup pemutar dulu; kalau tidak di Beranda, balik ke Beranda (dari playlist, profil, cari)
-    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showTxtImg && !showHd && !showBeautyPlus && !showVirtualNumber && !showTools && !showAi && !showNovel && !showRoom) { tab = 0 }
+    BackHandler(tab != 0 && !(tab == 1 && searchActive) && !showManga && !showAnime && !showDracin && !showTerabox && !showMediaDl && !showTxtImg && !showHd && !showBeautyPlus && !showVirtualNumber && !showTools && !showAi && !showNovel && !showRoom && !showStickerSearch) { tab = 0 }
     BackHandler(tab == 2 && libNav.canBack) { libNav.back() }   // Koleksi: mundur satu halaman dulu
     BackHandler(tab == 3 && profNav.canBack) { profNav.back() } // Profil: mundur dari Riwayat/Mode Game/Pengaturan
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) } // tutup halaman artis/album dulu

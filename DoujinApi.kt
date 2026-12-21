@@ -144,13 +144,13 @@ object Doujin {
         }
 
         /** fetch() dari dalam halaman origin (sudah lolos Cloudflare). Hasilnya teks mentah (JSON / HTML). */
-        suspend fun get(origin: String, pathAndQuery: String): String = mutex.withLock {
+        suspend fun get(origin: String, pathAndQuery: String, headers: Map<String, String> = emptyMap()): String = mutex.withLock {
             val c = ctx ?: throw IOException("WebView belum siap")
             ensure(c, origin)
             val id = java.util.UUID.randomUUID().toString()
             val d = CompletableDeferred<String>()
             pending[id] = d
-            val code = "fetch(" + JSONObject.quote(pathAndQuery) + ",{credentials:'include'})" +
+            val code = "fetch(" + JSONObject.quote(pathAndQuery) + ",{credentials:'include',headers:" + JSONObject(headers).toString() + "})" +
                 ".then(function(r){return r.text().then(function(t){LexBridge.done('" + id + "',(r.ok?'OK:':'HTTP'+r.status+':')+t)})})" +
                 ".catch(function(e){LexBridge.done('" + id + "','ERR:'+e)})"
             withContext(Dispatchers.Main) { views[origin]?.evaluateJavascript(code, null) }
@@ -191,7 +191,7 @@ object Doujin {
     }
     private fun diskFile(ck: String): File? = dir?.let { File(it, ck.hashCode().toUInt().toString(16) + ck.length) }
     private val H6 = 6 * 3_600_000L
-    private val H12 = 12 * 3_600_000L
+    private val H12 = 3 * 3_600_000L // URL gambar bab ditandatangani & kedaluwarsa 24 jam: jangan di-cache lama
 
     /** header buat gambar bab: CDN-nya (presigned) biasanya nolak User-Agent bawaan / tanpa Referer */
     const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
@@ -274,6 +274,8 @@ object Doujin {
     private const val SITE = "https://doujin.desu.xxx"
     @Volatile private var httpSkipUntil = 0L
     @Volatile private var htmlSkipUntil = 0L
+    /** jumlah judul per halaman API doujindesu (dipelajari dari halaman pertama) */
+    @Volatile private var desuPageSize = 20
 
     /** Panggil API internal situs (dipakai front-end mereka sendiri). Hasil dibungkus {data: ...} biar bentuknya sama dengan Sylvatica. */
     private suspend fun native(path: String, q: Array<out Pair<String, String>>): JSONObject {
@@ -281,10 +283,8 @@ object Doujin {
         val url = when (path) {
             "doujin-search" -> "$SITE/api/manga".toHttpUrl().newBuilder().apply {
                 if (!m["query"].isNullOrBlank()) addQueryParameter("search", m["query"])
-                addQueryParameter("type", "doujinshi,manga")
-                addQueryParameter("sort", "latest_chapter")
-                addQueryParameter("limit", m["limit"] ?: "20")
-                addQueryParameter("offset", m["offset"] ?: "0")
+                // API sekarang berhalaman (page=N), bukan offset/limit
+                addQueryParameter("page", ((m["offset"]?.toIntOrNull() ?: 0) / desuPageSize.coerceAtLeast(1) + 1).toString())
             }.build()
             "doujin-detail" -> "$SITE/api/manga/${java.net.URLEncoder.encode(m["slug"].orEmpty(), "UTF-8")}".toHttpUrl()
             "doujin-chapter" -> "$SITE/api/chapters/${java.net.URLEncoder.encode(m["id"].orEmpty(), "UTF-8")}".toHttpUrl()
@@ -294,12 +294,13 @@ object Doujin {
             gate.withPermit {
                 client.newCall(
                     Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", UA)
-                        .header("Referer", "$SITE/").header("Origin", SITE).build()
+                        .header("Referer", "$SITE/").header("Origin", SITE).header("X-App-Secret", DesuCrypt.SECRET).build()
                 ).execute().use { r ->
+                    DesuCrypt.sync(r.header("Date"))
                     if (!r.isSuccessful) throw IOException("Situs Doujin HTTP ${r.code}")
                     r.body?.string().orEmpty()
                 }
-            }.trim().removePrefix("\uFEFF").takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("Situs Doujin balas bukan JSON")
+            }.let { DesuCrypt.maybeDecrypt(it.trim().removePrefix("\uFEFF")) }.trim().removePrefix("\uFEFF").takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("Situs Doujin balas bukan JSON")
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: Exception) {
             httpSkipUntil = System.currentTimeMillis() + 10 * 60_000L // OkHttp ditolak (Cloudflare?): 10 menit ke depan langsung WebView
@@ -307,7 +308,7 @@ object Doujin {
             null
         }
         val body = viaHttp ?: try {
-            WebApi.get(SITE, url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: "")).trim().removePrefix("\uFEFF")
+            WebApi.get(SITE, url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: ""), mapOf("X-App-Secret" to DesuCrypt.SECRET)).let { DesuCrypt.maybeDecrypt(it.trim().removePrefix("\uFEFF")) }.trim().removePrefix("\uFEFF")
                 .takeIf { it.startsWith("[") || it.startsWith("{") } ?: throw IOException("WebView: respons bukan JSON")
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: Exception) { throw IOException("OkHttp & WebView gagal: ${e.message}") }
@@ -327,6 +328,7 @@ object Doujin {
                 var ok = false
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { if (s(it, "slug").isNotBlank() && s(it, "title").isNotBlank()) ok = true }
                 if (!ok) throw IOException("Situs Doujin: daftar kosong")
+                if ((m["offset"]?.toIntOrNull() ?: 0) == 0 && arr.length() > 5) desuPageSize = arr.length()
             }
             "doujin-detail" -> if ((data as? JSONObject)?.let { s(it, "title").isNotBlank() } != true) throw IOException("Situs Doujin: detail kosong")
             "doujin-chapter" -> if (((data as? JSONObject)?.optJSONArray("content_urls")?.length() ?: 0) == 0) throw IOException("Situs Doujin: bab tanpa gambar")
@@ -417,7 +419,7 @@ object Doujin {
         val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
         val hits = browseRaw(term, offset, PAGE)
         val items = hits.map { it.manga }
-        return if (hits.size < PAGE) MPage(items, offset + items.size) else MPage(items, offset + items.size + 1)
+        return if (hits.isEmpty() || hits.size < minOf(PAGE, desuPageSize)) MPage(items, offset + items.size) else MPage(items, offset + items.size + 1)
     }
 
     private suspend fun legacyDetail(m: Manga): Manga {

@@ -1,6 +1,22 @@
 package com.lexiaa.music
 
 import android.os.Build
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.abs
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -64,6 +80,17 @@ object StudioIndication : IndicationNodeFactory {
                     drawCircle(Color.White.copy(alpha = .24f * (1f - p)), hypot(size.width, size.height) * 1.1f * p, at)
                 }
             }
+        } }
+        Row(Modifier.fillMaxWidth().padding(top = 24.dp).background(Color(0xFF191D2A), RoundedCornerShape(14.dp))
+            .pressable(.96f) { settle(false); onProfile() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF3A4260)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Person, null, tint = Color.White)
+                if (Account.photo != null) coil.compose.AsyncImage(Account.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(Account.name ?: tx("Profil"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(Account.email ?: tx("Belum masuk"), color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -92,55 +119,77 @@ class RevealList(private val base: LazyListScope) : LazyListScope by base {
         base.items(count, key, contentType) { i -> StudioReveal(i) { itemContent(i) } }
 }
 
-/** Tiga cahaya yang bergerak pelan di belakang kaca. */
-@Composable
-fun StudioLights() {
-    val t = if (Perf.low) null else rememberInfiniteTransition(label = "lights")
-        .animateFloat(0f, 1f, infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "drift")
-    Box(Modifier.fillMaxSize().drawBehind {
-        val d = t?.value ?: 0f
-        val w = size.width
-        fun glow(c: Color, x: Float, y: Float, r: Float) =
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .55f), Color.Transparent), Offset(x, y), r), r, Offset(x, y))
-        glow(Color(0xFF5B3DF0), w * (.05f + .14f * d), size.height * (.06f + .05f * d), w * .95f)
-        glow(Color(0xFFB02A78), w * (1f - .16f * d), size.height * (.46f - .05f * d), w * .8f)
-        glow(Color(0xFF1480B0), w * (.2f + .2f * d), size.height * (.9f - .06f * d), w * .75f)
-    })
-}
+class SideItem(val label: String, val icon: ImageVector, val subs: List<Pair<String, () -> Unit>> = emptyList(), val group: String = "MENU", val active: Boolean = false, val go: () -> Unit = {})
 
-/** Tombol garis 3 di kiri atas + bar samping kaca. */
+/** Sidebar gelap: dibuka lewat garis 3 atau digeser dari tepi kiri, ditutup dengan digeser balik. */
 @Composable
-fun StudioMenu(items: List<Pair<String, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    val p by animateFloatAsState(if (open) 1f else 0f, tween(600, easing = Ease), label = "drawer")
-    BackHandler(open) { open = false }
-    if (p > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f * p))
-        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { open = false })
-    if (p > 0f) BackdropGlass(
-        RoundedCornerShape(28.dp),
-        Modifier.offset { IntOffset((-(1 - p) * 344.dp.toPx()).roundToInt(), 0) }
-            .statusBarsPadding().navigationBarsPadding().padding(12.dp).fillMaxHeight().width(280.dp)
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
+fun SideMenu(items: List<SideItem>, onProfile: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val width = with(LocalDensity.current) { 290.dp.toPx() }
+    val p = remember { Animatable(0f) } // 0 tertutup, 1 terbuka
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf<String?>(null) }
+    fun settle(open: Boolean) { scope.launch { p.animateTo(if (open) 1f else 0f, tween(500, easing = Ease)) } }
+    val drag = Modifier.draggable(
+        rememberDraggableState { d -> scope.launch { p.snapTo((p.value + d / width).coerceIn(0f, 1f)) } },
+        Orientation.Horizontal,
+        onDragStopped = { v -> settle(if (abs(v) > 500f) v > 0 else p.value > .5f) }
+    )
+    val shown by remember { derivedStateOf { p.value > 0f } }
+    BackHandler(shown) { settle(false) }
+
+    Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp).size(44.dp).clip(CircleShape)
+        .background(CircleBtn).clickable { settle(true) }, contentAlignment = Alignment.Center
+    ) { Icon(Icons.Rounded.Menu, "Menu", tint = Color.White) }
+    // zona geser di tepi kiri
+    Box(Modifier.fillMaxHeight().width(28.dp).systemGestureExclusion().then(drag))
+
+    if (!shown) return
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = p.value }.background(Color.Black.copy(alpha = .55f)).then(drag)
+        .clickable(remember { MutableInteractionSource() }, null) { settle(false) })
+    Column(
+        Modifier.offset { IntOffset(((p.value - 1f) * width).roundToInt(), 0) }.fillMaxHeight().width(290.dp)
+            .background(Color(0xFF10131D), RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)).then(drag)
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 16.dp)) {
-            items.forEachIndexed { i, (label, go) ->
-                val a by animateFloatAsState(if (open) 1f else 0f, tween(500, if (open) 100 + i * 50 else 0, Ease), label = "item")
-                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = a; translationX = -(1 - a) * 14.dp.toPx() }
-                    .heightIn(min = 48.dp).pressable(.96f) { open = false; go() }.padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) { Text(label, color = Color.White, fontSize = 16.sp) }
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).background(Brush.linearGradient(listOf(Color(0xFF7C8CFF), Color(0xFF4A57C8))), RoundedCornerShape(10.dp)))
+            Text("Lexiaa", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color(0xFF191D2A), RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = Color(0xFF9AA0B0), modifier = Modifier.size(18.dp))
+            Box(Modifier.weight(1f).padding(start = 10.dp)) {
+                if (query.isEmpty()) Text(tx("Cari menu..."), color = Color(0xFF6B7285), fontSize = 14.sp)
+                BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth())
+            }
+        }
+        val found = items.filter { i -> i.label.contains(query, true) || i.subs.any { it.first.contains(query, true) } }
+        var lastGroup = ""
+        found.forEach { item -> key(item.label) {
+            if (item.group != lastGroup) {
+                lastGroup = item.group
+                Text(tx(item.group), color = Color(0xFF6B7285), fontSize = 11.sp, letterSpacing = 1.sp, modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp))
+            }
+            val open = expanded == item.label || (query.isNotEmpty() && item.subs.any { it.first.contains(query, true) })
+            val turn by animateFloatAsState(if (open) 180f else 0f, tween(400, easing = Ease), label = "arrow")
+            Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).background(if (item.active) Color(0xFF252B40) else Color.Transparent, RoundedCornerShape(12.dp)).pressable(.96f) {
+                if (item.subs.isEmpty()) { settle(false); item.go() } else expanded = if (open) null else item.label
+            }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(item.icon, null, tint = Color(0xFF9AA0B0), modifier = Modifier.size(22.dp))
+                Text(item.label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 16.dp))
+                if (item.subs.isNotEmpty()) Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color(0xFF9AA0B0), modifier = Modifier.graphicsLayer { rotationZ = turn })
+            }
+            AnimatedVisibility(open, enter = expandVertically(tween(450, easing = Ease)) + fadeIn(tween(450)),
+                exit = shrinkVertically(tween(300, easing = Ease)) + fadeOut(tween(200))) {
+                Column {
+                    item.subs.forEach { (label, go) ->
+                        Text(label, color = Color(0xFFC9CEDB), fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
+                            .pressable(.96f) { settle(false); go() }.padding(start = 50.dp, top = 12.dp, bottom = 12.dp))
+                    }
+                }
             }
         }
     }
-    Box(Modifier.statusBarsPadding().padding(start = 18.dp, top = 14.dp).size(44.dp)
-        .barPanel(RoundedCornerShape(22.dp), Color(0xF01A1F2E)).clickable { open = !open }
-        .drawBehind {
-            val w = 20.dp.toPx(); val x = (size.width - w) / 2; val mid = size.height / 2; val gap = 6.dp.toPx()
-            fun line(y: Float, deg: Float, alpha: Float) = rotate(deg, Offset(size.width / 2, y)) {
-                drawLine(Color.White.copy(alpha = alpha), Offset(x, y), Offset(x + w, y), 2.dp.toPx(), StrokeCap.Round)
-            }
-            line(mid - gap * (1 - p), 45f * p, 1f)
-            line(mid, 0f, 1f - p)
-            line(mid + gap * (1 - p), -45f * p, 1f)
-        })
 }

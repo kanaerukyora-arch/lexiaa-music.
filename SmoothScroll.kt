@@ -76,7 +76,7 @@ fun LazyColumn(
     content: LazyListScope.() -> Unit
 ) = FoundationLazyColumn(
     modifier, state, contentPadding, reverseLayout, verticalArrangement, horizontalAlignment,
-    flingBehavior, userScrollEnabled, { if (AppTheme.studio) RevealList(this).content() else content() }
+    flingBehavior, userScrollEnabled, { RevealList(this).content() }
 )
 
 @Composable

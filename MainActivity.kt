@@ -25,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Mic
@@ -217,11 +218,10 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
     val backdrop = rememberBackdrop()
     CompositionLocalProvider(LocalNav provides nav, LocalBackdrop provides backdrop,
-        androidx.compose.foundation.LocalIndication provides (if (AppTheme.studio) StudioIndication else androidx.compose.foundation.LocalIndication.current)) {
+        androidx.compose.foundation.LocalIndication provides StudioIndication) {
     Box(Modifier.fillMaxSize().background(Bg)) {
       // isi layar = sumber blur buat kaca bar bawah & mini player
       Box(Modifier.fillMaxSize().backdropSource(backdrop).background(Bg)) {
-        if (AppTheme.studio) StudioLights()
         Crossfade(tab, modifier = Modifier.padding(top = if (tab < 4) 44.dp else 0.dp), animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
@@ -261,14 +261,24 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             BottomBar(tab) { go(it) }
         }
 
-        SideRail(tab, onSelect = { go(it) }, onYoutube = { yt.open = true })
-
-        if (stack.isEmpty()) StudioMenu(listOf(
-            tx("Beranda") to { go(0) }, tx("Cari") to { go(1) }, tx("Koleksi") to { go(2) },
-            tx("Profil") to { go(3) }, "YouTube" to { yt.open = true },
-            tx("Pengaturan") to { go(3); profNav.openPage("settings") },
-            tx("Tema") to { go(3); profNav.openPage("theme") }, tx("Tentang") to { go(4) }
-        ))
+        val mg = remember { MangaStore.get(appCtx) }
+        fun komik(label: String) { mg.chooseKind(MKinds.indexOfFirst { it.label == label }); showManga = true }
+        fun doujin(n: Int) {
+            mg.chooseDjSite(n == 0); mg.chooseDjTap(n == 1); mg.chooseDjKd(n == 2); mg.chooseDjArea(n == 3)
+            komik("Doujin")
+        }
+        if (stack.isEmpty()) SideMenu(listOf(
+            SideItem(tx("Beranda"), Icons.Rounded.Home, active = tab == 0) { go(0) },
+            SideItem(tx("Cari"), Icons.Rounded.Search, active = tab == 1) { go(1) },
+            SideItem(tx("Koleksi"), Icons.Rounded.LibraryMusic, active = tab == 2) { go(2) },
+            SideItem("YouTube", Icons.Rounded.SmartDisplay) { yt.open = true },
+            SideItem("Komik", Icons.Rounded.MenuBook, listOf("Manhwa", "Manga", "Manhua", "Webtoon").map { k -> k to { komik(k) } }, group = "BACAAN"),
+            SideItem("Doujin 18+", Icons.Rounded.Whatshot,
+                if (mg.adultOk) listOf("Dojing", "Komiktap", "KomikDewasa", "AreaKomik").mapIndexed { n, name -> name to { doujin(n) } }
+                else listOf(tx("Umur gue 18+") to { mg.confirmAdult(); komik("Doujin") }), group = "BACAAN"),
+            SideItem(tx("Pengaturan"), Icons.Rounded.Settings, group = "LAINNYA") { go(3); profNav.openPage("settings") },
+            SideItem(tx("Tentang"), Icons.Rounded.Info, group = "LAINNYA", active = tab == 4) { go(4) }
+        )) { go(3) }
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })

@@ -242,7 +242,7 @@ fun MangaApp(initialSearch: String? = null, locked: Boolean = false, onClose: ()
         val q = initialSearch?.trim().orEmpty()
         if (q.isNotEmpty() && stack.isEmpty()) stack.add(MDest.Browse(MQuery(), true, MBrowseState().also { it.text = q; it.focused = true }))
     }
-    LaunchedEffect(ms.kind, ms.lang, ms.djType) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
+    LaunchedEffect(ms.kind, ms.lang, ms.djType, Doujin.lockType, Doujin.lockGenre) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) { // blokir ketukan tembus ke aplikasi di belakang
         AnimatedContent(
@@ -282,7 +282,7 @@ class MangaHomeData {
     var failed by mutableStateOf(false)
 
     suspend fun load(ms: MangaStore) {
-        val k = "${ms.kind}|${ms.lang}|${ms.djType}"
+        val k = "${ms.kind}|${ms.lang}|${ms.djType}|${Doujin.lockType}|${Doujin.lockGenre}"
         if (k == key && !failed) return
         key = ""; hero = null; latest = null; rows.clear(); failed = false
         val langs = MKinds[ms.kind].langs
@@ -398,6 +398,21 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf("" to "Semua", "manga" to "Manga", "manhwa" to "Manhwa", "manhua" to "Manhua", "lokal" to "Lokal", "toon" to "Toon")) { (v, label) ->
                         MgChip(label, ms.djType == v) { if (ms.djType != v) ms.chooseDjType(v) }
+                    }
+                }
+            }
+            // ---- satu sumber (dari sidebar): chip tipe & genre
+            if (Doujin.isKind(langs) && locked) item {
+                Spacer(Modifier.height(18.dp))
+                if (Doujin.only in listOf("dojing", "komiktap", "area")) LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("" to "Semua", "manga" to "Manga", "manhwa" to "Manhwa", "manhua" to "Manhua", "lokal" to "Lokal", "toon" to "Toon")) { (v, label) ->
+                        MgChip(label, Doujin.lockType == v) { Doujin.lockType = v }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Romance", "Comedy", "Drama", "Fantasy", "Action", "Isekai", "Harem", "School Life")) { g ->
+                        MgChip(g, Doujin.lockGenre == g) { Doujin.lockGenre = if (Doujin.lockGenre == g) "" else g }
                     }
                 }
             }

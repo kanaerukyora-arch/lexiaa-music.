@@ -276,7 +276,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         val mg = remember { MangaStore.get(appCtx) }
         fun komik(label: String, source: String = "") {
-            Doujin.only = source; komikLocked = true
+            Doujin.only = source; Doujin.lockType = ""; Doujin.lockGenre = ""; komikLocked = true
             mg.chooseKind(MKinds.indexOfFirst { it.label == label }); showManga = true
         }
         fun novel(country: String?, genre: String?) {
@@ -314,7 +314,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         // Baca Manga: layar penuh di atas semuanya (musik tetap jalan di latar)
         AnimatedVisibility(showManga, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            MangaApp(initialSearch = aiMangaQ, locked = komikLocked, onClose = { showManga = false; aiMangaQ = null; komikLocked = false; Doujin.only = "" })
+            MangaApp(initialSearch = aiMangaQ, locked = komikLocked, onClose = { showManga = false; aiMangaQ = null; komikLocked = false; Doujin.only = ""; Doujin.lockType = ""; Doujin.lockGenre = "" })
         }
 
         // Nonton Anime: layar penuh di atas semuanya (musik dijeda saat video diputar)

@@ -1,5 +1,7 @@
 package com.lexiaa.music
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.JavascriptInterface
@@ -725,6 +727,20 @@ object Doujin {
 
     /** Kunci ke satu sumber (dari sidebar): "" = semua; desu|dojing|komiktap|komdew|area. Nggak disimpan. */
     @Volatile var only: String = ""
+    var lockType by androidx.compose.runtime.mutableStateOf("")
+    var lockGenre by androidx.compose.runtime.mutableStateOf("")
+    private val filtering: Boolean get() = only.isNotEmpty() && (lockType.isNotEmpty() || lockGenre.isNotEmpty())
+    private suspend fun filtered(page: Int): MsListing = when {
+        only == "dojing" -> Dojing.filtered(lockType, lockGenre, page)
+        only == "komiktap" -> Komiktap.filtered(lockType, lockGenre, page)
+        only == "area" && lockGenre.isEmpty() -> AreaKomikSite.listTyped(null, page, lockType)
+        only == "area" -> AreaKomikSite.listTyped(lockGenre, page, "")
+        only == "komdew" -> Komikdewasa.list(lockGenre, page)
+        else -> { // doujindesu: genre dicari sebagai kata kunci
+            val r = listDesu(MQuery(title = lockGenre), (page - 1) * siteSize.coerceAtLeast(1))
+            MsListing(r.items, r.total > (page - 1) * siteSize + r.items.size)
+        }
+    }
     private fun onlySite(): MsSite? = when (only) { "dojing" -> Dojing; "komiktap" -> Komiktap; "komdew" -> Komikdewasa; "area" -> AreaKomikSite; else -> null }
 
     private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap }, Komikdewasa.takeIf { useKomdew }, AreaKomikSite.takeIf { useArea })
@@ -743,6 +759,7 @@ object Doujin {
     private fun <T> allFailed(rs: List<Result<T>>): Boolean = rs.all { it.isFailure }
 
     suspend fun home(): List<Manga> {
+        if (filtering) return filtered(1).items
         onlySite()?.let { return it.list(null, 1).items }
         if (only == "desu") return homeDesu()
         if (typeFilter.isNotBlank()) return AreaKomikSite.listTyped(null, 1, typeFilter).items
@@ -755,6 +772,7 @@ object Doujin {
     }
 
     suspend fun latest(want: Int): List<LatestItem> {
+        if (filtering) return emptyList()
         onlySite()?.let { return it.latest().take(want) }
         if (only == "desu") return latestDesu(want)
         if (typeFilter.isNotBlank()) return AreaKomikSite.latestTyped(typeFilter).take(want)
@@ -766,6 +784,10 @@ object Doujin {
     }
 
     suspend fun list(q: MQuery, offset: Int): MPage {
+        if (filtering && q.title.isNullOrBlank()) {
+            val r = filtered(offset / 20 + 1)
+            return MPage(r.items, offset + r.items.size + if (r.hasNext) 1 else 0)
+        }
         onlySite()?.let { s ->
             val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
             val r = s.list(term, offset / s.pageSize.coerceAtLeast(1) + 1)

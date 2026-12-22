@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -71,7 +70,7 @@ object StudioIndication : IndicationNodeFactory {
 
 /** Animasi scroll: naik, membesar, dan dari buram jadi jelas. Sekali per item. */
 @Composable
-private fun Reveal(order: Int, content: @Composable () -> Unit) {
+private fun StudioReveal(order: Int, content: @Composable () -> Unit) {
     var seen by rememberSaveable { mutableStateOf(Perf.low) }
     val a = remember { Animatable(if (seen) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -88,16 +87,9 @@ private fun Reveal(order: Int, content: @Composable () -> Unit) {
 
 class RevealList(private val base: LazyListScope) : LazyListScope by base {
     override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) =
-        base.item(key, contentType) { Reveal(0) { content() } }
+        base.item(key, contentType) { StudioReveal(0) { content() } }
     override fun items(count: Int, key: ((Int) -> Any)?, contentType: (Int) -> Any?, itemContent: @Composable LazyItemScope.(Int) -> Unit) =
-        base.items(count, key, contentType) { i -> Reveal(i) { itemContent(i) } }
-}
-
-class RevealGrid(private val base: LazyGridScope) : LazyGridScope by base {
-    override fun item(key: Any?, span: (LazyGridItemSpanScope.() -> GridItemSpan)?, contentType: Any?, content: @Composable LazyGridItemScope.() -> Unit) =
-        base.item(key, span, contentType) { Reveal(0) { content() } }
-    override fun items(count: Int, key: ((Int) -> Any)?, span: (LazyGridItemSpanScope.(Int) -> GridItemSpan)?, contentType: (Int) -> Any?, itemContent: @Composable LazyGridItemScope.(Int) -> Unit) =
-        base.items(count, key, span, contentType) { i -> Reveal(i) { itemContent(i) } }
+        base.items(count, key, contentType) { i -> StudioReveal(i) { itemContent(i) } }
 }
 
 /** Tiga cahaya yang bergerak pelan di belakang kaca. */

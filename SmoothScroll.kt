@@ -109,7 +109,7 @@ fun LazyVerticalGrid(
     content: LazyGridScope.() -> Unit
 ) = FoundationLazyVerticalGrid(
     columns, modifier, state, contentPadding, reverseLayout, verticalArrangement, horizontalArrangement,
-    flingBehavior, userScrollEnabled, { if (AppTheme.studio) RevealGrid(this).content() else content() }
+    flingBehavior, userScrollEnabled, content
 )
 
 fun Modifier.verticalScroll(

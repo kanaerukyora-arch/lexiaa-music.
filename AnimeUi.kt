@@ -1337,8 +1337,8 @@ fun AnimeSettingsDialog(st: AnimeStore, onDismiss: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(s.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    s.hosts.first() + when (status) { "ok" -> " · " + tx("jalan"); "blocked" -> " · " + tx("diblokir anti-bot"); "error" -> " · " + tx("gagal dimuat"); else -> "" },
-                                    color = when (status) { "ok" -> Color(0xFF3DD68C); "blocked", "error" -> Color(0xFFFF8A65); else -> MgMuted }, fontSize = 12.sp
+                                    s.hosts.first() + when (status) { "ok" -> " · " + tx("jalan"); "blocked" -> " · " + tx("diblokir anti-bot"); "error" -> " · " + tx("gagal dimuat"); "auto" -> " · " + tx("dimatikan otomatis (gagal terus)"); else -> "" },
+                                    color = when (status) { "ok" -> Color(0xFF3DD68C); "blocked", "error", "auto" -> Color(0xFFFF8A65); else -> MgMuted }, fontSize = 12.sp
                                 )
                             }
                             LexSwitch(on) { st.setEnabled(s.id, it) }

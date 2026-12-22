@@ -48,8 +48,14 @@ object KuramanimeRepository {
     /** Daftar episode, urut naik. */
     suspend fun episodes(animeId: String, slug: String): List<KuramaEpisode> = KuramanimeScraper.episodes(animeId, slug)
 
+    /** Anime sedang tayang urut update terbaru (paging). */
+    suspend fun latest(page: Int = 1): List<KuramaAnime> = KuramanimeScraper.ongoing(page)
+
+    /** Daftar per genre (slug situs, mis. "action"). */
+    suspend fun genre(slug: String, page: Int = 1): List<KuramaAnime> = KuramanimeScraper.genre(slug, page)
+
     /** Cari anime berdasarkan judul. */
-    suspend fun search(query: String): List<KuramaAnime> = KuramanimeScraper.search(query)
+    suspend fun search(query: String, page: Int = 1): List<KuramaAnime> = KuramanimeScraper.search(query, page)
 
     /**
      * URL m3u8 episode lewat WebView tersembunyi (±beberapa detik; maks 15-30 detik). Null kalau timeout / diblokir.

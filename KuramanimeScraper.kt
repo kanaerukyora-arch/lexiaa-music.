@@ -293,6 +293,14 @@ object KuramanimeScraper {
         return parseEpisodes(doc(p), animeId, slug).ifEmpty { throw IOException("Kuramanime: daftar episode $slug kosong / nggak terbaca") }
     }
 
+    /** Anime sedang tayang urut update terbaru, per halaman (buat "Update terbaru" di beranda). */
+    suspend fun ongoing(page: Int = 1): List<KuramaAnime> =
+        parseCards(doc(fetch("/quick/ongoing?order_by=updated&page=${page.coerceAtLeast(1)}", TTL_LIST)), "Ongoing")
+
+    /** Daftar per genre (slug situs, mis. "slice-of-life"), urut update terbaru. */
+    suspend fun genre(slug: String, page: Int = 1): List<KuramaAnime> =
+        parseCards(doc(fetch("/properties/genre/${enc(slug)}?order_by=updated&page=${page.coerceAtLeast(1)}", TTL_LIST)))
+
     /** Cari judul. Query kosong = list kosong. */
     suspend fun search(query: String, page: Int = 1): List<KuramaAnime> {
         val q = query.trim()

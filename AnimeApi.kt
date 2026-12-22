@@ -615,57 +615,58 @@ object Otakudesu : AnimeSource("otakudesu", "Otakudesu", listOf("otakudesu.show"
 }
 
 // =====================================================================================
-//  KURAMANIME  (sering diproteksi & pakai token; kalau gagal, sumber ditandai dan dilewati)
+//  KURAMANIME  (v21.kuramanime.bet; modul: KuramanimeScraper / KuramanimeWebView / KuramanimeRepository)
 // =====================================================================================
 
-object Kuramanime : AnimeSource("kuramanime", "Kuramanime", listOf("kuramanime.tel", "kuramanime.red")) {
+/**
+ * Adapter ke modul KuramanimeRepository (v21.kuramanime.bet): daftar/detail/episode lewat OkHttp+Jsoup,
+ * link video lewat WebView tersembunyi (data-hls-src baru dipasang JS situsnya). Id sumber tetap "kuramanime"
+ * supaya pustaka/riwayat lama tidak hilang. WebView di-init di AnimeStore, di-release di MainActivity.onDestroy.
+ */
+object Kuramanime : AnimeSource("kuramanime", "Kuramanime", listOf("v21.kuramanime.bet")) {
+    private val seriesRe = Regex("/anime/(\\d+)/([^/?#]+)")
+    private val epRe = Regex("/anime/(\\d+)/([^/?#]+)/episode/([^/?#]+)")
 
-    private fun parseItems(doc: Document): List<Anime> {
-        val out = LinkedHashMap<String, Anime>()
-        for (e in doc.select(".product__item")) {
-            val a = e.selectFirst("h5 a[href], a[href]") ?: continue
-            val title = e.selectFirst("h5 a, h5")?.text().orEmpty().ifBlank { a.attr("title") }
-            val ep = epNumOf(e.selectFirst(".ep span, .ep")?.text().orEmpty())
-            val c = card(id, title, a.absUrl("href"), e.coverUrl(), if (ep.isNotBlank()) "Ep $ep" else "") ?: continue
-            out.putIfAbsent(c.id, c)
-        }
-        return out.values.toList()
+    private fun toA(k: KuramaAnime): Anime? =
+        card(this.id, k.title, k.url, k.cover, if (k.latestEp.isNotBlank()) "Ep ${k.latestEp}" else "")?.copy(status = k.status)
+
+    private fun toAs(l: List<KuramaAnime>): List<Anime> = l.mapNotNull { toA(it) }
+
+    /** (id numerik, slug) dari URL halaman seri/episode; URL lama (domain kuramanime.tel dll) tetap terbaca. */
+    private fun idsOf(url: String): Pair<String, String> {
+        val m = seriesRe.find(url) ?: throw IOException("Kuramanime: URL anime nggak dikenali ($url)")
+        return m.groupValues[1] to m.groupValues[2]
     }
 
-    override suspend fun latest(page: Int) = parseItems(doc("/quick/ongoing?order_by=updated&page=${page.coerceAtLeast(1)}"))
+    override suspend fun latest(page: Int): List<Anime> = toAs(KuramanimeRepository.latest(page.coerceAtLeast(1)))
 
-    override suspend fun search(q: String, page: Int) =
-        parseItems(doc("/anime?search=${enc(q)}&order_by=oldest&page=${page.coerceAtLeast(1)}"))
+    override suspend fun search(q: String, page: Int): List<Anime> = toAs(KuramanimeRepository.search(q, page.coerceAtLeast(1)))
 
-    override suspend fun genre(slug: String, page: Int) =
-        parseItems(doc("/properties/genre/$slug?order_by=updated&page=${page.coerceAtLeast(1)}"))
+    override suspend fun genre(slug: String, page: Int): List<Anime> = toAs(KuramanimeRepository.genre(slug, page.coerceAtLeast(1)))
 
     override suspend fun detail(a: Anime): Anime {
-        val d = doc(a.url)
-        val tags = d.select(".anime__details__widget a[href*=genre], a[href*=/properties/genre]").map { it.text().trim().trimEnd(',') }.filter { it.isNotBlank() }.distinct()
+        val (aid, slug) = idsOf(a.url)
+        val k = KuramanimeRepository.detail(aid, slug)
         return a.copy(
-            desc = d.selectFirst(".anime__details__text p, #synopsisField")?.text().orEmpty(),
-            tags = tags,
-            cover = d.selectFirst(".anime__details__pic")?.coverUrl() ?: a.cover
+            desc = k.synopsis.ifBlank { a.desc },
+            tags = k.genres.ifEmpty { a.tags },
+            status = k.status.ifBlank { a.status },
+            score = k.rating?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: a.score,
+            cover = k.cover ?: a.cover
         )
     }
 
     override suspend fun episodes(a: Anime): List<AEpisode> {
-        val d = doc(a.url)
-        val out = LinkedHashMap<String, AEpisode>()
-        fun take(links: List<Element>) {
-            for (l in links) {
-                val url = l.absUrl("href")
-                if (url.isBlank() || !url.contains("/episode/")) continue
-                out.putIfAbsent(url, AEpisode(url, epNumOf(l.text() + " " + url.substringAfterLast("/episode/")), "", ""))
-            }
-        }
-        // daftar episode disimpan sebagai HTML di atribut data-content
-        d.select("#episodeLists[data-content], [data-content*=/episode/]").forEach { el ->
-            take(Jsoup.parseBodyFragment(el.attr("data-content"), a.url).select("a[href]"))
-        }
-        if (out.isEmpty()) take(d.select("a[href*=/episode/]"))
-        return sortEpisodes(out.values.toList())
+        val (aid, slug) = idsOf(a.url)
+        return sortEpisodes(KuramanimeRepository.episodes(aid, slug).map { AEpisode(url = it.url, num = it.number, title = "", date = "") })
+    }
+
+    /** Link m3u8 diambil WebView tersembunyi (sekitar beberapa detik); AnimeResolver lanjut mengurai pilihan kualitasnya. */
+    override suspend fun streams(ep: AEpisode, a: Anime): List<AStream> {
+        val m = epRe.find(ep.url) ?: throw IOException("Kuramanime: URL episode nggak dikenali (${ep.url})")
+        val u = KuramanimeRepository.streamUrl(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+            ?: throw IOException("Kuramanime: link video nggak muncul (timeout / ditahan Cloudflare)")
+        return listOf(AStream("Kuramanime", u, true, referer = "$base/", server = "Kuramanime", hls = u.contains(".m3u8", true)))
     }
 }
 
@@ -967,6 +968,14 @@ object AnimeHub {
     private val fails = ConcurrentHashMap<String, Int>()
     private val restUntil = ConcurrentHashMap<String, Long>()
 
+    // Mati otomatis: sumber yang gagal AUTO_OFF_FAILS kali berturut-turut padahal sumber lain baru saja jalan
+    // (jadi bukan internet yang putus) dimatikan permanen. Dinyalakan lagi lewat saklar di Pengaturan anime.
+    private const val AUTO_OFF_FAILS = 4
+    private const val AUTO_OFF_WINDOW_MS = 3 * 60_000L
+    @Volatile private var lastRealOk = 0L
+    /** diisi AnimeStore: matikan saklar sumber + simpan ke pengaturan */
+    @Volatile var onAutoOff: ((String) -> Unit)? = null
+
     fun initCache(dir: File) {
         if (cacheDir != null) return
         val d = File(dir, "anime_lists").also { it.mkdirs() }
@@ -1013,6 +1022,13 @@ object AnimeHub {
         val n = (fails[id] ?: 0) + 1
         fails[id] = n
         restUntil[id] = System.currentTimeMillis() + minOf(20 * 60_000L, 45_000L shl minOf(n - 1, 6))
+        if (n >= AUTO_OFF_FAILS && System.currentTimeMillis() - lastRealOk < AUTO_OFF_WINDOW_MS) {
+            val s = byId(id)
+            if (s != null && s.enabled && !s.adult && s.browsable) {
+                status[id] = "auto"
+                onAutoOff?.invoke(id)
+            }
+        }
     }
 
     /** Pemakai minta coba ulang semua sumber (mis. habis ganti jaringan) */
@@ -1029,7 +1045,7 @@ object AnimeHub {
         val r = guardedN(s, warn && c == null, fetch)
         return when {
             r == null -> { markFail(s.id); c?.second ?: emptyList() }
-            r.isNotEmpty() -> { markOk(s.id); cachePut(k, r); r }
+            r.isNotEmpty() -> { markOk(s.id); lastRealOk = System.currentTimeMillis(); cachePut(k, r); r }
             else -> { markOk(s.id); if (kind == "search") r else (c?.second ?: r) }
         }
     }
@@ -1340,7 +1356,10 @@ class AnimeStore private constructor(ctx: Context) {
     }
 
     private val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    init { AnimeHub.initCache(ctx.cacheDir) }
+    init {
+        AnimeHub.initCache(ctx.cacheDir)
+        KuramanimeRepository.init(ctx) // cache disk scraper + WebView tersembunyi buat link video Kuramanime
+    }
 
     /** "" = semua sumber */
     var source by mutableStateOf(sp.getString("an_src", "") ?: ""); private set
@@ -1351,6 +1370,7 @@ class AnimeStore private constructor(ctx: Context) {
         enabled[id] = on
         AnimeHub.byId(id)?.enabled = on
         sp.edit().putBoolean("an_en_$id", on).apply()
+        if (on) { sp.edit().remove("an_auto_$id").apply(); if (AnimeHub.status[id] == "auto") AnimeHub.status.remove(id); AnimeHub.resetHealth() }
         if (!on && source == id) chooseSource("")
     }
 
@@ -1375,10 +1395,14 @@ class AnimeStore private constructor(ctx: Context) {
     var tick by mutableIntStateOf(0); private set
 
     init {
+        // Kuramanime diganti ke domain v21 + WebView: pastikan menyala sekali (dulu mungkin dimatikan karena gagal dimuat)
+        if (!sp.contains("an_kurama_v21")) sp.edit().putBoolean("an_en_kuramanime", true).remove("an_auto_kuramanime").putBoolean("an_kurama_v21", true).apply()
         AnimeHub.sources.forEach { s ->
             val on = sp.getBoolean("an_en_${s.id}", !s.adult)
             s.enabled = on; enabled[s.id] = on
+            if (!on && sp.getBoolean("an_auto_${s.id}", false)) AnimeHub.status[s.id] = "auto"
         }
+        AnimeHub.onAutoOff = { id -> setEnabled(id, false); sp.edit().putBoolean("an_auto_$id", true).apply() }
         loadData()
     }
 

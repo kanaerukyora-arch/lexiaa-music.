@@ -56,7 +56,7 @@ fun Modifier.pressable(scaleDown: Float = 0.93f, onClick: () -> Unit): Modifier 
     )
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+        .clickable(interactionSource = source, indication = if (AppTheme.studio) StudioIndication else null, onClick = onClick)
 }
 
 /** 2) SKELETON SHIMMER: kilau jalan pas loading */

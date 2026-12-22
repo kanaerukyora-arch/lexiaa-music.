@@ -76,7 +76,7 @@ fun LazyColumn(
     content: LazyListScope.() -> Unit
 ) = FoundationLazyColumn(
     modifier, state, contentPadding, reverseLayout, verticalArrangement, horizontalAlignment,
-    flingBehavior, userScrollEnabled, content
+    flingBehavior, userScrollEnabled, { if (AppTheme.studio) RevealList(this).content() else content() }
 )
 
 @Composable
@@ -109,7 +109,7 @@ fun LazyVerticalGrid(
     content: LazyGridScope.() -> Unit
 ) = FoundationLazyVerticalGrid(
     columns, modifier, state, contentPadding, reverseLayout, verticalArrangement, horizontalArrangement,
-    flingBehavior, userScrollEnabled, content
+    flingBehavior, userScrollEnabled, { if (AppTheme.studio) RevealGrid(this).content() else content() }
 )
 
 fun Modifier.verticalScroll(

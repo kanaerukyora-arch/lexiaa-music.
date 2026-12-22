@@ -20,15 +20,16 @@ import androidx.compose.ui.unit.dp
 object AppTheme {
     private const val KEY = "app_theme"
     var id by mutableIntStateOf(0); private set
-    val glass: Boolean get() = id == 1
-    fun load(sp: SharedPreferences) { id = sp.getInt(KEY, 0).coerceIn(0, 1) }
-    fun choose(sp: SharedPreferences, v: Int) { id = v.coerceIn(0, 1); sp.edit().putInt(KEY, id).apply() }
+    val glass: Boolean get() = id == 1 || id == 2
+    val studio: Boolean get() = id == 2
+    fun load(sp: SharedPreferences) { id = sp.getInt(KEY, 0).coerceIn(0, 2) }
+    fun choose(sp: SharedPreferences, v: Int) { id = v.coerceIn(0, 2); sp.edit().putInt(KEY, id).apply() }
 }
 
 // ---- token warna (dibaca saat komposisi, jadi otomatis recompose waktu tema ganti) ----
-val Bg: Color get() = if (AppTheme.glass) Color(0xFF080B12) else Color(0xFF0B0E17)
-val Tile: Color get() = if (AppTheme.glass) Color(0x14FFFFFF) else Color(0xFF161B2B)
-val DialogBg: Color get() = if (AppTheme.glass) Color(0xF2111726) else Color(0xFF161B2B)
+val Bg: Color get() = if (AppTheme.studio) Color(0xFF0D0B1A) else if (AppTheme.glass) Color(0xFF080B12) else Color(0xFF0B0E17)
+val Tile: Color get() = if (AppTheme.studio) Color(0x12FFFFFF) else if (AppTheme.glass) Color(0x14FFFFFF) else Color(0xFF161B2B)
+val DialogBg: Color get() = if (AppTheme.studio) Color(0xF21A1630) else if (AppTheme.glass) Color(0xF2111726) else Color(0xFF161B2B)
 val TopTint: Color get() = if (AppTheme.glass) MgTop else Color(0xFF3B3114)
 val TopTintAlt: Color get() = if (AppTheme.glass) MgTop else Color(0xFF3B1418)
 val CircleBtn: Color get() = if (AppTheme.glass) Color(0xB3202840) else Color(0xFF262B3A)

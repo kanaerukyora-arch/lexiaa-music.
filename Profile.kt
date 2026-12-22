@@ -398,7 +398,7 @@ private fun SettingsPage(store: Store, nav: ProfNav) {
     PageFrame(tx("Pengaturan"), { nav.back() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             SettingTitle("Tampilan")
-            MenuGroup(MenuItem(Icons.Outlined.Palette, "Tema", if (AppTheme.glass) "Glass" else "Klasik") { nav.page = P_THEME })
+            MenuGroup(MenuItem(Icons.Outlined.Palette, "Tema", if (AppTheme.studio) "Studio" else if (AppTheme.glass) "Glass" else "Klasik") { nav.page = P_THEME })
 
             SettingTitle("Performa aplikasi")
             Segmented(listOf("Rendah", "Standar", "Tinggi"), store.appMode) { store.chooseAppMode(it) }
@@ -500,6 +500,7 @@ private fun ThemePage(nav: ProfNav) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ThemeOption(tx("Klasik"), tx("Gelap dengan kartu solid. Tampilan bawaan."), false, AppTheme.id == 0, Modifier.weight(1f)) { AppTheme.choose(sp, 0) }
                 ThemeOption("Glass", tx("Kaca tipis, bersih, minimalis."), true, AppTheme.id == 1, Modifier.weight(1f)) { AppTheme.choose(sp, 1) }
+                ThemeOption("Studio", tx("Kaca cair dengan cahaya dan animasi halus."), true, AppTheme.id == 2, Modifier.weight(1f), studio = true) { AppTheme.choose(sp, 2) }
             }
             Spacer(Modifier.height(18.dp))
             Text(tx("Tema berlaku di seluruh aplikasi: Beranda, Cari, Koleksi, Profil, dan Tentang."), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
@@ -509,12 +510,12 @@ private fun ThemePage(nav: ProfNav) {
 }
 
 @Composable
-private fun ThemeOption(title: String, desc: String, glass: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ThemeOption(title: String, desc: String, glass: Boolean, selected: Boolean, modifier: Modifier, studio: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     val ring by animateColorAsState(if (selected) Color.White else Color.White.copy(alpha = 0.10f), tween(180), label = "themering")
     Column(modifier.pressable(0.97f, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clip(shape)) {
-            ThemePreview(glass, Modifier.fillMaxSize())
+            ThemePreview(glass, Modifier.fillMaxSize(), studio)
             Box(Modifier.fillMaxSize().border(if (selected) 1.5.dp else 1.dp, ring, shape))
         }
         Spacer(Modifier.height(10.dp))
@@ -529,8 +530,8 @@ private fun ThemeOption(title: String, desc: String, glass: Boolean, selected: B
 
 /** Pratinjau mini layar: warnanya ditulis langsung (bukan dari tema aktif) supaya kedua tema selalu kelihatan. */
 @Composable
-private fun ThemePreview(glass: Boolean, modifier: Modifier) {
-    val top = if (glass) Color(0xFF1B2547) else Color(0xFF3B3114)
+private fun ThemePreview(glass: Boolean, modifier: Modifier, studio: Boolean = false) {
+    val top = if (studio) Color(0xFF3D2A9C) else if (glass) Color(0xFF1B2547) else Color(0xFF3B3114)
     val base = if (glass) Color(0xFF080B12) else Color(0xFF0B0E17)
     val cardShape = RoundedCornerShape(8.dp)
     Box(modifier.background(Brush.verticalGradient(0f to top, 0.6f to base, 1f to base))) {

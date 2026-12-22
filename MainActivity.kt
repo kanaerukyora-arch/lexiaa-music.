@@ -216,11 +216,13 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     }
 
     val backdrop = rememberBackdrop()
-    CompositionLocalProvider(LocalNav provides nav, LocalBackdrop provides backdrop) {
+    CompositionLocalProvider(LocalNav provides nav, LocalBackdrop provides backdrop,
+        androidx.compose.foundation.LocalIndication provides (if (AppTheme.studio) StudioIndication else androidx.compose.foundation.LocalIndication.current)) {
     Box(Modifier.fillMaxSize().background(Bg)) {
       // isi layar = sumber blur buat kaca bar bawah & mini player
       Box(Modifier.fillMaxSize().backdropSource(backdrop).background(Bg)) {
-        Crossfade(tab, animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
+        if (AppTheme.studio) StudioLights()
+        Crossfade(tab, modifier = Modifier.padding(top = if (tab < 4) 44.dp else 0.dp), animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
@@ -260,6 +262,13 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         }
 
         SideRail(tab, onSelect = { go(it) }, onYoutube = { yt.open = true })
+
+        if (stack.isEmpty()) StudioMenu(listOf(
+            tx("Beranda") to { go(0) }, tx("Cari") to { go(1) }, tx("Koleksi") to { go(2) },
+            tx("Profil") to { go(3) }, "YouTube" to { yt.open = true },
+            tx("Pengaturan") to { go(3); profNav.openPage("settings") },
+            tx("Tema") to { go(3); profNav.openPage("theme") }, tx("Tentang") to { go(4) }
+        ))
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })

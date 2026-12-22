@@ -171,17 +171,22 @@ fun BoxScope.SideMenu(items: List<SideItem>, showButton: Boolean = true, onProfi
             val turn by animateFloatAsState(if (open) 180f else 0f, tween(400, easing = Ease), label = "arrow")
             Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).background(if (item.active) Color(0xFF252B40) else Color.Transparent, RoundedCornerShape(12.dp)).pressable(.96f) {
                 if (item.subs.isEmpty()) { settle(false); item.go() } else expanded = if (open) null else item.label
-            }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(item.icon, null, tint = Color(0xFF9AA0B0), modifier = Modifier.size(22.dp))
-                Text(item.label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 16.dp))
+            }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(if (item.active) Color(0xFF4A57C8) else Color(0xFF1C2130), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(item.icon, null, tint = if (item.active) Color.White else Color(0xFFB7BEF5), modifier = Modifier.size(19.dp))
+                }
+                Text(item.label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
                 if (item.subs.isNotEmpty()) Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color(0xFF9AA0B0), modifier = Modifier.graphicsLayer { rotationZ = turn })
             }
             AnimatedVisibility(open, enter = expandVertically(tween(450, easing = Ease)) + fadeIn(tween(450)),
                 exit = shrinkVertically(tween(300, easing = Ease)) + fadeOut(tween(200))) {
                 Column {
                     item.subs.forEach { (label, go) ->
-                        Text(label, color = Color(0xFFC9CEDB), fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
-                            .pressable(.96f) { settle(false); go() }.padding(start = 50.dp, top = 12.dp, bottom = 12.dp))
+                        Row(Modifier.fillMaxWidth().pressable(.96f) { settle(false); go() }.padding(start = 23.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(5.dp).background(Color(0xFF7C8CFF), CircleShape))
+                            Text(label, color = Color(0xFFC9CEDB), fontSize = 14.sp, modifier = Modifier.padding(start = 21.dp))
+                        }
                     }
                 }
             }

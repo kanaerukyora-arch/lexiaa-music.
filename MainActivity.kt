@@ -25,6 +25,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home as HomeLine
+import androidx.compose.material.icons.outlined.Search as SearchLine
+import androidx.compose.material.icons.outlined.LibraryMusic as LibraryMusicLine
+import androidx.compose.material.icons.outlined.SmartDisplay as SmartDisplayLine
+import androidx.compose.material.icons.outlined.MenuBook as MenuBookLine
+import androidx.compose.material.icons.outlined.LocalFireDepartment as LocalFireDepartmentLine
+import androidx.compose.material.icons.outlined.AutoStories as AutoStoriesLine
+import androidx.compose.material.icons.outlined.Settings as SettingsLine
+import androidx.compose.material.icons.outlined.Info as InfoLine
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -274,21 +283,19 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             novelCountry = country; novelGenre = genre; novelLocked = country != null || genre != null; showNovel = true
         }
         if (stack.isEmpty()) SideMenu(listOf(
-            SideItem(tx("Beranda"), Icons.Rounded.Home, active = tab == 0) { go(0) },
-            SideItem(tx("Cari"), Icons.Rounded.Search, active = tab == 1) { go(1) },
-            SideItem(tx("Koleksi"), Icons.Rounded.LibraryMusic, active = tab == 2) { go(2) },
-            SideItem("YouTube", Icons.Rounded.SmartDisplay) { yt.open = true },
-            SideItem("Komik", Icons.Rounded.MenuBook, listOf("Manhwa", "Manga", "Manhua", "Webtoon").map { k -> k to { komik(k) } }, group = "BACAAN"),
-            SideItem("Doujin 18+", Icons.Rounded.Whatshot,
+            SideItem(tx("Beranda"), Icons.Outlined.HomeLine, active = tab == 0) { go(0) },
+            SideItem(tx("Cari"), Icons.Outlined.SearchLine, active = tab == 1) { go(1) },
+            SideItem(tx("Koleksi"), Icons.Outlined.LibraryMusicLine, active = tab == 2) { go(2) },
+            SideItem("YouTube", Icons.Outlined.SmartDisplayLine) { yt.open = true },
+            SideItem("Komik", Icons.Outlined.MenuBookLine, listOf("Manhwa", "Manga", "Manhua", "Webtoon").map { k -> k to { komik(k) } }, group = "BACAAN"),
+            SideItem("Doujin 18+", Icons.Outlined.LocalFireDepartmentLine,
                 if (mg.adultOk) listOf("Doujindesu" to "desu", "Dojing" to "dojing", "Komiktap" to "komiktap", "KomikDewasa" to "komdew", "AreaKomik" to "area")
                     .map { (name, id) -> name to { komik("Doujin", id) } }
                 else listOf(tx("Umur gue 18+") to { mg.confirmAdult() }), group = "BACAAN"),
-            SideItem("Light Novel", Icons.Rounded.AutoStories,
-                ARCH_COUNTRIES.map { (code, name) -> name to { novel(code, "light novel") } }, group = "BACAAN"),
-            SideItem("Lexiaa Novel", Icons.Rounded.Book,
+            SideItem("Lexiaa Novel", Icons.Outlined.AutoStoriesLine,
                 ARCH_COUNTRIES.map { (code, name) -> name to { novel(code, null) } }, group = "BACAAN"),
-            SideItem(tx("Pengaturan"), Icons.Rounded.Settings, group = "LAINNYA") { go(3); profNav.openPage("settings") },
-            SideItem(tx("Tentang"), Icons.Rounded.Info, group = "LAINNYA", active = tab == 4) { go(4) }
+            SideItem(tx("Pengaturan"), Icons.Outlined.SettingsLine, group = "LAINNYA") { go(3); profNav.openPage("settings") },
+            SideItem(tx("Tentang"), Icons.Outlined.InfoLine, group = "LAINNYA", active = tab == 4) { go(4) }
         ), showButton = !(tab == 2 && libNav.canBack) && !(tab == 3 && profNav.canBack) && tab != 4) { go(3) }
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {

@@ -125,6 +125,9 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
     LaunchedEffect(openMangaRequest.value) { if (openMangaRequest.value) { showManga = true; openMangaRequest.value = false } }
+    var novelLocked by rememberSaveable { mutableStateOf(false) }
+    var novelCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    var novelGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var komikLocked by rememberSaveable { mutableStateOf(false) } // dibuka dari sidebar: satu jenis/sumber aja
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
     var showDracin by rememberSaveable { mutableStateOf(false) } // nonton dracin (menutupi seluruh layar)
@@ -267,6 +270,9 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             Doujin.only = source; komikLocked = true
             mg.chooseKind(MKinds.indexOfFirst { it.label == label }); showManga = true
         }
+        fun novel(country: String?, genre: String?) {
+            novelCountry = country; novelGenre = genre; novelLocked = country != null || genre != null; showNovel = true
+        }
         if (stack.isEmpty()) SideMenu(listOf(
             SideItem(tx("Beranda"), Icons.Rounded.Home, active = tab == 0) { go(0) },
             SideItem(tx("Cari"), Icons.Rounded.Search, active = tab == 1) { go(1) },
@@ -277,6 +283,10 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 if (mg.adultOk) listOf("Doujindesu" to "desu", "Dojing" to "dojing", "Komiktap" to "komiktap", "KomikDewasa" to "komdew", "AreaKomik" to "area")
                     .map { (name, id) -> name to { komik("Doujin", id) } }
                 else listOf(tx("Umur gue 18+") to { mg.confirmAdult() }), group = "BACAAN"),
+            SideItem("Light Novel", Icons.Rounded.AutoStories,
+                ARCH_COUNTRIES.map { (code, name) -> name to { novel(code, "light novel") } }, group = "BACAAN"),
+            SideItem("Lexiaa Novel", Icons.Rounded.Book,
+                ARCH_COUNTRIES.map { (code, name) -> name to { novel(code, null) } }, group = "BACAAN"),
             SideItem(tx("Pengaturan"), Icons.Rounded.Settings, group = "LAINNYA") { go(3); profNav.openPage("settings") },
             SideItem(tx("Tentang"), Icons.Rounded.Info, group = "LAINNYA", active = tab == 4) { go(4) }
         ), showButton = !(tab == 2 && libNav.canBack) && !(tab == 3 && profNav.canBack) && tab != 4) { go(3) }
@@ -357,7 +367,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         // Light Novel: reader teks internal; musik tetap berjalan di latar.
         AnimatedVisibility(showNovel, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            NovelApp(onClose = { showNovel = false })
+            NovelApp(locked = novelLocked, startCountry = novelCountry, startGenre = novelGenre, onClose = { showNovel = false; novelLocked = false })
         }
 
         if (splash) SplashOverlay { splash = false }

@@ -56,7 +56,7 @@ private fun browseTitle(country: String?, genre: String?): String = when {
 }
 
 @Composable
-fun NovelApp(onClose: () -> Unit) {
+fun NovelApp(locked: Boolean = false, startCountry: String? = null, startGenre: String? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NovelStore.get(context) }
     remember { NovelScraper.init(context) }
@@ -183,13 +183,16 @@ fun NovelApp(onClose: () -> Unit) {
         page = when (val p = page) {
             is NovelPage.Reader -> NovelPage.Detail(p.item)
             is NovelPage.Detail -> detailFrom
-            is NovelPage.Browse, NovelPage.Search, NovelPage.Library, NovelPage.Profile, NovelPage.Settings -> NovelPage.Home
+            is NovelPage.Browse -> if (locked) { onClose(); page } else NovelPage.Home
+            NovelPage.Search, NovelPage.Library, NovelPage.Profile, NovelPage.Settings -> NovelPage.Home
             NovelPage.Home -> { onClose(); NovelPage.Home }
         }
     }
     fun openSearch() { query = ""; sGenre = null; sItems = emptyList(); sSearched = false; sError = ""; sJob?.cancel(); shuffleRecs(); page = NovelPage.Search }
     val tab = when (page) { NovelPage.Home -> 0; NovelPage.Search -> 1; NovelPage.Profile -> 2; NovelPage.Settings -> 3; else -> -1 }
     BackHandler { back() }
+    // dibuka dari sidebar: langsung ke daftar negara/jenis yang dipilih
+    LaunchedEffect(Unit) { if (locked) openBrowse(if (startGenre != null) "Light Novel · " + nvCountryHeading(startCountry) else nvCountryHeading(startCountry), startCountry, startGenre) }
     LaunchedEffect(Unit) { loadHome() }
     // rekomendasi acak buat halaman cari (dari beranda; kalau beranda gagal, dari katalog)
     LaunchedEffect(page, archHome, homeError) {
@@ -221,13 +224,13 @@ fun NovelApp(onClose: () -> Unit) {
                     onMore = { loadBrowse(p, bPage + 1) }, onRetry = { loadBrowse(p, 1) }
                 ) {
                     Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        NvCountryRow(p.country, 0.dp) { code, _ ->
+                        if (!locked) NvCountryRow(p.country, 0.dp) { code, _ ->
                             if (code != p.country) {
                                 if (code == null && p.genre == null) page = NovelPage.Home
                                 else openBrowse(browseTitle(code, p.genre), code, p.genre)
                             }
                         }
-                        NvGenreRow(p.genre, 0.dp) { g -> openBrowse(browseTitle(p.country, g), p.country, g) }
+                        if (!locked) NvGenreRow(p.genre, 0.dp) { g -> openBrowse(browseTitle(p.country, g), p.country, g) }
                     }
                 }
                 NovelPage.Search -> NovelSearchScreen(

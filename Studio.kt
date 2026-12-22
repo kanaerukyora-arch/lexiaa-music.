@@ -113,7 +113,7 @@ class SideItem(val label: String, val icon: ImageVector, val subs: List<Pair<Str
 
 /** Sidebar gelap: dibuka lewat garis 3 atau digeser dari tepi kiri, ditutup dengan digeser balik. */
 @Composable
-fun SideMenu(items: List<SideItem>, showButton: Boolean = true, onProfile: () -> Unit) {
+fun BoxScope.SideMenu(items: List<SideItem>, showButton: Boolean = true, onProfile: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val width = with(LocalDensity.current) { 290.dp.toPx() }
     val p = remember { Animatable(0f) } // 0 tertutup, 1 terbuka
@@ -133,6 +133,11 @@ fun SideMenu(items: List<SideItem>, showButton: Boolean = true, onProfile: () ->
     ) { Icon(Icons.Rounded.Menu, "Menu", tint = Color.White) }
     // zona geser di tepi kiri
     Box(Modifier.fillMaxHeight().width(28.dp).systemGestureExclusion().then(drag))
+    // gagang di tepi kiri: tanda kalau bisa digeser (bisa diketuk juga)
+    Box(Modifier.align(Alignment.CenterStart).size(width = 16.dp, height = 96.dp).systemGestureExclusion().then(drag)
+        .clickable(remember { MutableInteractionSource() }, null) { settle(true) }
+        .background(CircleBtn, RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)), contentAlignment = Alignment.Center
+    ) { Box(Modifier.size(width = 4.dp, height = 36.dp).background(Color.White.copy(alpha = .6f), CircleShape)) }
 
     if (!shown) return
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = p.value }.background(Color.Black.copy(alpha = .55f)).then(drag)

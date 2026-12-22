@@ -80,17 +80,6 @@ object StudioIndication : IndicationNodeFactory {
                     drawCircle(Color.White.copy(alpha = .24f * (1f - p)), hypot(size.width, size.height) * 1.1f * p, at)
                 }
             }
-        } }
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp).background(Color(0xFF191D2A), RoundedCornerShape(14.dp))
-            .pressable(.96f) { settle(false); onProfile() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF3A4260)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Person, null, tint = Color.White)
-                if (Account.photo != null) coil.compose.AsyncImage(Account.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(Account.name ?: tx("Profil"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(Account.email ?: tx("Belum masuk"), color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1)
-            }
         }
     }
 }
@@ -189,6 +178,17 @@ fun SideMenu(items: List<SideItem>, onProfile: () -> Unit) {
                             .pressable(.96f) { settle(false); go() }.padding(start = 50.dp, top = 12.dp, bottom = 12.dp))
                     }
                 }
+            }
+        } }
+        Row(Modifier.fillMaxWidth().padding(top = 24.dp).background(Color(0xFF191D2A), RoundedCornerShape(14.dp))
+            .pressable(.96f) { settle(false); onProfile() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF3A4260)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Person, null, tint = Color.White)
+                if (Account.photo != null) coil.compose.AsyncImage(Account.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(Account.name ?: tx("Profil"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(Account.email ?: tx("Belum masuk"), color = Color(0xFF9AA0B0), fontSize = 12.sp, maxLines = 1)
             }
         }
     }

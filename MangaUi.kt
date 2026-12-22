@@ -237,12 +237,16 @@ fun MangaApp(initialSearch: String? = null, locked: Boolean = false, onClose: ()
     val nav = remember { MNav(push = { stack.add(it) }, back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else onClose() }) }
     val home = remember { MangaHomeData() }
     val homeList = rememberLazyListState()
+    val hub = remember { DoujinHubState() }
+    val isDoujin = Doujin.isKind(MKinds[ms.kind].langs)
+    // keluar dari Doujin: dari sidebar = tutup; dari pilihan jenis bacaan = balik ke Beranda manga
+    val leaveHub = { if (locked) onClose() else ms.chooseKind(0) }
     // dari tombol Lexiaa AI: langsung buka halaman Cari dengan judul itu
     LaunchedEffect(initialSearch) {
         val q = initialSearch?.trim().orEmpty()
         if (q.isNotEmpty() && stack.isEmpty()) stack.add(MDest.Browse(MQuery(), true, MBrowseState().also { it.text = q; it.focused = true }))
     }
-    LaunchedEffect(ms.kind, ms.lang, ms.djType, Doujin.lockType, Doujin.lockGenre) { home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
+    LaunchedEffect(ms.kind, ms.lang, ms.djType, Doujin.lockType, Doujin.lockGenre) { if (!isDoujin) home.load(ms) } // di sini (bukan di Beranda) biar nggak batal pas pindah layar
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) { // blokir ketukan tembus ke aplikasi di belakang
         AnimatedContent(
@@ -258,7 +262,7 @@ fun MangaApp(initialSearch: String? = null, locked: Boolean = false, onClose: ()
             label = "manga"
         ) { d ->
             when (d) {
-                null -> MangaHome(ms, home, homeList, nav, onClose, locked)
+                null -> if (isDoujin) DoujinHub(ms, hub, nav, leaveHub) else MangaHome(ms, home, homeList, nav, onClose, locked)
                 is MDest.Browse -> MangaBrowse(ms, nav, d.q, d.search, d.s)
                 is MDest.Detail -> MangaDetail(d.m, ms, nav)
                 is MDest.Read -> MangaReader(d.m, d.chapters, d.index, ms, nav)
@@ -266,7 +270,7 @@ fun MangaApp(initialSearch: String? = null, locked: Boolean = false, onClose: ()
             }
         }
     }
-    BackHandler(stack.isEmpty()) { onClose() }
+    BackHandler(stack.isEmpty()) { if (!isDoujin) onClose() else if (hub.tab != 0) hub.tab = 0 else leaveHub() }
     BackHandler(stack.isNotEmpty()) { nav.back() }
 }
 

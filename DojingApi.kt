@@ -159,9 +159,9 @@ open class MsSite(val tagId: String, private val host: String, protected val lab
     }
 
     /** Filter tipe/genre lewat halaman daftar situsnya (pola tema Themesia). */
-    suspend fun filtered(type: String, genre: String, page: Int): MsListing {
+    suspend fun filtered(type: String, genre: String, page: Int, order: String = "update"): MsListing {
         val g = if (genre.isBlank()) "" else "&genre%5B%5D=" + genre.lowercase().replace(' ', '-')
-        val (u, body) = fetch("/$seg/?page=$page&type=$type&order=update$g", H1)
+        val (u, body) = fetch("/$seg/?page=$page&type=$type&order=$order$g", H1)
         val doc = Jsoup.parse(body, u)
         val next = doc.selectFirst("a.next, a[rel=next], .next.page-numbers, .hpage a.r") != null
         return MsListing(cardsIn(doc).map { it.manga }, next)

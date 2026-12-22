@@ -641,6 +641,15 @@ object Doujin {
         }, { legacyList(q, offset) })
     }
 
+    /** Satu halaman doujindesu (dipakai Jelajahi). */
+    suspend fun desuPage(page: Int): MsListing = withFallback({
+        val r = htmlList(null, page)
+        MsListing(r.cards.map { it.manga }, r.hasNext)
+    }, {
+        val r = legacyList(MQuery(), (page - 1) * desuPageSize)
+        MsListing(r.items, r.total > (page - 1) * desuPageSize + r.items.size)
+    })
+
     private fun isHtmlId(id: String) = chapterRe.containsMatchIn(id)
 
     private suspend fun detailDesu(m: Manga): Manga = withFallback({

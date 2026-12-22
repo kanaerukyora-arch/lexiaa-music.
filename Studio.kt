@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.abs
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -112,7 +113,7 @@ class SideItem(val label: String, val icon: ImageVector, val subs: List<Pair<Str
 
 /** Sidebar gelap: dibuka lewat garis 3 atau digeser dari tepi kiri, ditutup dengan digeser balik. */
 @Composable
-fun SideMenu(items: List<SideItem>, onProfile: () -> Unit) {
+fun SideMenu(items: List<SideItem>, showButton: Boolean = true, onProfile: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val width = with(LocalDensity.current) { 290.dp.toPx() }
     val p = remember { Animatable(0f) } // 0 tertutup, 1 terbuka
@@ -127,7 +128,7 @@ fun SideMenu(items: List<SideItem>, onProfile: () -> Unit) {
     val shown by remember { derivedStateOf { p.value > 0f } }
     BackHandler(shown) { settle(false) }
 
-    Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp).size(44.dp).clip(CircleShape)
+    if (showButton) Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp).size(44.dp).clip(CircleShape)
         .background(CircleBtn).clickable { settle(true) }, contentAlignment = Alignment.Center
     ) { Icon(Icons.Rounded.Menu, "Menu", tint = Color.White) }
     // zona geser di tepi kiri
@@ -143,7 +144,7 @@ fun SideMenu(items: List<SideItem>, onProfile: () -> Unit) {
             .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).background(Brush.linearGradient(listOf(Color(0xFF7C8CFF), Color(0xFF4A57C8))), RoundedCornerShape(10.dp)))
+            Image(painterResource(R.drawable.lexiaa_symbol), null, Modifier.height(34.dp).aspectRatio(810f / 646f))
             Text("Lexiaa", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color(0xFF191D2A), RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

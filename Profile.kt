@@ -124,9 +124,9 @@ private fun ProfileRoot(store: Store, nav: ProfNav, onMic: () -> Unit, onAbout: 
     ) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 24.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 9.dp)
         ) {
-            Entrance(0) { Text(tx("Profil"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+            Entrance(0) { Text(tx("Profil"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 48.dp)) }
             Spacer(Modifier.height(18.dp))
             Entrance(1) { AccountCard() }
             Spacer(Modifier.height(14.dp))

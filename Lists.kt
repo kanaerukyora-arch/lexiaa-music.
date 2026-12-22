@@ -156,7 +156,7 @@ fun SearchScreen(
     val most = remember(store.history.size, store.history.firstOrNull()?.id) { store.mostPlayed(6) }
     val topArtists = remember(store.history.size, store.followed.size) { topArtistCards(store) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 60.dp)) {
         val barShape = RoundedCornerShape(28.dp)
         TextField(
             value = q, onValueChange = { q = it },

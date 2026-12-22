@@ -136,8 +136,8 @@ private fun CollectionHome(ctrl: PlayerController, store: Store, nav: LibNav) {
     var creating by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
-        Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.enter(0).padding(horizontal = 20.dp))
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 9.dp)) {
+        Text(tx("Koleksi"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.enter(0).padding(start = 68.dp, end = 20.dp))
         Spacer(Modifier.height(14.dp))
         Box(Modifier.enter(1)) { FilterTabs(nav.tab) { nav.tab = it } }
         Spacer(Modifier.height(14.dp))

@@ -222,7 +222,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     Box(Modifier.fillMaxSize().background(Bg)) {
       // isi layar = sumber blur buat kaca bar bawah & mini player
       Box(Modifier.fillMaxSize().backdropSource(backdrop).background(Bg)) {
-        Crossfade(tab, modifier = Modifier.padding(top = if (tab < 4) 44.dp else 0.dp), animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
+        Crossfade(tab, animationSpec = tween(if (Perf.low) 80 else if (Perf.high) 320 else 220), label = "tab") { t ->
             when (t) {
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
@@ -278,7 +278,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 else listOf(tx("Umur gue 18+") to { mg.confirmAdult(); komik("Doujin") }), group = "BACAAN"),
             SideItem(tx("Pengaturan"), Icons.Rounded.Settings, group = "LAINNYA") { go(3); profNav.openPage("settings") },
             SideItem(tx("Tentang"), Icons.Rounded.Info, group = "LAINNYA", active = tab == 4) { go(4) }
-        )) { go(3) }
+        ), showButton = !(tab == 2 && libNav.canBack) && !(tab == 3 && profNav.canBack) && tab != 4) { go(3) }
 
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlaying(ctrl, store, onArtist = { showPlayer = false; nav.artist(it) }, onClose = { showPlayer = false })

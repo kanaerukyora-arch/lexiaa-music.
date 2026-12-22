@@ -48,8 +48,8 @@ fun HomeScreen(loading: Boolean, data: HomeData, store: Store, onMood: (String) 
     ) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 270.dp)) {
             item {
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 20.dp)) {
-                    Brand()
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp)) {
+                    Brand(Modifier.padding(start = 48.dp))
                     Spacer(Modifier.height(22.dp))
                     Text(greeting(), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 }

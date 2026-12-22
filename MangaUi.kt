@@ -230,7 +230,7 @@ sealed class MDest {
 class MNav(val push: (MDest) -> Unit, val back: () -> Unit)
 
 @Composable
-fun MangaApp(initialSearch: String? = null, onClose: () -> Unit) {
+fun MangaApp(initialSearch: String? = null, locked: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val ms = remember { MangaStore.get(ctx) }
     val stack = remember { mutableStateListOf<MDest>() }
@@ -258,7 +258,7 @@ fun MangaApp(initialSearch: String? = null, onClose: () -> Unit) {
             label = "manga"
         ) { d ->
             when (d) {
-                null -> MangaHome(ms, home, homeList, nav, onClose)
+                null -> MangaHome(ms, home, homeList, nav, onClose, locked)
                 is MDest.Browse -> MangaBrowse(ms, nav, d.q, d.search, d.s)
                 is MDest.Detail -> MangaDetail(d.m, ms, nav)
                 is MDest.Read -> MangaReader(d.m, d.chapters, d.index, ms, nav)
@@ -331,7 +331,7 @@ class MangaHomeData {
 private val GenreNames = listOf("Action", "Romance", "Comedy", "Fantasy", "Drama", "Isekai", "Slice of Life", "Adventure", "Horror", "Sci-Fi", "Mystery", "School Life", "Martial Arts", "Psychological", "Sports")
 
 @Composable
-fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav: MNav, onClose: () -> Unit) {
+fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav: MNav, onClose: () -> Unit, locked: Boolean = false) {
     Doujin.init(LocalContext.current)
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(false) }
@@ -357,7 +357,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                     MgIcon(Icons.AutoMirrored.Rounded.ArrowBack) { onClose() }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text("Lexiaa Manga", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Text(if (Doujin.isKind(langs)) "Doujin 18+" else "MangaDex + Komiku + Webtoon · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
+                        Text(if (locked) (if (Doujin.isKind(langs)) "Doujin 18+ · " + mapOf("desu" to "Doujindesu", "dojing" to "Dojing", "komiktap" to "Komiktap", "komdew" to "KomikDewasa", "area" to "AreaKomik")[Doujin.only].orEmpty() else MKinds[ms.kind].label + " saja") else if (Doujin.isKind(langs)) "Doujin 18+" else "MangaDex + Komiku + Webtoon · " + (MLangs.firstOrNull { it.code == ms.lang }?.name ?: ms.lang), color = MgMuted, fontSize = 12.sp, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MgIcon(Icons.Rounded.Search) { nav.push(MDest.Browse(MQuery(origLang = langs), true)) }
@@ -367,7 +367,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 }
             }
             // ---- jenis bacaan
-            item {
+            if (!locked) item {
                 Spacer(Modifier.height(18.dp))
                 Entrance(0) {
                     Box(Modifier.padding(horizontal = 20.dp)) {
@@ -393,7 +393,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 }
             }
             // ---- Doujin: filter tipe (Semua / Manga / Manhwa / Manhua / Lokal / Toon)
-            if (Doujin.isKind(langs)) item {
+            if (Doujin.isKind(langs) && !locked) item {
                 Spacer(Modifier.height(18.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf("" to "Semua", "manga" to "Manga", "manhwa" to "Manhwa", "manhua" to "Manhua", "lokal" to "Lokal", "toon" to "Toon")) { (v, label) ->
@@ -402,7 +402,7 @@ fun MangaHome(ms: MangaStore, data: MangaHomeData, listState: LazyListState, nav
                 }
             }
             // ---- lanjut baca
-            if (ms.history.isNotEmpty()) {
+            if (!locked && ms.history.isNotEmpty()) {
                 item { MgSectionHeader(tx("Lanjut baca"), null) }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

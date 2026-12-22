@@ -125,6 +125,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
     var searchActive by remember { mutableStateOf(false) } // kolom cari lagi dipakai: back nutup itu dulu
     var showManga by rememberSaveable { mutableStateOf(false) } // pembaca manga (menutupi seluruh layar)
     LaunchedEffect(openMangaRequest.value) { if (openMangaRequest.value) { showManga = true; openMangaRequest.value = false } }
+    var komikLocked by rememberSaveable { mutableStateOf(false) } // dibuka dari sidebar: satu jenis/sumber aja
     var showAnime by rememberSaveable { mutableStateOf(false) } // nonton anime (menutupi seluruh layar)
     var showDracin by rememberSaveable { mutableStateOf(false) } // nonton dracin (menutupi seluruh layar)
     var showTerabox by rememberSaveable { mutableStateOf(false) } // terabox (menutupi seluruh layar)
@@ -227,7 +228,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
                 0 -> HomeScreen(!home.loaded, home, store, onMood = { pendingQuery = it; go(1) }, onPlay = { list, i -> ctrl.play(list[i]) })
                 1 -> SearchScreen(ctrl, store, pendingQuery, onMic = onMic, onActive = { searchActive = it }) { pendingQuery = null }
                 2 -> LibraryScreen(ctrl, store, libNav)
-                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true }, onStickers = { showStickerSearch = true })
+                3 -> ProfileScreen(store, ctrl, profNav, onMic = onMic, onAbout = { go(4) }, onManga = { MangaStore.get(appCtx).chooseKind(0); showManga = true }, onAnime = { showAnime = true }, onHd = { showHd = true }, onDracin = { showDracin = true }, onTerabox = { showTerabox = true }, onMediaDl = { showMediaDl = true }, onTxtImg = { showTxtImg = true }, onNovel = { showNovel = true }, onRoom = { showRoom = true }, onAi = { showAi = true }, onBeautyPlus = { showBeautyPlus = true }, onVirtualNumber = { showVirtualNumber = true }, onTools = { showTools = true }, onStickers = { showStickerSearch = true })
                 else -> AboutScreen(onBack = { go(0) })
             }
         }
@@ -262,10 +263,9 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
         }
 
         val mg = remember { MangaStore.get(appCtx) }
-        fun komik(label: String) { mg.chooseKind(MKinds.indexOfFirst { it.label == label }); showManga = true }
-        fun doujin(n: Int) {
-            mg.chooseDjSite(n == 0); mg.chooseDjTap(n == 1); mg.chooseDjKd(n == 2); mg.chooseDjArea(n == 3)
-            komik("Doujin")
+        fun komik(label: String, source: String = "") {
+            Doujin.only = source; komikLocked = true
+            mg.chooseKind(MKinds.indexOfFirst { it.label == label }); showManga = true
         }
         if (stack.isEmpty()) SideMenu(listOf(
             SideItem(tx("Beranda"), Icons.Rounded.Home, active = tab == 0) { go(0) },
@@ -274,8 +274,9 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
             SideItem("YouTube", Icons.Rounded.SmartDisplay) { yt.open = true },
             SideItem("Komik", Icons.Rounded.MenuBook, listOf("Manhwa", "Manga", "Manhua", "Webtoon").map { k -> k to { komik(k) } }, group = "BACAAN"),
             SideItem("Doujin 18+", Icons.Rounded.Whatshot,
-                if (mg.adultOk) listOf("Dojing", "Komiktap", "KomikDewasa", "AreaKomik").mapIndexed { n, name -> name to { doujin(n) } }
-                else listOf(tx("Umur gue 18+") to { mg.confirmAdult(); komik("Doujin") }), group = "BACAAN"),
+                if (mg.adultOk) listOf("Doujindesu" to "desu", "Dojing" to "dojing", "Komiktap" to "komiktap", "KomikDewasa" to "komdew", "AreaKomik" to "area")
+                    .map { (name, id) -> name to { komik("Doujin", id) } }
+                else listOf(tx("Umur gue 18+") to { mg.confirmAdult() }), group = "BACAAN"),
             SideItem(tx("Pengaturan"), Icons.Rounded.Settings, group = "LAINNYA") { go(3); profNav.openPage("settings") },
             SideItem(tx("Tentang"), Icons.Rounded.Info, group = "LAINNYA", active = tab == 4) { go(4) }
         ), showButton = !(tab == 2 && libNav.canBack) && !(tab == 3 && profNav.canBack) && tab != 4) { go(3) }
@@ -296,7 +297,7 @@ fun App(ctrl: PlayerController, store: Store, onMic: () -> Unit, voiceText: Stri
 
         // Baca Manga: layar penuh di atas semuanya (musik tetap jalan di latar)
         AnimatedVisibility(showManga, enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 }, exit = fadeOut(tween(160))) {
-            MangaApp(initialSearch = aiMangaQ, onClose = { showManga = false; aiMangaQ = null })
+            MangaApp(initialSearch = aiMangaQ, locked = komikLocked, onClose = { showManga = false; aiMangaQ = null; komikLocked = false; Doujin.only = "" })
         }
 
         // Nonton Anime: layar penuh di atas semuanya (musik dijeda saat video diputar)

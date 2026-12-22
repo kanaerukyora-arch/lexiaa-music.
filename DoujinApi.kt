@@ -723,6 +723,10 @@ object Doujin {
     /** filter tipe ala areakomik: "" = semua; manga|manhwa|manhua|lokal|toon = hanya AreaKomik dengan tipe itu */
     @Volatile var typeFilter: String = ""
 
+    /** Kunci ke satu sumber (dari sidebar): "" = semua; desu|dojing|komiktap|komdew|area. Nggak disimpan. */
+    @Volatile var only: String = ""
+    private fun onlySite(): MsSite? = when (only) { "dojing" -> Dojing; "komiktap" -> Komiktap; "komdew" -> Komikdewasa; "area" -> AreaKomikSite; else -> null }
+
     private fun sites(): List<MsSite> = listOfNotNull(Dojing.takeIf { useDojing }, Komiktap.takeIf { useKomiktap }, Komikdewasa.takeIf { useKomdew }, AreaKomikSite.takeIf { useArea })
     private fun siteOf(id: String): MsSite? = listOf(Dojing, Komiktap, Komikdewasa, AreaKomikSite).firstOrNull { it.isId(id.removePrefix(PREFIX)) }
 
@@ -739,6 +743,8 @@ object Doujin {
     private fun <T> allFailed(rs: List<Result<T>>): Boolean = rs.all { it.isFailure }
 
     suspend fun home(): List<Manga> {
+        onlySite()?.let { return it.list(null, 1).items }
+        if (only == "desu") return homeDesu()
         if (typeFilter.isNotBlank()) return AreaKomikSite.listTyped(null, 1, typeFilter).items
         val ss = sites()
         if (ss.isEmpty()) return homeDesu()
@@ -749,6 +755,8 @@ object Doujin {
     }
 
     suspend fun latest(want: Int): List<LatestItem> {
+        onlySite()?.let { return it.latest().take(want) }
+        if (only == "desu") return latestDesu(want)
         if (typeFilter.isNotBlank()) return AreaKomikSite.latestTyped(typeFilter).take(want)
         val ss = sites()
         if (ss.isEmpty()) return latestDesu(want)
@@ -758,6 +766,12 @@ object Doujin {
     }
 
     suspend fun list(q: MQuery, offset: Int): MPage {
+        onlySite()?.let { s ->
+            val term = q.title?.takeIf { it.isNotBlank() } ?: q.genre?.takeIf { it.isNotBlank() }
+            val r = s.list(term, offset / s.pageSize.coerceAtLeast(1) + 1)
+            return MPage(r.items, offset + r.items.size + if (r.hasNext) 1 else 0)
+        }
+        if (only == "desu") return listDesu(q, offset)
         if (typeFilter.isNotBlank()) {
             val t = q.title?.takeIf { it.isNotBlank() }
             val page = offset / AreaKomikSite.pageSize.coerceAtLeast(1) + 1

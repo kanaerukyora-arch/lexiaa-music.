@@ -379,6 +379,23 @@ class AiChat private constructor(ctx: Context) {
     var ctxProvider: (() -> String)? = null
 
     init {
+        loadConvs()
+        // format lama: satu obrolan di kunci "msgs"
+        sp.getString("msgs", null)?.let { old -> sp.edit().putString("c_$session", old).remove("msgs").apply() }
+        sp.edit().putString("session", session).apply()
+        loadMsgs(sp.getString("c_$session", null))
+        if (msgs.isNotEmpty() && convs.none { it.id == session }) save()
+    }
+
+    /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
+    fun reload() {
+        convs.clear()
+        loadConvs()
+        provider = AiProvider.values().firstOrNull { it.name == sp.getString("provider", null) } ?: AiProvider.AUTO
+        if (!busy) loadMsgs(sp.getString("c_$session", null))
+    }
+
+    private fun loadConvs() {
         runCatching {
             val a = JSONArray(sp.getString("convs", "[]") ?: "[]")
             for (i in 0 until a.length()) {
@@ -386,11 +403,6 @@ class AiChat private constructor(ctx: Context) {
                 convs.add(AiConv(o.getString("id"), o.getString("title"), o.getLong("ts")))
             }
         }
-        // format lama: satu obrolan di kunci "msgs"
-        sp.getString("msgs", null)?.let { old -> sp.edit().putString("c_$session", old).remove("msgs").apply() }
-        sp.edit().putString("session", session).apply()
-        loadMsgs(sp.getString("c_$session", null))
-        if (msgs.isNotEmpty() && convs.none { it.id == session }) save()
     }
 
     private fun loadMsgs(json: String?) {

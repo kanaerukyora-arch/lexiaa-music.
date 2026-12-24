@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() { super.onResume(); Account.onForeground() }
+    override fun onStop() { super.onStop(); Account.onBackground() }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("openManga", false)) openMangaRequest.value = true

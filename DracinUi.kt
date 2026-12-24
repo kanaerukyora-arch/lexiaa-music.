@@ -146,6 +146,8 @@ private fun DracinHome(s: DcHomeState, onOpen: (Drama) -> Unit, onClose: () -> U
         s.loading = false
     }
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val store = remember { DracinStore.get(ctx) }
 
     LazyVerticalGrid(
         GridCells.Fixed(3), Modifier.fillMaxSize().statusBarsPadding(), state = s.grid,
@@ -180,6 +182,10 @@ private fun DracinHome(s: DcHomeState, onOpen: (Drama) -> Unit, onClose: () -> U
                         items(s.genres, key = { it.slug }) { g -> MgChip(g.name, s.genre == g.slug) { s.genre = g.slug } }
                     }
                 }
+                if (s.text.isBlank() && s.genre == null) {
+                    DcRow(tx("Lanjut nonton"), store.history, tx("Hapus riwayat"), { store.clearHistory() }, onOpen)
+                    DcRow(tx("Tersimpan"), store.saved, null, {}, onOpen)
+                }
                 Text(
                     tx(if (s.text.isNotBlank()) "Hasil pencarian" else if (s.genre != null) "Genre" else "Terbaru"),
                     color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp)
@@ -196,6 +202,18 @@ private fun DracinHome(s: DcHomeState, onOpen: (Drama) -> Unit, onClose: () -> U
             }
             else -> items(s.items, key = { it.id }) { d -> DcPoster(d) { onOpen(d) } }
         }
+    }
+}
+
+@Composable
+private fun DcRow(title: String, list: List<Drama>, action: String?, onAction: () -> Unit, onOpen: (Drama) -> Unit) {
+    if (list.isEmpty()) return
+    Row(Modifier.padding(top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (action != null) Text(action, color = MgMuted, fontSize = 12.sp, modifier = Modifier.pressable(0.95f, onAction))
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(list, key = { it.id }) { d -> Box(Modifier.width(104.dp)) { DcPoster(d) { onOpen(d) } } }
     }
 }
 
@@ -248,6 +266,8 @@ private fun DracinDetail(d0: Drama, onBack: () -> Unit, onWatch: (Drama, List<DE
         catch (e: Exception) { err = e.message ?: "Gagal memuat detail" }
     }
     val d = detail?.drama ?: d0
+    val ctx = LocalContext.current
+    val store = remember { DracinStore.get(ctx) }
 
     LazyVerticalGrid(
         GridCells.Fixed(5), Modifier.fillMaxSize().statusBarsPadding(),
@@ -270,11 +290,18 @@ private fun DracinDetail(d0: Drama, onBack: () -> Unit, onWatch: (Drama, List<DE
                             if (dd.episodes.isNotEmpty()) Text(txf("{n} episode", "n" to dd.episodes.size), color = MgMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                             if (dd.genres.isNotEmpty()) Text(dd.genres.joinToString(" · ") { it.name }, color = MgMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         }
-                        val first = detail?.episodes?.firstOrNull()
-                        if (first != null) Text(
-                            tx("Putar"), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 14.dp).pressable(0.95f) { onWatch(d, detail!!.episodes, 0) }
+                        val eps0 = detail?.episodes.orEmpty()
+                        val last = store.progressOf(d.id)?.index?.takeIf { it in eps0.indices }
+                        if (eps0.isNotEmpty()) Text(
+                            if (last != null) tx("Lanjut") + " " + eps0[last].label else tx("Putar"),
+                            color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 14.dp).pressable(0.95f) { onWatch(d, eps0, last ?: 0) }
                                 .clip(CircleShape).background(Color.White).padding(horizontal = 26.dp, vertical = 10.dp)
+                        )
+                        Text(
+                            tx(if (store.isSaved(d.id)) "Tersimpan" else "Simpan"), color = Color.White, fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 10.dp).pressable(0.95f) { store.toggleSaved(d) }
+                                .mgGlass(CircleShape, 0.12f).padding(horizontal = 22.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -327,7 +354,7 @@ private fun DcWindowEffect(full: Boolean) {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun DcPlayer(s: DStream, modifier: Modifier, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit) {
+private fun DcPlayer(s: DStream, modifier: Modifier, startMs: Long, onPosition: (Long) -> Unit, onEnded: () -> Unit, onFullscreen: () -> Unit, onError: () -> Unit) {
     val ctx = LocalContext.current
     val ended by rememberUpdatedState(onEnded)
     val full by rememberUpdatedState(onFullscreen)
@@ -341,9 +368,12 @@ private fun DcPlayer(s: DStream, modifier: Modifier, onEnded: () -> Unit, onFull
             if (spec.uri.host?.endsWith("dracinema.com") == true) spec.withAdditionalHeaders(mapOf("X-API-Key" to Dracin.API_KEY, "Origin" to Dracin.BASE)) else spec
         })
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(keyed)).build().apply {
-            setMediaItem(item); prepare(); playWhenReady = true
+            setMediaItem(item, startMs); prepare(); playWhenReady = true
         }
     }
+    // catat posisi: tiap 5 detik, dan sekali lagi pas pemutar ditutup
+    val position by rememberUpdatedState(onPosition)
+    LaunchedEffect(player) { while (true) { delay(5_000); if (player.isPlaying) position(player.currentPosition) } }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
@@ -356,7 +386,7 @@ private fun DcPlayer(s: DStream, modifier: Modifier, onEnded: () -> Unit, onFull
         val owner = ctx.dcActivity() as? LifecycleOwner
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) player.pause() }
         owner?.lifecycle?.addObserver(obs)
-        onDispose { owner?.lifecycle?.removeObserver(obs); player.removeListener(l); player.release() }
+        onDispose { owner?.lifecycle?.removeObserver(obs); player.removeListener(l); if (player.currentPosition > 0) position(player.currentPosition); player.release() }
     }
     // 25 detik belum siap diputar = anggap link ini mati
     LaunchedEffect(player) { delay(25_000); if (player.playbackState != Player.STATE_READY) { Dracin.note("timeout url=${s.url}"); failed() } }
@@ -383,6 +413,13 @@ private fun DracinWatch(d: Drama, eps: List<DEpisode>, startIndex: Int, ctrl: Pl
     var retry by remember { mutableIntStateOf(0) }
     val failedUrls = remember(ep.url) { mutableStateListOf<String>() }
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+
+    val ctx = LocalContext.current
+    val store = remember { DracinStore.get(ctx) }
+    // posisi tersimpan episode ini (0 kalau episode lain); dibaca sekali tiap ganti episode
+    val resumeAt = remember(idx) { store.progressOf(d.id)?.takeIf { it.index == idx }?.posMs ?: 0L }
+    var lastPos by remember(idx) { mutableLongStateOf(resumeAt) }
+    LaunchedEffect(idx) { store.setProgress(d, idx, resumeAt) }
 
     DcWindowEffect(full)
     LaunchedEffect(Unit) { ctrl.player?.pause() } // musik berhenti selama nonton
@@ -418,6 +455,8 @@ private fun DracinWatch(d: Drama, eps: List<DEpisode>, startIndex: Int, ctrl: Pl
                 else -> key(cur.url) {
                     DcPlayer(
                         cur, Modifier.fillMaxSize(),
+                        startMs = lastPos, // ganti kualitas / link cadangan: lanjut dari posisi yang sama
+                        onPosition = { p -> if (ep.url == eps[idx].url) { lastPos = p; store.setProgress(d, idx, p) } },
                         onEnded = { if (idx < eps.lastIndex) go(idx + 1) },
                         onFullscreen = { setFull(!full) },
                         onError = { failover() }

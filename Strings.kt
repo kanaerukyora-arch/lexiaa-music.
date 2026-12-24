@@ -284,6 +284,8 @@ private val D: Map<String, List<String>> = mapOf(
     "Lagu album-nya nggak kebuka. Cek internet lu ya." to listOf("Couldn't open the album tracks. Check your connection.", "Lagu album tidak dapat dibuka. Semak sambungan internet.", "No se pudieron abrir las pistas. Revisa tu conexión.", "アルバムの曲を開けません。接続を確認してください。"),
     "Simpan album" to listOf("Save album", "Simpan album", "Guardar álbum", "アルバムを保存"),
     "Tersimpan" to listOf("Saved", "Disimpan", "Guardado", "保存済み"),
+    "Lanjut nonton" to listOf("Continue watching", "Lanjut nonton", "Seguir viendo", "続きを見る"),
+    "Hapus riwayat" to listOf("Clear history", "Padam sejarah", "Borrar historial", "履歴を消去"),
     // ---- koleksi ----
     "Semua musik lu, rapi di satu tempat" to listOf("All your music, neatly in one place", "Semua muzik anda, kemas di satu tempat", "Toda tu música, en un solo lugar", "あなたの音楽をひとつにまとめて"),
     "Disukai" to listOf("Liked", "Disukai", "Me gusta", "お気に入り"),

@@ -1407,7 +1407,15 @@ class AnimeStore private constructor(ctx: Context) {
     }
 
     /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
-    fun reload() { library.clear(); history.clear(); progress.clear(); watched.clear(); loadData(); tick++ }
+    fun reload() { library.clear(); history.clear(); progress.clear(); watched.clear(); loadData(); tick++
+        source = sp.getString("an_src", "") ?: ""
+        quality = sp.getInt("an_quality", 720)
+        autoNext = sp.getBoolean("an_autonext", true)
+        AnimeHub.sources.filter { !it.adult }.forEach { s ->
+            val on = sp.getBoolean("an_en_${s.id}", true)
+            s.enabled = on; enabled[s.id] = on
+        }
+    }
 
     private fun loadData() {
         load("an_lib", library)

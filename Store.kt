@@ -129,6 +129,15 @@ class Store private constructor(ctx: Context) {
     fun reload() {
         favs.clear(); history.clear(); downloads.clear(); playlists.clear(); searchPicks.clear()
         savedAlbums.clear(); followed.clear(); skips.clear(); artistSkips.clear(); plays.clear()
+        audioMode = sp.getInt(KEY_AUDIO_MODE, 1).coerceIn(0, 2)
+        keepScreenOn = sp.getBoolean("set_keep_on", false)
+        lyricFont = sp.getInt("set_lyric_font", 0).coerceIn(0, 5)
+        lyricKaraoke = sp.getBoolean("set_karaoke", true)
+        bigLyrics = sp.getBoolean("set_big_lyrics", true)
+        translateLyrics = sp.getBoolean("set_tr_lyrics", true)
+        wifiOnlyDl = sp.getBoolean("set_wifi_dl", false)
+        gameSel.clear(); gameSel.addAll(sp.getStringSet(GameMode.KEY_GAMES, null) ?: setOf("Mobile Legends"))
+        Lang.load(sp); AppTheme.load(sp)
         loadData()
         favListeners.toList().forEach { it() }
     }

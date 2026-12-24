@@ -502,7 +502,18 @@ class MangaStore private constructor(ctx: Context) {
     init { loadData() }
 
     /** Muat ulang dari penyimpanan (dipanggil Account setelah data dari cloud masuk) */
-    fun reload() { library.clear(); history.clear(); progress.clear(); readSet.clear(); loadData(); tick++ }
+    fun reload() { library.clear(); history.clear(); progress.clear(); readSet.clear(); loadData(); tick++
+        lang = sp.getString("mg_lang", "id") ?: "id"
+        readMode = sp.getInt("mg_mode", 0).coerceIn(0, 2)
+        saver = sp.getBoolean("mg_saver", false)
+        djApi = sp.getBoolean("mg_dj_api", false); Doujin.allowApi = djApi
+        djSite = sp.getBoolean("mg_dj_site", true); Doujin.useDojing = djSite
+        djTap = sp.getBoolean("mg_dj_tap", true); Doujin.useKomiktap = djTap
+        djKd = sp.getBoolean("mg_dj_kd", true); Doujin.useKomdew = djKd
+        djArea = sp.getBoolean("mg_dj_area", true); Doujin.useArea = djArea
+        djType = sp.getString("mg_dj_type", "") ?: ""; Doujin.typeFilter = djType
+        kind = sp.getInt("mg_kind", 0).coerceIn(0, MKinds.lastIndex).let { if (MKinds[it].langs == Doujin.LANGS && !adultOk) 0 else it }
+    }
 
     private fun loadData() {
         load("mg_lib", library)

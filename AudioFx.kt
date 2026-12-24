@@ -101,6 +101,9 @@ object AudioFx {
         )
     }
 
+    /** Baca ulang setelah pengaturan dari akun masuk */
+    fun reload(ctx: Context) { loaded = false; load(ctx) }
+
     /** Ubah pengaturan: langsung kedengeran, penyimpanan ditunda sebentar biar geser slider nggak nulis terus-terusan */
     fun update(ctx: Context, f: (FxCfg) -> FxCfg) {
         load(ctx)

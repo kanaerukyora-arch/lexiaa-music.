@@ -79,6 +79,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -177,6 +180,31 @@ fun AiApp(ctrl: PlayerController, onClose: () -> Unit) {
                         if (chat.busy && chat.msgs.lastOrNull()?.mine != false) item { Typing() }
                     }
                 }
+            }
+
+            // ---- karakter AI (di layar awal sudah ada di AiWelcome)
+            if (chat.msgs.isNotEmpty() || chat.busy) {
+                val last = chat.msgs.lastOrNull()
+                val thinking = chat.busy && (last == null || last.mine || last.text.isBlank())
+                // kalau balasan datang sekaligus (nggak mengalir), tetap ngomong sebentar
+                var justReplied by remember { mutableStateOf(false) }
+                var wasBusy by remember { mutableStateOf(false) }
+                LaunchedEffect(chat.busy) {
+                    if (chat.busy) { wasBusy = true; justReplied = false }
+                    else if (wasBusy) {
+                        wasBusy = false
+                        if (chat.msgs.lastOrNull()?.let { !it.mine && !it.err } == true) {
+                            justReplied = true
+                            delay(2000)
+                            justReplied = false
+                        }
+                    }
+                }
+                AiAvatar(
+                    thinking = thinking,
+                    talking = (chat.busy && !thinking) || justReplied,
+                    modifier = Modifier.padding(start = 16.dp).size(96.dp)
+                )
             }
 
             // ---- kolom ketik
@@ -290,10 +318,7 @@ private fun AiWelcome(now: Song?, onPick: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(28.dp))
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(AiAccent.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Rounded.AutoAwesome, null, tint = AiAccent, modifier = Modifier.size(36.dp)) }
+        AiAvatar(thinking = false, talking = false, modifier = Modifier.size(112.dp))
         Spacer(Modifier.height(16.dp))
         Text(tx("Mau dengerin apa hari ini?"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(
@@ -499,4 +524,27 @@ private fun Typing() {
     Row(Modifier.fillMaxWidth()) {
         Skeleton(Modifier.size(width = 64.dp, height = 36.dp), RoundedCornerShape(18.dp))
     }
+}
+
+@Composable
+private fun AiAvatar(thinking: Boolean, talking: Boolean, modifier: Modifier = Modifier) {
+    var frame by remember { mutableStateOf(R.drawable.waifu_diem) }
+    LaunchedEffect(thinking, talking) {
+        when {
+            thinking -> frame = R.drawable.waifu_mikir
+            talking -> while (true) {
+                frame = R.drawable.waifu_ngomong
+                delay(160)
+                frame = R.drawable.waifu_diem
+                delay(130)
+            }
+            else -> while (true) { // diem, sesekali kedip
+                frame = R.drawable.waifu_diem
+                delay((2500L..4500L).random())
+                frame = R.drawable.waifu_kedip
+                delay(150)
+            }
+        }
+    }
+    Image(painterResource(frame), "Karakter Lexiaa AI", modifier.clip(CircleShape).background(Color.White))
 }

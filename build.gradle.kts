@@ -26,6 +26,10 @@ val prepareIconRes = tasks.register("prepareIconRes") {
         put("lexiaa_symbol.png", "drawable-nodpi", "lexiaa_symbol.png")
         put("lexiaa_wordmark.png", "drawable-nodpi", "lexiaa_wordmark.png")
         put("lexiaa_tube.png", "drawable-nodpi", "lexiaa_tube.png") // logo menu Lexiaa Tube
+        put("waifu_diem.png", "drawable-nodpi", "waifu_diem.png")
+        put("waifu_ngomong.png", "drawable-nodpi", "waifu_ngomong.png")
+        put("waifu_kedip.png", "drawable-nodpi", "waifu_kedip.png")
+        put("waifu_mikir.png", "drawable-nodpi", "waifu_mikir.png")
         put("ic_stat_lexiaa.png", "drawable-nodpi", "ic_stat_lexiaa.png") // ikon kecil notifikasi pemutar
         // ikon love di notifikasi pemutar (putih; warna diatur sistem)
         val dr = File(out, "drawable"); dr.mkdirs()

@@ -81,6 +81,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -529,16 +537,21 @@ private fun Typing() {
 @Composable
 private fun AiAvatar(thinking: Boolean, talking: Boolean, modifier: Modifier = Modifier) {
     var frame by remember { mutableStateOf(R.drawable.waifu_diem) }
+    var reaksi by remember { mutableStateOf<Int?>(null) }
+    var taps by remember { mutableStateOf(0) }
+    val lompat = remember { Animatable(0f) }
+    val pop = remember { Animatable(1f) }
+
     LaunchedEffect(thinking, talking) {
         when {
             thinking -> frame = R.drawable.waifu_mikir
-            talking -> while (true) {
+            talking -> while (true) { // mulut buka-tutup dengan ritme acak
                 frame = R.drawable.waifu_ngomong
-                delay(160)
+                delay((90L..200L).random())
                 frame = R.drawable.waifu_diem
-                delay(130)
+                delay((70L..180L).random())
             }
-            else -> while (true) { // diem, sesekali kedip
+            else -> while (true) {
                 frame = R.drawable.waifu_diem
                 delay((2500L..4500L).random())
                 frame = R.drawable.waifu_kedip
@@ -546,5 +559,43 @@ private fun AiAvatar(thinking: Boolean, talking: Boolean, modifier: Modifier = M
             }
         }
     }
-    Image(painterResource(frame), "Karakter Lexiaa AI", modifier.clip(CircleShape).background(Color.White))
+    // disentuh: ekspresi acak + loncat
+    LaunchedEffect(taps) {
+        if (taps == 0) return@LaunchedEffect
+        reaksi = listOf(R.drawable.waifu_seneng, R.drawable.waifu_kaget, R.drawable.waifu_malu)
+            .filter { it != reaksi }.random()
+        lompat.snapTo(0f)
+        lompat.animateTo(-14f, tween(120))
+        lompat.animateTo(0f, spring(dampingRatio = 0.35f))
+        delay(1200)
+        reaksi = null
+    }
+    // efek "pop" tiap ganti pose
+    LaunchedEffect(thinking, reaksi) {
+        pop.snapTo(0.92f)
+        pop.animateTo(1f, spring(dampingRatio = 0.4f))
+    }
+
+    val gerak = rememberInfiniteTransition(label = "gerak")
+    val napas by gerak.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "napas"
+    )
+    val goyang by gerak.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "goyang"
+    )
+
+    Image(
+        painterResource(reaksi ?: frame), "Karakter Lexiaa AI",
+        modifier
+            .graphicsLayer {
+                val skala = pop.value * (1f + napas * 0.025f)
+                scaleX = skala
+                scaleY = skala
+                translationY = (lompat.value - napas * 2f).dp.toPx()
+                rotationZ = if (talking) goyang * 3f else 0f
+            }
+            .clip(CircleShape)
+            .background(Color.White)
+            .pressable(0.9f) { taps++ }
+    )
 }

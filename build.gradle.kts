@@ -30,6 +30,9 @@ val prepareIconRes = tasks.register("prepareIconRes") {
         put("waifu_ngomong.png", "drawable-nodpi", "waifu_ngomong.png")
         put("waifu_kedip.png", "drawable-nodpi", "waifu_kedip.png")
         put("waifu_mikir.png", "drawable-nodpi", "waifu_mikir.png")
+        put("waifu_seneng.png", "drawable-nodpi", "waifu_seneng.png")
+        put("waifu_kaget.png", "drawable-nodpi", "waifu_kaget.png")
+        put("waifu_malu.png", "drawable-nodpi", "waifu_malu.png")
         put("ic_stat_lexiaa.png", "drawable-nodpi", "ic_stat_lexiaa.png") // ikon kecil notifikasi pemutar
         // ikon love di notifikasi pemutar (putih; warna diatur sistem)
         val dr = File(out, "drawable"); dr.mkdirs()
